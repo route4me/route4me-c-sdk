@@ -1,7 +1,8 @@
 
+#include "string_utils.h"
 #include <string.h>
 
-int str_empty(char* str)
+int str_empty(const char *str)
 {
     if ((NULL == str) || (strlen(str) == 0) || (*str == '\0' ))
     {

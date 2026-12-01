@@ -7,37 +7,39 @@
 
 static char key[] = "11111111111111111111111111111111";
 
-static int group_setup()
+static int group_setup(void **state)
 {
+    (void)state;
     init(key, 1);
     return 0;
 }
 
-static int group_teardown()
+static int group_teardown(void **state)
 {
+    (void)state;
     cleanUp();
     return 0;
 }
 
-static int getZonePositive()
+static void getZonePositive(void **state)
 {
+    (void)state;
     int ret = get_avoidance_zone("A1");
     assert_int_equal(0, ret);
-    return ret;
 }
 
-static int getZoneNegative()
+static void getZoneNegative(void **state)
 {
+    (void)state;
     int ret = get_avoidance_zone("AAA");
     assert_int_equal(-9, ret);
-    return ret;
 }
 
-static int getAllZones()
+static void getAllZones(void **state)
 {
+    (void)state;
     int ret = get_avoidance_zones();
     assert_int_equal(0, ret);
-    return ret;
 }
 
 int main(int argc, char** argv)

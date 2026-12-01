@@ -1,5 +1,5 @@
 # Access Route4Me's logistics-as-a-service API using our C SDK
-[![Build Status](https://travis-ci.org/route4me/route4me-c-sdk.svg?branch=master)](https://travis-ci.org/route4me/route4me-c-sdk)
+[![C SDK build](https://github.com/route4me/route4me-c-sdk/actions/workflows/cmake-configure.yml/badge.svg)](https://github.com/route4me/route4me-c-sdk/actions/workflows/cmake-configure.yml)
 
 ### What does Route4Me do?
 In layman's terms Route4Me solves complex variations of the [traveling salesman problem](https://blog.route4me.com/traveling-salesman-problem/) and the [vehicle routing problem](https://blog.route4me.com/vehicle-routing-problems-real-life-solutions/). In more technical terms, Route4Me solves HP-hard logistics problems that span several mathematical and scientific disciplines such as industrial engineering, operations research, algorithmic graph theory, computational geometry, combinatorial optimization, fleet management, field service management, [telematics](https://telematics.route4me.com/).
@@ -85,45 +85,30 @@ Route4Me does not currently lease or sell servers, and does not have on-premise 
 ### Does the Route4Me API/SDK require me to have my own programmers?
 The time required to integrate the SDK can be as little as 1 hour or may take several weeks, depending on the number of features being incorporated into the customer’s application and how much integration testing will be done by the client. A programmer’s involvement is almost always required to use Route4Me’s technology when accessing it through the API.
 
-### Installation and Usage
+## Building the C SDK
 
-## Pre-requisites
-Route4Me API C client depends on `libcurl` library, needed for client-side URL transfers. Before you can build the source, you need to install `libcurl`, e.g.: for Ubuntu it would be advisable to update your repositories and then proceed with
+The SDK builds a static `route4me` library with a C23 compiler, CMake 4.5.1 or newer, libcurl 8.23.0 or newer, and json-c 0.19 or newer. Its public header includes json-c types. SDK builds use installed dependencies and do not download packages. Supply `CMAKE_PREFIX_PATH` if their CMake packages are outside the standard search path.
 
-```bash
-sudo apt-get install libcurl4-openssl-dev
-```
-If you want to know a bit more about `libcurl`, you should go on the official website and read about interfaces that cURL implements: http://curl.haxx.se/
-
-
-JSON-C library is another dependency for work with JSON data in plain C code. This is open-source project which we suggest to get from git and build. 
-Example for Travis build in Ubuntu (gcc) environment is below.
-
-```bash
-- git clone https://github.com/json-c/json-c.git
-- cd json-c
-- cmake . && make -j2 && sudo make install
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake --build build
 ```
 
-CMocka library is used for unit testing. Unless you want to skip unit testing
-you may follow the snippet below:
+The archive is written under `build/lib` with single-configuration generators. Projects using `add_subdirectory` can link to the `route4me` target to inherit its include paths and link dependencies. To build the examples, set `-DROUTE4ME_BUILD_EXAMPLES=ON`.
 
-```bash
-- git clone git://git.cryptomilk.org/projects/cmocka.git
-- cd cmocka && mkdir build && cd build
-- cmake .. && make -j2 && sudo make install
+### Tests and toolchain
+
+The test build requires pkg-config and cmocka 2.0.2 or newer. Offline tests exercise string utilities and, on Linux with a linker supporting `--wrap`, verify street URLs and serialized order bodies without contacting the API.
+
+```sh
+cmake -S . -B build-test -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build-test
+ctest --test-dir build-test -L offline --no-tests=error --output-on-failure
 ```
 
-## Build
-To build Route4Me C client as a standalone library:
+The historical service-facing test programs can be built explicitly with `-DROUTE4ME_BUILD_LIVE_TESTS=ON`. CI compiles these programs and the examples, and executes only the offline tests.
 
-```bash
-cmake .
-make all 
-```
-This command will create library in /lib and build examples in /example. Unless unit testing is disabled - /tests will be run.
-Then add <Route4Me API C root>/lib/ to your library path and <Route4Me API C root>/include/ to your include path.
-When linking, link against route4me.
+The Linux CI job uses Fedora 45, GCC 16.2 and the pinned CMake, libcurl, json-c and cmocka releases. The source build uses the target platform's libc and does not impose that CI image's glibc version on downstream builds. [Pinned dependencies](ci/install-build-deps.sh)
 
 ## Creating a Simple Route
 

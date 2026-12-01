@@ -1,23 +1,35 @@
-
-#include <json-c/json.h>
-#include <stdio.h>
 #include "../include/route4me.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 
-
-int deserialize(const char* szFile, char** strJson)
+int deserialize(const char *file_name, char **data)
 {
-    size_t len = 0;
-    int ret = -1;
-    FILE* fp = fopen(szFile, "r");
-    if (fp != NULL)
-    {        
-        fseek(fp, 0, SEEK_END);
-        len = ftell(fp);
-        rewind(fp);
-        *strJson = malloc(len);
-        fread(*strJson, sizeof(char), len, fp);
-        fclose(fp);
-        ret = 0;
+    if (!file_name || !data)
+        return -1;
+    *data = NULL;
+    FILE *file = fopen(file_name, "rb");
+    if (!file)
+        return -1;
+
+    if (fseek(file, 0, SEEK_END) != 0) {
+        fclose(file);
+        return -1;
     }
-    return ret;
+    long end = ftell(file);
+    if (end < 0 || (uintmax_t)end >= SIZE_MAX || fseek(file, 0, SEEK_SET) != 0) {
+        fclose(file);
+        return -1;
+    }
+    size_t length = (size_t)end;
+    char *text = malloc(length + 1);
+    if (!text || fread(text, 1, length, file) != length) {
+        free(text);
+        fclose(file);
+        return -1;
+    }
+    text[length] = '\0';
+    fclose(file);
+    *data = text;
+    return 0;
 }

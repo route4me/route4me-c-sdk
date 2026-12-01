@@ -1,73 +1,33 @@
-ENABLE_TESTING()
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(CMOCKA REQUIRED IMPORTED_TARGET cmocka>=2.0.2)
 
-ADD_EXECUTABLE(StringUtilsTest StringUtilsTest.c)
-TARGET_LINK_LIBRARIES(StringUtilsTest route4me -lcmocka)
-ADD_TEST(StringUtilsTest StringUtilsTest)
+add_executable(StringUtilsTest StringUtilsTest.c)
+target_include_directories(StringUtilsTest PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(StringUtilsTest PRIVATE route4me PkgConfig::CMOCKA)
+add_test(NAME StringUtilsTest COMMAND StringUtilsTest)
+set_tests_properties(StringUtilsTest PROPERTIES LABELS offline)
 
-ADD_EXECUTABLE(ActivitiesTest ActivitiesTest.c)
-TARGET_LINK_LIBRARIES(ActivitiesTest route4me -lcmocka)
-ADD_TEST(ActivitiesTest ActivitiesTest)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    include(CheckLinkerFlag)
+    check_linker_flag(C "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform" ROUTE4ME_HAVE_LD_WRAP)
+    if(ROUTE4ME_HAVE_LD_WRAP)
+        foreach(name IN ITEMS StreetRequestTest RequestBodyTest)
+            add_executable(${name} "${name}.c")
+            target_link_libraries(${name} PRIVATE route4me CURL::libcurl)
+            target_link_options(${name} PRIVATE "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform")
+            add_test(NAME ${name} COMMAND ${name})
+            set_tests_properties(${name} PROPERTIES LABELS offline)
+        endforeach()
+    endif()
+endif()
 
-ADD_EXECUTABLE(AddressBookTest AddressBookTest.c)
-TARGET_LINK_LIBRARIES(AddressBookTest route4me -lcmocka)
-ADD_TEST(AddressBookTest AddressBookTest)
-
-ADD_EXECUTABLE(AvoidanceZonesTest AvoidanceZonesTest.c)
-TARGET_LINK_LIBRARIES(AvoidanceZonesTest route4me -lcmocka)
-ADD_TEST(AvoidanceZonesTest AvoidanceZonesTest)
-
-ADD_EXECUTABLE(RouteTest RouteTest.c)
-TARGET_LINK_LIBRARIES(RouteTest route4me -lcmocka)
-ADD_TEST(RouteTest RouteTest)
-
-ADD_EXECUTABLE(StreetsTest StreetsTest.c)
-TARGET_LINK_LIBRARIES(StreetsTest route4me -lcmocka)
-ADD_TEST(StreetsTest StreetsTest)
-
-ADD_EXECUTABLE(ConfigTest ConfigTest.c)
-TARGET_LINK_LIBRARIES(ConfigTest route4me -lcmocka)
-ADD_TEST(ConfigTest ConfigTest)
-
-ADD_EXECUTABLE(GeocoderTest GeocoderTest.c)
-TARGET_LINK_LIBRARIES(GeocoderTest route4me -lcmocka)
-ADD_TEST(GeocoderTest GeocoderTest)
-
-ADD_EXECUTABLE(GPSTest GPSTest.c)
-TARGET_LINK_LIBRARIES(GPSTest route4me -lcmocka)
-ADD_TEST(GPSTest GPSTest)
-
-ADD_EXECUTABLE(NotesTest NotesTest.c)
-TARGET_LINK_LIBRARIES(NotesTest route4me -lcmocka)
-ADD_TEST(NotesTest NotesTest)
-
-ADD_EXECUTABLE(OptimizationTest OptimizationTest.c)
-TARGET_LINK_LIBRARIES(OptimizationTest route4me -lcmocka)
-ADD_TEST(OptimizationTest OptimizationTest)
-
-ADD_EXECUTABLE(OrdersTest OrdersTest.c)
-TARGET_LINK_LIBRARIES(OrdersTest route4me -lcmocka)
-ADD_TEST(OrdersTest OrdersTest)
-
-ADD_EXECUTABLE(SessionTest SessionTest.c)
-TARGET_LINK_LIBRARIES(SessionTest route4me -lcmocka)
-ADD_TEST(SessionTest SessionTest)
-
-ADD_EXECUTABLE(TerritoriesTest TerritoriesTest.c)
-TARGET_LINK_LIBRARIES(TerritoriesTest route4me -lcmocka)
-ADD_TEST(TerritoriesTest TerritoriesTest)
-
-ADD_EXECUTABLE(TrackingTest TrackingTest.c)
-TARGET_LINK_LIBRARIES(TrackingTest route4me -lcmocka)
-ADD_TEST(TrackingTest TrackingTest)
-
-ADD_EXECUTABLE(UsersTest UsersTest.c)
-TARGET_LINK_LIBRARIES(UsersTest route4me -lcmocka)
-ADD_TEST(UsersTest UsersTest)
-
-# Capture the request at the libcurl boundary without making a network call.
-IF(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang)$")
-    ADD_EXECUTABLE(StreetRequestTest StreetRequestTest.c)
-    TARGET_LINK_LIBRARIES(StreetRequestTest route4me)
-    SET_TARGET_PROPERTIES(StreetRequestTest PROPERTIES LINK_FLAGS "-Wl,--wrap=curl_easy_setopt,--wrap=curl_easy_perform")
-    ADD_TEST(StreetRequestTest StreetRequestTest)
-ENDIF()
+if(ROUTE4ME_BUILD_LIVE_TESTS)
+    foreach(suite IN ITEMS Activities AddressBook AvoidanceZones Config Geocoder GPS Notes
+                           Optimization Orders Route Session Streets Territories Tracking Users)
+        set(name "${suite}Test")
+        add_executable(${name} "${name}.c")
+        target_link_libraries(${name} PRIVATE route4me PkgConfig::CMOCKA)
+        add_test(NAME ${name} COMMAND ${name})
+        set_tests_properties(${name} PROPERTIES LABELS live)
+    endforeach()
+endif()

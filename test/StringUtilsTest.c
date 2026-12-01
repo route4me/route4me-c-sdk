@@ -3,9 +3,11 @@
 #include <setjmp.h>
 #include <stddef.h>
 #include <cmocka.h>
+#include "string_utils.h"
 
-static int isEmptyTestPositive()
+static void isEmptyTestPositive(void **state)
 {
+    (void)state;
     char test[] = "";
     int ret = str_empty(test);
     assert_int_equal(1, ret);
@@ -15,8 +17,9 @@ static int isEmptyTestPositive()
     assert_int_equal(1, ret);
 }
 
-static int isEmptyTestNegative()
+static void isEmptyTestNegative(void **state)
 {
+    (void)state;
     char test[] = "test";
     int ret = str_empty(test);
     assert_int_equal(0, ret);

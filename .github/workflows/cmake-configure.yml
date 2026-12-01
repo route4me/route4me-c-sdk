@@ -1,4 +1,4 @@
-name: CMake 4 configure
+name: C SDK build
 
 on: [push, pull_request]
 
@@ -6,14 +6,18 @@ permissions:
   contents: read
 
 jobs:
-  configure:
+  linux:
     runs-on: ubuntu-24.04
+    container: fedora:45
     steps:
-      - uses: actions/checkout@v4
-      - name: Install SDK dependencies
-        run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev libjson-c-dev libcmocka-dev
-      - name: Configure with CMake 4
-        run: |
-          python3 -m venv "$RUNNER_TEMP/cmake4"
-          "$RUNNER_TEMP/cmake4/bin/pip" install 'cmake>=4,<5'
-          "$RUNNER_TEMP/cmake4/bin/cmake" -S . -B "$RUNNER_TEMP/build"
+      - name: Install build tools
+        run: dnf -y install gcc git tar gzip xz ninja-build pkgconf-pkg-config openssl-devel libpsl-devel perl-core
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned release dependencies
+        shell: bash
+        run: bash ci/install-build-deps.sh "$RUNNER_TEMP/native"
+      - name: Build library, test targets and examples
+        shell: bash
+        run: bash ci/build-release.sh "$RUNNER_TEMP/native" "$RUNNER_TEMP/build"

@@ -8,20 +8,23 @@
 static char key[] = "11111111111111111111111111111111";
 const char route_id[] = "CA902292134DBC134EAF8363426BD247";
 
-static int group_setup()
+static int group_setup(void **state)
 {
+    (void)state;
     init(key, 1);
     return 0;
 }
 
-static int group_teardown()
+static int group_teardown(void **state)
 {
+    (void)state;
     cleanUp();
     return 0;
 }
 
-static int setGPS()
+static void setGPS(void **state)
 {
+    (void)state;
     struct MapPoint point = {33.143840, -83.224660};
 
     json_object* props = json_object_new_object();
@@ -39,7 +42,6 @@ static int setGPS()
     int ret = set_gps(props);
 
     assert_int_equal(0, ret);
-    return ret;
 }
 
 int main(int argc, char** argv)

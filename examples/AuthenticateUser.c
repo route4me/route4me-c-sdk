@@ -1,5 +1,6 @@
 
 #include <stdio.h>
+#include <string.h>
 #include "../include/route4me.h"
 
 static char key[] = "11111111111111111111111111111111";

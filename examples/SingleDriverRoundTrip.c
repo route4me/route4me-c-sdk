@@ -11,7 +11,7 @@ int main(int argc, char* argv[])
     json_object* point1 = json_object_new_object();
     json_object_object_add(point1, "lng", json_object_new_double(-85.757308));
     json_object_object_add(point1, "lat", json_object_new_double(38.251698));
-    json_object_object_add(point1, "is_depot", json_object_new_boolean(TRUE));
+    json_object_object_add(point1, "is_depot", json_object_new_boolean(true));
     json_object_object_add(point1, "time", json_object_new_int(100));
     json_object_object_add(point1, "sequence_no", json_object_new_int(0));
     json_object_object_add(point1, "address", json_object_new_string("455 S 4th St, Louisville, KY 40202"));
@@ -19,7 +19,7 @@ int main(int argc, char* argv[])
     json_object* point2 = json_object_new_object();
     json_object_object_add(point2, "lng", json_object_new_double(-85.793846));
     json_object_object_add(point2, "lat", json_object_new_double(38.141598));
-    json_object_object_add(point2, "is_depot", json_object_new_boolean(TRUE));
+    json_object_object_add(point2, "is_depot", json_object_new_boolean(true));
     json_object_object_add(point2, "time", json_object_new_int(300));
     json_object_object_add(point2, "sequence_no", json_object_new_int(1));
     json_object_object_add(point2, "address", json_object_new_string("1604 PARKRIDGE PKWY, Louisville, KY, 40214"));

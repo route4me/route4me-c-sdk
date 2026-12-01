@@ -7,32 +7,34 @@
 
 static char key[] = "11111111111111111111111111111111";
 
-static int group_setup()
+static int group_setup(void **state)
 {
+    (void)state;
     init(key, 1);
     return 0;
 }
 
-static int group_teardown()
+static int group_teardown(void **state)
 {
+    (void)state;
     cleanUp();
     return 0;
 }
 
-static int reoptimizeTest()
+static void reoptimizeTest(void **state)
 {
+    (void)state;
     const char id[] = "c46648541ca5d716a31ffae6f405a37d";
     int ret = reoptimize(id);
     assert_int_equal(0, ret);
-    return ret;
 }
 
-static int getOptimization()
+static void getOptimization(void **state)
 {
+    (void)state;
     const char id[] = "2FB5F91365317758045DB9F19DF5A522";
     int ret = get_optimization(id);
     assert_int_equal(0, ret);
-    return ret;
 }
 
 int main(int argc, char** argv)

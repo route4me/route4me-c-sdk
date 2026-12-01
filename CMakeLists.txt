@@ -1,28 +1,22 @@
-CMAKE_MINIMUM_REQUIRED(VERSION 2.8...3.10)
+cmake_minimum_required(VERSION 4.5.1)
+project(CROUTE4ME VERSION 1.0 LANGUAGES C)
 
-# Setting up project
-PROJECT(CROUTE4ME)
-set (CROUTE4ME_VERSION_MAJOR 1)
-set (CROUTE4ME_VERSION_MINOR 0)
+set(CMAKE_C_STANDARD 23)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
 
-# Checking for dependencies
-FIND_PACKAGE(CURL REQUIRED)
+find_package(CURL 8.23.0 REQUIRED)
+find_package(json-c CONFIG REQUIRED)
 
-# Set up include pathes
-set(JSON_C_DIR ../json_c/)
-set(CMOCKA_DIR ../cmocka/)
+option(BUILD_TESTING "Build the C SDK tests" ${PROJECT_IS_TOP_LEVEL})
+option(ROUTE4ME_BUILD_EXAMPLES "Build the API examples" OFF)
+option(ROUTE4ME_BUILD_LIVE_TESTS "Build tests that call the Route4Me service" OFF)
 
-INCLUDE_DIRECTORIES(${CURL_INCLUDE_DIRS})
-INCLUDE_DIRECTORIES(${CROUTE4ME_SOURCE_DIR}/include)
-INCLUDE_DIRECTORIES(${JSON_C_DIR})
-INCLUDE_DIRECTORIES(${CMOCKA_DIR})
-
-# Set up output paths
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/lib)
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/lib)
-
-# Set up source directories
-ADD_SUBDIRECTORY(src bin)
-ADD_SUBDIRECTORY(test test)
-ADD_SUBDIRECTORY(examples examples)
-
+add_subdirectory(src)
+if(BUILD_TESTING)
+    include(CTest)
+    add_subdirectory(test)
+endif()
+if(ROUTE4ME_BUILD_EXAMPLES)
+    add_subdirectory(examples)
+endif()
