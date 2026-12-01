@@ -17,6 +17,7 @@ struct http_resp
 {
     char *memory;
     size_t size;
+    size_t capacity;
 };
 
 static char szEmptyResponse[] = "empty http response";
@@ -142,16 +143,28 @@ static void make_arg(char *url, json_object* params)
         }
 }
 
-static size_t read_http_resp(void *contents, size_t size, size_t nmemb, void *userp)
+static size_t read_http_resp(char *contents, size_t size, size_t nmemb, void *userp)
 {
-    size_t realsize = size * nmemb;
-    struct http_resp *mem = (struct http_resp *)userp;
-    mem->memory = (char*) realloc(mem->memory, mem->size + realsize + 1);
-    if(mem->memory == NULL) return 0;
-    memcpy(&(mem->memory[mem->size]), contents, realsize);
-    mem->size += realsize;
-    mem->memory[mem->size] = 0;
-    return realsize;
+    struct http_resp *mem = userp;
+    if (size == 0 || nmemb == 0 || nmemb > (SIZE_MAX - mem->size - 1) / size)
+        return 0;
+
+    const size_t bytes = size * nmemb;
+    const size_t needed = mem->size + bytes + 1;
+    if (needed > mem->capacity) {
+        size_t capacity = needed;
+        if (mem->capacity <= SIZE_MAX / 2 && mem->capacity * 2 > needed)
+            capacity = mem->capacity * 2;
+        char *buffer = realloc(mem->memory, capacity);
+        if (buffer == NULL)
+            return 0;
+        mem->memory = buffer;
+        mem->capacity = capacity;
+    }
+    memcpy(mem->memory + mem->size, contents, bytes);
+    mem->size += bytes;
+    mem->memory[mem->size] = '\0';
+    return bytes;
 }
 
 static const char *json_payload(json_object *body)
@@ -164,9 +177,7 @@ static int request(enum ReqType method, const char *service_path, json_object *p
 {
     char url[2048] = "";
     long http_code = 0L;
-    struct http_resp chunk;
-    chunk.memory = (char*) malloc(1);
-    chunk.size = 0;
+    struct http_resp chunk = {0};
 
     if (str_empty(altUrl))
     {
@@ -234,8 +245,6 @@ static int request(enum ReqType method, const char *service_path, json_object *p
         char *redirect_url = 0;
         if(curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &redirect_url) == CURLE_OK && redirect_url)
         {
-            free(chunk.memory);
-            chunk.memory = (char*) malloc(1);
             chunk.size = 0;
             curl_easy_setopt(curl, CURLOPT_URL, redirect_url);
             curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, NULL);
@@ -254,10 +263,8 @@ static int request(enum ReqType method, const char *service_path, json_object *p
         setCurrentResponse(ERR_CURL_EMPTY, szEmptyResponse, strlen(szEmptyResponse));
         return ERR_CURL_EMPTY;
     }
-    current_response.m_raw_resp = realloc(current_response.m_raw_resp, chunk.size+1);
-    strcpy(current_response.m_raw_resp, chunk.memory);
-    current_response.m_raw_resp[chunk.size] = '\0';
-    free(chunk.memory);
+    free(current_response.m_raw_resp);
+    current_response.m_raw_resp = chunk.memory;
     current_response.m_json_resp = json_tokener_parse(current_response.m_raw_resp);
     if (json_object_is_type(current_response.m_json_resp, json_type_null) ||
         !strcmp(current_response.m_raw_resp, json_object_get_string(current_response.m_json_resp)))
