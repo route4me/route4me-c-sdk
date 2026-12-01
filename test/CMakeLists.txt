@@ -63,3 +63,11 @@ ADD_TEST(TrackingTest TrackingTest)
 ADD_EXECUTABLE(UsersTest UsersTest.c)
 TARGET_LINK_LIBRARIES(UsersTest route4me -lcmocka)
 ADD_TEST(UsersTest UsersTest)
+
+# Capture the request at the libcurl boundary without making a network call.
+IF(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang)$")
+    ADD_EXECUTABLE(StreetRequestTest StreetRequestTest.c)
+    TARGET_LINK_LIBRARIES(StreetRequestTest route4me)
+    SET_TARGET_PROPERTIES(StreetRequestTest PROPERTIES LINK_FLAGS "-Wl,--wrap=curl_easy_setopt,--wrap=curl_easy_perform")
+    ADD_TEST(StreetRequestTest StreetRequestTest)
+ENDIF()

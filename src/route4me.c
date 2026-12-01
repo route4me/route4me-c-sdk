@@ -2,6 +2,7 @@
 #include <json-c/json.h>
 #include <curl/curl.h>
 #include "../include/route4me.h"
+#include <stdio.h>
 #include <string.h>
 
 struct http_resp
@@ -615,10 +616,7 @@ int get_street_address(int seqno)
     char url[2048];
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    strcpy(url, STREETS_HOST);
-    char szSeqno[10] = "";
-    sscanf(szSeqno, "%d", &seqno);
-    strcat(url, szSeqno);
+    snprintf(url, sizeof(url), "%s%d/", STREETS_HOST, seqno);
     return request(REQ_GET, url, props, NULL, url);
 }
 
@@ -627,13 +625,10 @@ int get_all_streets(const struct Limit *pLimit)
     char url[2048];
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    strcpy(url, STREETS_HOST);
     if (pLimit != NULL)
-    {
-        char szLimit[10] = "";
-        sscanf(szLimit, "%d/%d/", &pLimit->limit, pLimit->offset);
-        strcat(url, szLimit);
-    }
+        snprintf(url, sizeof(url), "%s%d/%d/", STREETS_HOST, pLimit->offset, pLimit->limit);
+    else
+        strcpy(url, STREETS_HOST);
     return request(REQ_GET, url, props, NULL, url);
 }
 
