@@ -8,25 +8,27 @@
 static char key[] = "11111111111111111111111111111111";
 const char route_id[] = "CA902292134DBC134EAF8363426BD247";
 
-static int group_setup()
+static int group_setup(void **state)
 {
+    (void)state;
     init(key, 1);
     return 0;
 }
 
-static int group_teardown()
+static int group_teardown(void **state)
 {
+    (void)state;
     cleanUp();
     return 0;
 }
 
-static int validateTest()
+static void validateTest(void **state)
 {
+    (void)state;
     const char session_id[] = "4552222222";
     const char member_id[] = "787544566";
     int ret = validate_session(session_id, member_id, "XML");
     assert_int_equal(0, ret);
-    return ret;
 }
 
 int main(int argc, char** argv)

@@ -1,11 +1,4 @@
-
-SET(CROUTE4ME_SOURCE
-  route4me.c
-  json_deserialize.c
-  string_utils.c
-)
-
-ADD_LIBRARY(route4me STATIC ${CROUTE4ME_SOURCE})
-TARGET_LINK_LIBRARIES(route4me ${CURL_LIBRARY})
-TARGET_LINK_LIBRARIES(route4me json-c)
-
+add_library(route4me STATIC route4me.c json_deserialize.c string_utils.c)
+target_include_directories(route4me PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(route4me PUBLIC json-c::json-c PRIVATE CURL::libcurl)
+set_target_properties(route4me PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib")

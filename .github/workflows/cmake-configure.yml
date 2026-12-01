@@ -1,0 +1,23 @@
+name: C SDK build
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    steps:
+      - name: Install build tools
+        run: dnf -y install gcc git tar gzip xz ninja-build pkgconf-pkg-config openssl-devel libpsl-devel perl-core
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned release dependencies
+        shell: bash
+        run: bash ci/install-build-deps.sh "$RUNNER_TEMP/native"
+      - name: Build library, test targets and examples
+        shell: bash
+        run: bash ci/build-release.sh "$RUNNER_TEMP/native" "$RUNNER_TEMP/build"

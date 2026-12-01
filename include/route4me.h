@@ -226,6 +226,11 @@ int set_gps(json_object* props);
 */
 int add_optimization(const char* body);
 
+/** Create an optimization from an addresses array and parameters object.
+ * The caller retains ownership of both JSON values.
+ */
+int run_optimization(const json_object* addresses, const json_object* parameters);
+
 /** \brief Reoptimize the problem.
 * \param opt_id optimization problem ID
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.

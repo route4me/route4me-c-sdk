@@ -1,13 +1,10 @@
 
+#include "string_utils.h"
 #include <string.h>
 
-int str_empty(char* str)
+int str_empty(const char *str)
 {
-    if ((NULL == str) || (strlen(str) == 0) || (*str == '\0' ))
-    {
-        return 1;
-    }
-    return 0;
+    return str == NULL || *str == '\0';
 }
 
 void strip_quotes(char* line, const char* quoted_line)

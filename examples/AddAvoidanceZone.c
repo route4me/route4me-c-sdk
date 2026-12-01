@@ -10,20 +10,22 @@ int main(int argc, char* argv[])
 
     char data_file[] = "poly.json";
     char id[] = "A1";
-    char* data = NULL;
+    json_object *zone = json_object_from_file(data_file);
 
-    if (deserialize(data_file, &data) == -1)
+    if (!zone)
     {
         printf("Missing poly.json\n");
+        cleanUp();
         return -1;
     }
 
-    if (!get_multiple_routes(data_file, data))
+    if (!add_avoidance_zone(id, zone))
     {
        json_object* opt_lst = getJSONResponse();
        printf("%s\n", json_object_to_json_string(opt_lst));
     }
 
+    json_object_put(zone);
     struct response_data response = getCurrentResponse();
     printf("Return code: %d\n Response: %s\n", response.m_err_code, response.m_raw_resp);
 

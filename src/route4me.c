@@ -1,13 +1,23 @@
 
 #include <json-c/json.h>
+#include <json-c/json_c_version.h>
+
+#if JSON_C_VERSION_NUM < (19 << 8)
+#error "Route4Me requires json-c 0.19 or newer"
+#endif
 #include <curl/curl.h>
 #include "../include/route4me.h"
+#include "string_utils.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 
 struct http_resp
 {
     char *memory;
     size_t size;
+    size_t capacity;
 };
 
 static char szEmptyResponse[] = "empty http response";
@@ -133,26 +143,41 @@ static void make_arg(char *url, json_object* params)
         }
 }
 
-static size_t read_http_resp(void *contents, size_t size, size_t nmemb, void *userp)
+static size_t read_http_resp(char *contents, size_t size, size_t nmemb, void *userp)
 {
-    size_t realsize = size * nmemb;
-    struct http_resp *mem = (struct http_resp *)userp;
-    mem->memory = (char*) realloc(mem->memory, mem->size + realsize + 1);
-    if(mem->memory == NULL) return 0;
-    memcpy(&(mem->memory[mem->size]), contents, realsize);
-    mem->size += realsize;
-    mem->memory[mem->size] = 0;
-    return realsize;
+    struct http_resp *mem = userp;
+    if (size == 0 || nmemb == 0 || nmemb > (SIZE_MAX - mem->size - 1) / size)
+        return 0;
+
+    const size_t bytes = size * nmemb;
+    const size_t needed = mem->size + bytes + 1;
+    if (needed > mem->capacity) {
+        size_t capacity = needed;
+        if (mem->capacity <= SIZE_MAX / 2 && mem->capacity * 2 > needed)
+            capacity = mem->capacity * 2;
+        char *buffer = realloc(mem->memory, capacity);
+        if (buffer == NULL)
+            return 0;
+        mem->memory = buffer;
+        mem->capacity = capacity;
+    }
+    memcpy(mem->memory + mem->size, contents, bytes);
+    mem->size += bytes;
+    mem->memory[mem->size] = '\0';
+    return bytes;
+}
+
+static const char *json_payload(json_object *body)
+{
+    return body ? json_object_to_json_string(body) : NULL;
 }
 
 static int request(enum ReqType method, const char *service_path, json_object *props,
-                   char* payload, char* altUrl)
+                   const char* payload, const char* altUrl)
 {
     char url[2048] = "";
     long http_code = 0L;
-    struct http_resp chunk;
-    chunk.memory = (char*) malloc(1);
-    chunk.size = 0;
+    struct http_resp chunk = {0};
 
     if (str_empty(altUrl))
     {
@@ -220,8 +245,6 @@ static int request(enum ReqType method, const char *service_path, json_object *p
         char *redirect_url = 0;
         if(curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &redirect_url) == CURLE_OK && redirect_url)
         {
-            free(chunk.memory);
-            chunk.memory = (char*) malloc(1);
             chunk.size = 0;
             curl_easy_setopt(curl, CURLOPT_URL, redirect_url);
             curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, NULL);
@@ -240,10 +263,8 @@ static int request(enum ReqType method, const char *service_path, json_object *p
         setCurrentResponse(ERR_CURL_EMPTY, szEmptyResponse, strlen(szEmptyResponse));
         return ERR_CURL_EMPTY;
     }
-    current_response.m_raw_resp = realloc(current_response.m_raw_resp, chunk.size+1);
-    strcpy(current_response.m_raw_resp, chunk.memory);
-    current_response.m_raw_resp[chunk.size] = '\0';
-    free(chunk.memory);
+    free(current_response.m_raw_resp);
+    current_response.m_raw_resp = chunk.memory;
     current_response.m_json_resp = json_tokener_parse(current_response.m_raw_resp);
     if (json_object_is_type(current_response.m_json_resp, json_type_null) ||
         !strcmp(current_response.m_raw_resp, json_object_get_string(current_response.m_json_resp)))
@@ -395,7 +416,7 @@ int get_route_notes(const char *route_id, const char *destination_id)
 int set_gps(json_object* props)
 {
     json_object_object_add(props, "api_key", json_object_new_string(m_key)); 
-    return request(REQ_POST, GPS_HOST, props, json_object_new_object(), NULL);
+    return request(REQ_POST, GPS_HOST, props, "{}", NULL);
 }
 
 /* OPTIMIZATIONS */
@@ -412,10 +433,12 @@ int run_optimization(const json_object* addresses, const json_object* parameters
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
 
     json_object* body = json_object_new_object();
-    json_object_object_add(body, "addresses", addresses);
-    json_object_object_add(body, "parameters", parameters);
+    json_object_object_add(body, "addresses", json_object_get((json_object *)addresses));
+    json_object_object_add(body, "parameters", json_object_get((json_object *)parameters));
 
-    return request(REQ_POST, R4_API_HOST, props, json_object_to_json_string(body), NULL);
+    int result = request(REQ_POST, R4_API_HOST, props, json_payload(body), NULL);
+    json_object_put(body);
+    return result;
 }
 
 int reoptimize(const char *opt_id)
@@ -496,10 +519,9 @@ int log_custom_activity(const char *route_id, const char *activity_type, const c
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
 
-    json_object* body = json_object_new_object();
     json_object_object_add(props, "activity_type", json_object_new_string(activity_type));
     json_object_object_add(props, "activity_message", json_object_new_string(activity_message));
-    return request(REQ_GET, ACTIVITIES_HOST, props, body, NULL);
+    return request(REQ_GET, ACTIVITIES_HOST, props, NULL, NULL);
 }
 
 int get_activity_by_type(const char *type)
@@ -597,7 +619,7 @@ int batch_geocoding(const char *addresses, const char *format)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "addresses", json_object_new_string(addresses));
     json_object_object_add(props, "format", json_object_new_string(format));
-    return request(REQ_POST, GEOCODER, props, json_object_new_object(), NULL);
+    return request(REQ_POST, GEOCODER, props, "{}", NULL);
 }
 
 int reverse_geocoding(const char *addresses, const char *format)
@@ -606,7 +628,7 @@ int reverse_geocoding(const char *addresses, const char *format)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "addresses", json_object_new_string(addresses));
     json_object_object_add(props, "format", json_object_new_string(format));
-    return request(REQ_POST, GEOCODER, props, json_object_new_object(), NULL);
+    return request(REQ_POST, GEOCODER, props, "{}", NULL);
 }
 
 /* STREETS */
@@ -615,10 +637,7 @@ int get_street_address(int seqno)
     char url[2048];
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    strcpy(url, STREETS_HOST);
-    char szSeqno[10] = "";
-    sscanf(szSeqno, "%d", &seqno);
-    strcat(url, szSeqno);
+    snprintf(url, sizeof(url), "%s%d/", STREETS_HOST, seqno);
     return request(REQ_GET, url, props, NULL, url);
 }
 
@@ -627,13 +646,10 @@ int get_all_streets(const struct Limit *pLimit)
     char url[2048];
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    strcpy(url, STREETS_HOST);
     if (pLimit != NULL)
-    {
-        char szLimit[10] = "";
-        sscanf(szLimit, "%d/%d/", &pLimit->limit, pLimit->offset);
-        strcat(url, szLimit);
-    }
+        snprintf(url, sizeof(url), "%s%d/%d/", STREETS_HOST, pLimit->offset, pLimit->limit);
+    else
+        strcpy(url, STREETS_HOST);
     return request(REQ_GET, url, props, NULL, url);
 }
 
@@ -643,7 +659,7 @@ int add_avoidance_zone(const char *id, json_object *body)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "territory_id", json_object_new_string(id));
-    return request(REQ_POST, AVOIDANCE_HOST, props, body, NULL);
+    return request(REQ_POST, AVOIDANCE_HOST, props, json_payload(body), NULL);
 }
 
 int get_avoidance_zone(const char *id)
@@ -666,7 +682,7 @@ int update_avoidance_zone(const char *id, json_object *body)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "territory_id", json_object_new_string(id));
-    return request(REQ_PUT, AVOIDANCE_HOST, props, body, NULL);
+    return request(REQ_PUT, AVOIDANCE_HOST, props, json_payload(body), NULL);
 }
 
 int remove_avoidance_zone(const char *id)
@@ -695,7 +711,7 @@ int add_order(json_object *data)
 {
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(REQ_POST,ORDER_HOST, props, data, NULL);
+    return request(REQ_POST, ORDER_HOST, props, json_payload(data), NULL);
 }
 
 int add_order_to_route(const char *id, json_object *data, int redirect)
@@ -704,7 +720,7 @@ int add_order_to_route(const char *id, json_object *data, int redirect)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "redirect", json_object_new_int(redirect));
     json_object_object_add(props, "route_id", json_object_new_string(id));
-    return request(REQ_PUT, ROUTE_HOST, props, data, NULL);
+    return request(REQ_PUT, ROUTE_HOST, props, json_payload(data), NULL);
 }
 
 int get_order(const char *id)
@@ -765,7 +781,7 @@ int update_order(json_object *data, int redirect)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "redirect", json_object_new_int(redirect));
-    return request(REQ_PUT, ORDER_HOST, props, data, NULL);
+    return request(REQ_PUT, ORDER_HOST, props, json_payload(data), NULL);
 }
 
 int remove_order(json_object *data, int redirect)
@@ -773,7 +789,7 @@ int remove_order(json_object *data, int redirect)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "redirect", json_object_new_int(redirect));
-    return request(REQ_DELETE, ORDER_HOST, props, data, NULL);
+    return request(REQ_DELETE, ORDER_HOST, props, json_payload(data), NULL);
 }
 
 /* CONFIGURATION */
@@ -811,9 +827,8 @@ int upload_file(const char *file_name, const char *format)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "format", json_object_new_string(format));
 
-    json_object* body = json_object_new_object();
     json_object_object_add(props, "strFilename", json_object_new_string(file_name));
-    return request(REQ_POST, UPLOAD_SERVICE, props, body, NULL);
+    return request(REQ_POST, UPLOAD_SERVICE, props, "{}", NULL);
 }
 
 /* Territories */
