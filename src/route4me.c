@@ -26,7 +26,7 @@ static char szAPIError[] = "route4me api errors:";
 
 static struct response_data current_response = {0};
 
-struct response_data getCurrentResponse()
+struct response_data getCurrentResponse(void)
 {
     return current_response;
 }
@@ -38,22 +38,22 @@ static void setCurrentResponse(int error_code, const char* error_message, int er
     strcpy(current_response.m_err_msg, error_message);
 }
 
-int getErrorCode()
+int getErrorCode(void)
 {
     return current_response.m_err_code;
 }
 
-char* getErrorMessage()
+char* getErrorMessage(void)
 {
     return current_response.m_err_msg;
 }
 
-char* getRawResponse()
+char* getRawResponse(void)
 {
     return current_response.m_raw_resp;
 }
 
-json_object* getJSONResponse()
+json_object* getJSONResponse(void)
 {
     return current_response.m_json_resp;
 }
@@ -107,7 +107,7 @@ void init(char* szKey, int nVerbose)
     curl = curl_easy_init();
 }
 
-void cleanUp()
+void cleanUp(void)
 {
     if (curl)
         curl_easy_cleanup(curl);
@@ -286,7 +286,7 @@ int get_route_q(int offset, int limit)
     return request(REQ_GET, R4_API_HOST, props, NULL, NULL);
 }
 
-int get_multiple_routes()
+int get_multiple_routes(void)
 {
     int limit = 10, offset = 0;
 
@@ -542,7 +542,7 @@ int get_activity_by_type(const char *type)
 }
 
 /* USERS */
-int get_all_users()
+int get_all_users(void)
 {
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
@@ -591,7 +591,7 @@ int validate_session(const char *session_id, const char *member_id, const char *
     return request(REQ_GET, VALIDATE_SESSION, props, NULL, NULL);
 }
 
-int get_subusers()
+int get_subusers(void)
 {
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
@@ -678,7 +678,7 @@ int get_avoidance_zone(const char *id)
     return request(REQ_GET, AVOIDANCE_HOST, props, NULL, NULL);
 }
 
-int get_avoidance_zones()
+int get_avoidance_zones(void)
 {
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
@@ -739,7 +739,7 @@ int get_order(const char *id)
     return request(REQ_GET, ORDER_HOST, props, NULL, NULL);
 }
 
-int get_all_orders()
+int get_all_orders(void)
 {
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
@@ -855,7 +855,7 @@ int get_territory(const char *id)
     return request(REQ_GET, TERRITORY_HOST, props, NULL, NULL);
 }
 
-int get_all_territories()
+int get_all_territories(void)
 {
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));

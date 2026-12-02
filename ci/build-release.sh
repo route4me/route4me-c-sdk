@@ -6,6 +6,8 @@ export PATH="$prefix/bin:$PATH"
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 gcc --version
 getconf GNU_LIBC_VERSION
+# Check that C11 consumers see full prototypes in the public header.
+gcc -std=c11 -Werror=strict-prototypes -fsyntax-only -isystem "$prefix/include" -x c include/route4me.h
 cmake -S . -B "$build" -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="$prefix" -DROUTE4ME_BUILD_EXAMPLES=ON -DROUTE4ME_BUILD_LIVE_TESTS=ON
 cmake --build "$build"
