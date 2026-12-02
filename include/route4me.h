@@ -5,7 +5,7 @@
 #include <json-c/json.h>
 
 void init(char*, int);
-void cleanUp();
+void cleanUp(void);
 
 struct response_data
 {
@@ -84,11 +84,11 @@ enum
     BBCVRP = 7
 };
 
-struct response_data getCurrentResponse();
-int getErrorCode();
-char* getErrorMessage();
-char* getRawResponse();
-json_object* getJSONResponse();
+struct response_data getCurrentResponse(void);
+int getErrorCode(void);
+char* getErrorMessage(void);
+char* getRawResponse(void);
+json_object* getJSONResponse(void);
 
 /* Routes functionality */
 
@@ -103,7 +103,7 @@ int get_route_q(int offset, int limit);
 * optimization problems for a specific API key.
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
-int get_multiple_routes();
+int get_multiple_routes(void);
 
 /** \brief Gets a Route by ID.
 * \param route_id route ID
@@ -302,7 +302,7 @@ int get_activity_by_type(const char* type);
 /** \brief Get all users
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
-int get_all_users();
+int get_all_users(void);
 
 /** \brief Authenticate users
  * \param member data
@@ -328,7 +328,7 @@ int validate_session(const char *session_id, const char *member_id, const char *
 /** \brief Get subusers
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
-int get_subusers();
+int get_subusers(void);
 
 /** \brief Asset Tracking
  * \param id of asset
@@ -390,7 +390,7 @@ int get_avoidance_zone(const char* id);
 /** \brief Get avoidance zones
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
-int get_avoidance_zones();
+int get_avoidance_zones(void);
 
 /** \brief Update avoidance zone
  * \param id
@@ -430,7 +430,7 @@ int get_order(const char*);
  * \param id
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
-int get_all_orders();
+int get_all_orders(void);
 
 /** \brief Remove order
  * \param JSON data
@@ -523,7 +523,7 @@ int get_territory(const char* id);
 /** \brief Get all territories
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
-int get_all_territories();
+int get_all_territories(void);
 
 /** \brief Remove territory
  * \param territory id
