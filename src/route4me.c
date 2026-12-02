@@ -470,9 +470,17 @@ int get_optimizations(const char *states, int offset, int limit)
 
 int remove_optimization(const char *fields)
 {
+    if (str_empty(fields)) {
+        const char message[] = "Optimization deletion requires a request body";
+        setCurrentResponse(ERR_PARAM, message, sizeof(message) - 1);
+        return ERR_PARAM;
+    }
+
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(REQ_GET, R4_API_HOST, props, fields, NULL);
+    int result = request(REQ_DELETE, R4_API_HOST, props, fields, NULL);
+    json_object_put(props);
+    return result;
 }
 
 int add_address_to_optimization(const char *opt_id, const char *body, int reoptimize)

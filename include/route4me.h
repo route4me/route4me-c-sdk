@@ -251,8 +251,8 @@ int get_optimization(const char* optimization_problem_id);
 */
 int get_optimizations(const char* states, int offset, int limit);
 
-/** \brief Removes optimization problem.
-* \param fields
+/** \brief Deletes the specified optimization problems.
+* \param fields JSON request body containing the optimization_problem_ids array.
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
 int remove_optimization(const char* fields);
