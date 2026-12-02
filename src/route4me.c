@@ -97,7 +97,6 @@ static const char ADDRESS_BOOK_HOST[] = "api.v4/address_book.php";
 static char m_key[100];
 static void* curl;
 static int verbose;
-static struct curl_httppost *formpost;
 
 void init(char* szKey, int nVerbose)
 {
@@ -111,8 +110,6 @@ void cleanUp(void)
 {
     if (curl)
         curl_easy_cleanup(curl);
-    if (formpost)
-        curl_formfree(formpost);
     curl_global_cleanup();
     cleanCurrentResponse();
 }
@@ -172,8 +169,8 @@ static const char *json_payload(json_object *body)
     return body ? json_object_to_json_string(body) : NULL;
 }
 
-static int request(enum ReqType method, const char *service_path, json_object *props,
-                   const char* payload, const char* altUrl)
+static int perform_request(enum ReqType method, const char *service_path, json_object *props,
+                           const char *payload, const char *altUrl, curl_mime *form)
 {
     char url[2048] = "";
     long http_code = 0L;
@@ -217,16 +214,11 @@ static int request(enum ReqType method, const char *service_path, json_object *p
             break;
         case REQ_POST:
             curl_easy_setopt(curl, CURLOPT_POST, 1L);
-            if (!str_empty(payload))
-            {
+            if (form) {
+                if (curl_easy_setopt(curl, CURLOPT_MIMEPOST, form) != CURLE_OK)
+                    return ERR_CURL;
+            } else if (!str_empty(payload)) {
                 curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload);
-            }
-            if (formpost) {
-                struct curl_slist *headerlist=NULL;
-                static const char buf[] = "Content-Type: multipart/form-data;";
-                headerlist = curl_slist_append(headerlist, buf);
-                curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerlist);
-                curl_easy_setopt(curl, CURLOPT_HTTPPOST, formpost);
             }
             break;
     }
@@ -273,6 +265,39 @@ static int request(enum ReqType method, const char *service_path, json_object *p
         return ERR_JSON;
     }
     return CURLE_OK;
+}
+
+static int request(enum ReqType method, const char *service_path, json_object *props,
+                   const char *payload, const char *altUrl)
+{
+    return perform_request(method, service_path, props, payload, altUrl, NULL);
+}
+
+struct form_field {
+    const char *name;
+    const char *value;
+};
+
+static int post_form(const char *service_path, json_object *props,
+                     const struct form_field *fields, size_t count)
+{
+    int result = ERR_CURL;
+    curl_mime *form = curl_mime_init(curl);
+    if (!form)
+        return result;
+
+    for (size_t i = 0; i < count; ++i) {
+        curl_mimepart *part = curl_mime_addpart(form);
+        if (!part || curl_mime_name(part, fields[i].name) != CURLE_OK ||
+            curl_mime_data(part, fields[i].value, CURL_ZERO_TERMINATED) != CURLE_OK)
+            goto done;
+    }
+
+    result = perform_request(REQ_POST, service_path, props, NULL, NULL, form);
+    curl_easy_setopt(curl, CURLOPT_MIMEPOST, (curl_mime *)NULL);
+done:
+    curl_mime_free(form);
+    return result;
 }
 
 /* ROUTES */
@@ -371,15 +396,10 @@ int share_routes(const char *route_id, const char *email, const char *format)
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
     json_object_object_add(props, "format", json_object_new_string(format));
 
-    struct curl_httppost *lastptr=NULL;
-
-    curl_formadd(&formpost,
-                   &lastptr,
-                   CURLFORM_COPYNAME, "recipient_email",
-                   CURLFORM_COPYCONTENTS, email,
-                   CURLFORM_END);
-
-    return request(REQ_POST, SHARE_HOST, props, NULL, NULL);
+    const struct form_field fields[] = {{"recipient_email", email}};
+    int result = post_form(SHARE_HOST, props, fields, 1);
+    json_object_put(props);
+    return result;
 }
 
 int get_address(const char *route_id, const char *destination_id)
@@ -554,24 +574,14 @@ int authenticate_user(const struct Member *pMember)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
 
-    struct curl_httppost *lastptr=NULL;
-
-    curl_formadd(&formpost,
-                   &lastptr,
-                   CURLFORM_COPYNAME, "strEmail",
-                   CURLFORM_COPYCONTENTS, pMember->email,
-                   CURLFORM_END);
-    curl_formadd(&formpost,
-                   &lastptr,
-                   CURLFORM_COPYNAME, "strPassword",
-                   CURLFORM_COPYCONTENTS, pMember->password1,
-                   CURLFORM_END);
-    curl_formadd(&formpost,
-                   &lastptr,
-                   CURLFORM_COPYNAME, "format",
-                   CURLFORM_COPYCONTENTS, pMember->format,
-                   CURLFORM_END);
-    return request(REQ_POST, AUTHENTICATION_HOST, props, NULL, NULL);
+    const struct form_field fields[] = {
+        {"strEmail", pMember->email},
+        {"strPassword", pMember->password1},
+        {"format", pMember->format}
+    };
+    int result = post_form(AUTHENTICATION_HOST, props, fields, sizeof(fields) / sizeof(fields[0]));
+    json_object_put(props);
+    return result;
 }
 
 int modify_user(const char *data, enum ReqType req)
