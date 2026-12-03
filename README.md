@@ -125,6 +125,12 @@ The historical service-facing test programs can be built explicitly with `-DROUT
 
 The Linux CI job uses Fedora 45, GCC 16.2 and the pinned CMake, libcurl, json-c and cmocka releases. The source build uses the target platform's libc and does not impose that CI image's glibc version on downstream builds. [Pinned dependencies](ci/install-build-deps.sh)
 
+## Making sequential requests
+
+Call `init(api_key, 0)` before the first request in a series that uses the same API key, and call `cleanUp()` after the last response. Keeping the SDK initialized lets successive requests reuse its libcurl handle.
+
+Read borrowed response data before making another request or calling `cleanUp()`. To keep a JSON response longer, take a reference with `json_object_get(getJSONResponse())` and release it later with `json_object_put()`. A later session can start with a new `init()` call after the previous session has finished.
+
 ## Creating a Simple Route
 
 ## Receive status of the pending optimization problems
