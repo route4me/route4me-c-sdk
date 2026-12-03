@@ -1056,6 +1056,28 @@ int asset_tracking(const char *id)
     return request(REQ_GET, TRACKING_HOST, props, NULL, NULL);
 }
 
+#define USER_LOCATIONS_URL "https://api.route4me.com/api/track/view_user_locations.php"
+
+int get_user_locations(void)
+{
+    return request_with_api_key(REQ_GET, USER_LOCATIONS_URL, NULL, "?", NULL);
+}
+
+int search_user_locations(const char *query)
+{
+    if (str_empty(query))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, USER_LOCATIONS_URL "?query=", query, "&", NULL);
+}
+
+int find_asset_route(const char *query)
+{
+    if (str_empty(query))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, "https://api.route4me.com/api/asset/find_route.php?query=",
+                                query, "&", NULL);
+}
+
 int get_device_location(const char *route_id, int start_date, int end_date, const char *period,
                         int last_position, const char *format)
 {

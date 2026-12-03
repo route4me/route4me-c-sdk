@@ -95,6 +95,9 @@ TARGET_LINK_LIBRARIES(AuthenticateUser route4me)
 ADD_EXECUTABLE(AssetTracking AssetTracking.c)
 TARGET_LINK_LIBRARIES(AssetTracking route4me)
 
+ADD_EXECUTABLE(LocationLookup LocationLookup.c)
+TARGET_LINK_LIBRARIES(LocationLookup route4me)
+
 ADD_EXECUTABLE(TelematicsVendors TelematicsVendors.c)
 TARGET_LINK_LIBRARIES(TelematicsVendors route4me)
 
