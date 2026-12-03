@@ -726,6 +726,26 @@ int remove_config(const char *key);
 */
 int get_vehicles(const struct Limit* pLimit);
 
+/** Create a V5 vehicle from a JSON object. Read results with the SDK response getters. */
+int create_vehicle_v5(const char *json_body);
+
+/** Read a V5 vehicle by its ID, encoded as a single URL path segment. */
+int get_vehicle_v5(const char *vehicle_id);
+
+/** PATCH a V5 vehicle by ID. Pass a JSON object containing the fields to update. */
+int update_vehicle_v5(const char *vehicle_id, const char *json_body);
+
+/** Delete one V5 vehicle by ID. */
+int delete_vehicle_v5(const char *vehicle_id);
+
+/** Search V5 vehicles using a JSON object with vehicle_ids, lat and lng. */
+int search_vehicles_v5(const char *json_body);
+
+/** Temporarily assign a V5 vehicle to a member. The JSON body identifies the
+ * vehicle and includes assigned_member_id and expires_at (Unix seconds).
+ */
+int assign_vehicle_to_member_v5(const char *json_body);
+
 /** Read the current status or the result of a V5 vehicle job by its nonempty ID.
  * The SDK encodes the ID as one path segment. Read results using the response getters.
  */

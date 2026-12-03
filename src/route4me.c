@@ -1443,6 +1443,49 @@ int delete_vehicle_profile(const char *id)
 
 #define VEHICLES_V5_URL "https://wh.route4me.com/modules/api/v5.0/vehicles"
 
+static int post_vehicle_json(const char *endpoint, const char *body)
+{
+    if (str_empty(body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, endpoint, NULL, "?", body);
+}
+
+int create_vehicle_v5(const char *json_body)
+{
+    return post_vehicle_json(VEHICLES_V5_URL, json_body);
+}
+
+int get_vehicle_v5(const char *vehicle_id)
+{
+    if (!valid_path_id(vehicle_id))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, VEHICLES_V5_URL "/", vehicle_id, "?", NULL);
+}
+
+int update_vehicle_v5(const char *vehicle_id, const char *json_body)
+{
+    if (!valid_path_id(vehicle_id) || str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_PATCH, VEHICLES_V5_URL "/", vehicle_id, "?", json_body);
+}
+
+int delete_vehicle_v5(const char *vehicle_id)
+{
+    if (!valid_path_id(vehicle_id))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_DELETE, VEHICLES_V5_URL "/", vehicle_id, "?", NULL);
+}
+
+int search_vehicles_v5(const char *json_body)
+{
+    return post_vehicle_json(VEHICLES_V5_URL "/search", json_body);
+}
+
+int assign_vehicle_to_member_v5(const char *json_body)
+{
+    return post_vehicle_json(VEHICLES_V5_URL "/assign", json_body);
+}
+
 int get_vehicle_job_status(const char *job_id)
 {
     if (!valid_path_id(job_id))

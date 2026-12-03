@@ -159,6 +159,31 @@ int main(void)
     expect(ITEM, "DELETE", plain, 1, NULL, "{\"id\":\"test-profile\",\"deleted\":true}");
     CHECK(delete_vehicle_profile(id) == 0 && matched());
 
+    const char vehicle[] = "{ \"vehicle_alias\" : \"Van A\" }\n";
+    const char vehicle_patch[] = "{ \"vehicle_alias\" : \"West & North\" }\n";
+    const char search[] = "{\"vehicle_ids\":[\"v1\"],\"lat\":41.1,\"lng\":-72.1}";
+    const char assignment[] = "{\"vehicle_id\":\"v1\",\"assigned_member_id\":7,\"expires_at\":1900000000}";
+    const char item[] = VEHICLES "/id%2F7%20%26%23";
+    const char returned[] = "{\"vehicle_id\":\"v1\"}";
+    expect(VEHICLES, "POST", plain, 1, vehicle, returned);
+    CHECK(create_vehicle_v5(vehicle) == 0 && matched());
+    json_object *vehicle_id = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "vehicle_id", &vehicle_id));
+    CHECK(!strcmp(json_object_get_string(vehicle_id), "v1"));
+    expect(item, "GET", plain, 1, NULL, returned);
+    CHECK(get_vehicle_v5(id) == 0 && matched());
+    expect(item, "PATCH", plain, 1, vehicle_patch, returned);
+    CHECK(update_vehicle_v5(id, vehicle_patch) == 0 && matched());
+    expect(item, "DELETE", plain, 1, NULL, returned);
+    CHECK(delete_vehicle_v5(id) == 0 && matched());
+    expect(VEHICLES "/search", "POST", plain, 1, search, "[]");
+    CHECK(search_vehicles_v5(search) == 0 && matched());
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array));
+    expect(VEHICLES "/assign", "POST", plain, 1, assignment, "{\"order_id\":17}");
+    CHECK(assign_vehicle_to_member_v5(assignment) == 0 && matched());
+    expect(item, "GET", plain, 1, NULL, "{} trailing");
+    CHECK(get_vehicle_v5(id) == ERR_JSON && !mismatch && transfers == 1 && !getJSONResponse());
+
     expect(VEHICLES "/job-tracker/status/id%2F7%20%26%23", "GET", plain, 1, NULL,
            "{\"status\":\"in_progress\"}");
     CHECK(get_vehicle_job_status(id) == 0 && matched());
@@ -187,6 +212,10 @@ int main(void)
     CHECK(get_paginated_vehicles(NULL) == ERR_JSON && !mismatch && transfers == 1 && !getJSONResponse());
 
     expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(create_vehicle_v5(NULL) == ERR_PARAM && create_vehicle_v5("") == ERR_PARAM);
+    CHECK(update_vehicle_v5(id, NULL) == ERR_PARAM && update_vehicle_v5(id, "") == ERR_PARAM);
+    CHECK(search_vehicles_v5(NULL) == ERR_PARAM && search_vehicles_v5("") == ERR_PARAM);
+    CHECK(assign_vehicle_to_member_v5(NULL) == ERR_PARAM && assign_vehicle_to_member_v5("") == ERR_PARAM);
     CHECK(get_vehicles_by_state(NULL) == ERR_PARAM && get_vehicles_by_state("") == ERR_PARAM);
     page.page = -1;
     CHECK(get_paginated_vehicles(&page) == ERR_PARAM);
@@ -209,6 +238,9 @@ int main(void)
     CHECK(update_vehicle_profile(id, NULL) == ERR_PARAM && update_vehicle_profile(id, "") == ERR_PARAM);
     const char *invalid_ids[] = {NULL, "", ".", ".."};
     for (size_t i = 0; i < sizeof(invalid_ids) / sizeof(invalid_ids[0]); ++i) {
+        CHECK(get_vehicle_v5(invalid_ids[i]) == ERR_PARAM);
+        CHECK(update_vehicle_v5(invalid_ids[i], vehicle_patch) == ERR_PARAM);
+        CHECK(delete_vehicle_v5(invalid_ids[i]) == ERR_PARAM);
         CHECK(get_vehicle_job_status(invalid_ids[i]) == ERR_PARAM);
         CHECK(get_vehicle_job_result(invalid_ids[i]) == ERR_PARAM);
         CHECK(get_vehicle_profile(invalid_ids[i]) == ERR_PARAM);
