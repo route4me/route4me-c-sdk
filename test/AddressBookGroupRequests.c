@@ -148,6 +148,17 @@ int main(void)
     expect(V5_ADDRESSES "/job-tracker/result/a%2F7%20%26%22?" KEY, NULL, "GET", NULL, success);
     CHECK(get_address_job_result_v5(id) == 0 && matched());
 
+    const char batch_create[] = "{ \"data\": [{\"address_1\":\"1 Main\"},{\"address_1\":\"2 Oak\"}] }\n";
+    expect(V5_ADDRESSES "/batch-create?" KEY, NULL, "POST", batch_create, success);
+    CHECK(batch_create_address_book_contacts_v5(batch_create) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &data) && json_object_get_boolean(data));
+
+    const char batch_update[] = "{ \"address_ids\": [12,42], \"address_alias\": \"North\" }\n";
+    const char updated[] = "[{\"address_id\":12},{\"address_id\":42}]";
+    expect(V5_ADDRESSES "/batch-update?" KEY, NULL, "PUT", batch_update, updated);
+    CHECK(batch_update_address_book_contacts_v5(batch_update) == 0 && matched() && !headers);
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 2);
+
     const char cluster_data[] = "{\"data\":[]}";
     expect(CLUSTERS "?" KEY, NULL, "GET", NULL, cluster_data);
     CHECK(get_address_clusters_v5(NULL, NULL) == 0 && matched());
@@ -167,6 +178,8 @@ int main(void)
     CHECK(get_address_clusters_v5(NULL, NULL) == ERR_JSON && matched() && !getJSONResponse());
 
     expect(NULL, NULL, NULL, NULL, NULL);
+    CHECK(batch_create_address_book_contacts_v5(NULL) == ERR_PARAM && batch_create_address_book_contacts_v5("") == ERR_PARAM);
+    CHECK(batch_update_address_book_contacts_v5(NULL) == ERR_PARAM && batch_update_address_book_contacts_v5("") == ERR_PARAM);
     const char *invalid_job_ids[] = {NULL, "", ".", ".."};
     for (size_t i = 0; i < sizeof(invalid_job_ids) / sizeof(invalid_job_ids[0]); ++i)
         CHECK(get_address_job_result_v5(invalid_job_ids[i]) == ERR_PARAM);

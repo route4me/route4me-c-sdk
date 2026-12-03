@@ -1981,6 +1981,20 @@ int remove_territory(const char *id)
 /* ADDRESS BOOK */
 #define V5_ADDRESSES_URL "https://wh.route4me.com/modules/api/v5.0/address-book/addresses"
 
+int batch_create_address_book_contacts_v5(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, V5_ADDRESSES_URL "/batch-create", NULL, "?", json_body);
+}
+
+int batch_update_address_book_contacts_v5(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_PUT, V5_ADDRESSES_URL "/batch-update", NULL, "?", json_body);
+}
+
 int get_address_custom_fields_v5(void)
 {
     return request_with_api_key(REQ_GET, V5_ADDRESSES_URL "/custom-fields", NULL, "?", NULL);

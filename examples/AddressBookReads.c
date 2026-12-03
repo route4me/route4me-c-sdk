@@ -20,9 +20,15 @@ int main(int argc, char **argv)
         result = get_address_clusters_v5(argc >= 3 ? argv[2] : NULL, argc == 4 ? argv[3] : NULL);
     else if (argc == 3 && !strcmp(argv[1], "clusters-json"))
         result = query_address_clusters_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "batch-create"))
+        result = batch_create_address_book_contacts_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "batch-update"))
+        result = batch_update_address_book_contacts_v5(argv[2]);
 
     if (result == ERR_PARAM)
-        fputs("Usage: AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n", stderr);
+        fputs("Usage: AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n"
+              "       AddressBookReads batch-create CREATE_JSON | batch-update UPDATE_JSON\n"
+              "Use a data array for creation, or address_ids and shared changes for updates.\n", stderr);
     else if (result)
         fprintf(stderr, "Address book request failed (SDK error %d).\n", result);
     else if (getRawResponse())

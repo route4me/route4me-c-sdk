@@ -890,6 +890,14 @@ int get_address_book_by_text(const char* text, const struct Limit* pLimit);
 /** List address book contacts. Pass NULL to omit limit and offset. */
 int get_all_address_book_contacts(const struct Limit *pLimit);
 
+/** Create V5 address book contacts. Supply a JSON object with a data array
+ * containing one object per contact. */
+int batch_create_address_book_contacts_v5(const char *json_body);
+
+/** Update V5 address book contacts by ID. Supply a JSON object containing
+ * address_ids and the fields to set on every selected contact. */
+int batch_update_address_book_contacts_v5(const char *json_body);
+
 /** Get the V5 address book's custom field definitions. */
 int get_address_custom_fields_v5(void);
 
