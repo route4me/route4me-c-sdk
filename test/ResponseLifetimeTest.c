@@ -15,16 +15,16 @@ static int redirect_leg, refuse_resize, resize_requests;
 static const char final_body[] = "{\"sequence\":41}";
 
 void __real_free(void *pointer);
-void *__real_realloc(void *, size_t);
+void *__real_malloc(size_t);
 
-void *__wrap_realloc(void *pointer, size_t size)
+void *__wrap_malloc(size_t size)
 {
-    if (redirect_leg == 3 && pointer && size == sizeof(final_body)) {
+    if (redirect_leg == 3 && size == sizeof(final_body)) {
         ++resize_requests;
         if (refuse_resize)
             return NULL;
     }
-    return __real_realloc(pointer, size);
+    return __real_malloc(size);
 }
 
 void __wrap_free(void *pointer)

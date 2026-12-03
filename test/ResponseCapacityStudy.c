@@ -27,7 +27,11 @@ static const struct Scenario cases[] = {
     {"redirect-equal", true, MIB, 4096, MIB, 4096},
     {"redirect-large", true, MIB, 4096, 64, 64},
     {"redirect-32k", true, 64, 64, 32 * KIB, 4096},
-    {"redirect-half", true, MIB / 2, 4096, MIB, 4096}
+    {"redirect-half", true, MIB / 2, 4096, MIB, 4096},
+#ifdef RESPONSE_COUNTERS
+    {"redirect-copy-limit", true, 4095, 4095, MIB, 4096},
+    {"redirect-over-copy-limit", true, 4096, 4096, MIB, 4096}
+#endif
 };
 static const struct Scenario *scenario;
 static char first[MIB + 1], final[MIB + 1], redirect_url[] = "https://offline.invalid/result";
@@ -69,11 +73,13 @@ static bool injected, in_write;
 static unsigned completed;
 static size_t next_id, incoming_capacity, leg_capacity[2];
 
-/* The SDK can hold the previously published response while constructing the next. */
-static struct Allocation { void *ptr; size_t bytes, id; } slots[2];
+/* Previous publication, incoming response, and exact-size replacement may overlap. */
+static struct Allocation { void *ptr; size_t bytes, id; } slots[3], *incoming, *trim_copy;
+static bool after_second;
 static struct Stats {
     size_t live, peak, realloc_calls, growths, shrinks, refusals, modeled_copy, modeled_shrink_copy, modeled_peak, next_leg_peak[2];
     size_t native_shrink_moves, modeled_shrink_overlap;
+    size_t trim_alloc_calls, explicit_copy_bytes, trim_overlap;
 } stats;
 
 static struct Allocation *find_ptr(const void *ptr)
@@ -86,11 +92,44 @@ static struct Allocation *find_ptr(const void *ptr)
 
 static bool still_live(size_t id)
 {
-    return (slots[0].ptr && slots[0].id == id) || (slots[1].ptr && slots[1].id == id);
+    for (size_t i = 0; i < sizeof(slots)/sizeof(slots[0]); ++i)
+        if (slots[i].ptr && slots[i].id == id)
+            return true;
+    return false;
 }
 
+void *__real_malloc(size_t);
 void *__real_realloc(void *, size_t);
 void __real_free(void *);
+
+void *__wrap_malloc(size_t bytes)
+{
+    if (!after_second || !incoming || !incoming->ptr || bytes != scenario->final_bytes + 1)
+        return __real_malloc(bytes);
+    after_second = false;
+    ++stats.trim_alloc_calls;
+    if (mode == REFUSE) {
+        ++stats.refusals;
+        injected = true;
+        return NULL;
+    }
+    void *copy = __real_malloc(bytes);
+    if (copy) {
+        trim_copy = find_ptr(NULL);
+        if (!trim_copy)
+            abort();
+        *trim_copy = (struct Allocation){copy, bytes, ++next_id};
+        stats.live += bytes;
+        stats.trim_overlap = stats.live;
+        if (stats.live > stats.peak)
+            stats.peak = stats.live;
+        if (stats.live > stats.next_leg_peak[1])
+            stats.next_leg_peak[1] = stats.live;
+        if (mode == MOVE && stats.live > stats.modeled_peak)
+            stats.modeled_peak = stats.live;
+    }
+    return copy;
+}
 
 void *__wrap_realloc(void *ptr, size_t bytes)
 {
@@ -116,7 +155,7 @@ void *__wrap_realloc(void *ptr, size_t bytes)
     uintptr_t previous_address = (uintptr_t)ptr;
     void *replacement;
     if (mode == MOVE) {
-        replacement = malloc(bytes);
+        replacement = __real_malloc(bytes);
         if (replacement) {
             size_t transient = stats.live + bytes;
             if (transient > stats.modeled_peak)
@@ -147,8 +186,10 @@ void *__wrap_realloc(void *ptr, size_t bytes)
             stats.peak = stats.live;
         if (leg && leg <= 2 && stats.live > stats.next_leg_peak[leg - 1])
             stats.next_leg_peak[leg - 1] = stats.live;
-        if (in_write)
+        if (in_write) {
             incoming_capacity = bytes;
+            incoming = slot;
+        }
     }
     return replacement;
 }
@@ -157,6 +198,18 @@ void __wrap_free(void *ptr)
 {
     struct Allocation *slot = ptr ? find_ptr(ptr) : NULL;
     if (slot) {
+        if (slot == incoming) {
+            after_second = false;
+            if (trim_copy) {
+                if (!trim_copy->ptr || trim_copy->bytes > slot->bytes ||
+                    memcmp(trim_copy->ptr, ptr, trim_copy->bytes))
+                    abort();
+                stats.explicit_copy_bytes += trim_copy->bytes;
+            }
+            incoming = NULL;
+        }
+        if (slot == trim_copy)
+            trim_copy = NULL;
         stats.live -= slot->bytes;
         *slot = (struct Allocation){0};
     }
@@ -246,6 +299,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     }
 #ifdef RESPONSE_COUNTERS
     leg_capacity[leg - 1] = incoming_capacity;
+    after_second = leg == 2;
 #endif
     return CURLE_OK;
 }
@@ -259,9 +313,15 @@ static int request(void)
     mismatch = false;
 #ifdef RESPONSE_COUNTERS
     incoming_capacity = 0;
+    incoming = trim_copy = NULL;
+    after_second = false;
     leg_capacity[0] = leg_capacity[1] = 0;
 #endif
-    return scenario->put ? update_route_destination_address("offline-id", 17, "{}") : get_telematics_vendors(NULL);
+    int result = scenario->put ? update_route_destination_address("offline-id", 17, "{}") : get_telematics_vendors(NULL);
+#ifdef RESPONSE_COUNTERS
+    after_second = false;
+#endif
+    return result;
 }
 
 static bool raw_matches(void)
@@ -294,7 +354,7 @@ static void study(const struct Scenario *selected, bool candidate, enum Mode sel
     REQUIRE(request() == 0 && raw_matches() && has_tag(getJSONResponse(), 7));
     struct Allocation *previous = find_ptr(getRawResponse());
     REQUIRE(previous && previous->bytes >= 65);
-    size_t previous_id = previous->id;
+    size_t previous_id = previous->id, previous_bytes = previous->bytes;
     reset_stats();
 
     prepare(selected, 2);
@@ -305,8 +365,12 @@ static void study(const struct Scenario *selected, bool candidate, enum Mode sel
     struct Allocation *published = find_ptr(getRawResponse());
     REQUIRE(published && published->bytes >= selected->final_bytes + 1);
     size_t publication = published->bytes, publication_id = published->id;
-    bool eligible = candidate && !strcmp(selected->name, "redirect-small");
-    REQUIRE(stats.shrinks == (size_t)eligible);
+    bool eligible = candidate && (!strcmp(selected->name, "redirect-small") ||
+                                  !strcmp(selected->name, "redirect-copy-limit"));
+    REQUIRE(stats.shrinks == 0 && stats.trim_alloc_calls == (size_t)eligible);
+    REQUIRE(stats.explicit_copy_bytes == (eligible && mode != REFUSE ? selected->final_bytes + 1 : 0));
+    if (eligible && mode != REFUSE)
+        REQUIRE(stats.trim_overlap == previous_bytes + final_leg + selected->final_bytes + 1);
     if (eligible && mode != REFUSE)
         REQUIRE(publication == selected->final_bytes + 1);
     else
@@ -326,20 +390,22 @@ static void study(const struct Scenario *selected, bool candidate, enum Mode sel
     REQUIRE(replacement && stats.live == replacement->bytes);
     size_t after_replace = stats.live, including_replace = stats.peak;
     cleanUp();
-    REQUIRE(!getRawResponse() && !getJSONResponse() && !slots[0].ptr && !slots[1].ptr && !stats.live);
+    REQUIRE(!getRawResponse() && !getJSONResponse() && !slots[0].ptr && !slots[1].ptr && !slots[2].ptr && !stats.live);
     REQUIRE(has_tag(retained, 2));
     json_object_put(retained);
     printf("RESPONSE_CAPACITY case=%s mode=%s delivered_first=%zu delivered_final=%zu "
            "first_leg_capacity=%zu final_leg_capacity=%zu publication=%zu idle=%zu replacement=%zu "
            "after_cleanup=%zu peak_live=%zu peak_with_replacement=%zu first_leg_peak=%zu final_leg_peak=%zu "
            "realloc_calls=%zu growths=%zu shrinks=%zu refusals=%zu native_shrink_moves=%zu "
-           "forced_copy_bytes=%zu forced_shrink_copy=%zu forced_shrink_overlap=%zu forced_peak=%zu\n",
+           "forced_copy_bytes=%zu forced_shrink_copy=%zu forced_shrink_overlap=%zu forced_peak=%zu "
+           "trim_alloc_calls=%zu explicit_copy_bytes=%zu trim_overlap=%zu\n",
            selected->name, mode == NATIVE ? "native" : mode == MOVE ? "move" : "refuse",
            selected->first_bytes, selected->final_bytes, first_leg, final_leg, publication, idle,
            after_replace, stats.live, target.peak, including_replace,
            selected->first_bytes ? target.next_leg_peak[0] : 0, target.next_leg_peak[selected->first_bytes ? 1 : 0],
            target.realloc_calls, target.growths, target.shrinks, target.refusals, target.native_shrink_moves,
-           target.modeled_copy, target.modeled_shrink_copy, target.modeled_shrink_overlap, target.modeled_peak);
+           target.modeled_copy, target.modeled_shrink_copy, target.modeled_shrink_overlap, target.modeled_peak,
+           target.trim_alloc_calls, target.explicit_copy_bytes, target.trim_overlap);
 }
 
 static const struct Scenario *by_name(const char *name)
@@ -384,7 +450,8 @@ static void malformed(bool candidate)
     prepare(by_name("redirect-small"), 2);
     final[scenario->final_bytes - 1] = '!';
     REQUIRE(request() == ERR_JSON && raw_matches() && !getJSONResponse());
-    REQUIRE(stats.shrinks == (size_t)candidate);
+    REQUIRE(!stats.shrinks && stats.trim_alloc_calls == (size_t)candidate);
+    REQUIRE(stats.explicit_copy_bytes == (candidate ? scenario->final_bytes + 1 : 0));
     cleanUp();
     REQUIRE(!stats.live);
     printf("RESPONSE_RECOVERY case=redirect-small fault=malformed-final after_cleanup=%zu\n", stats.live);

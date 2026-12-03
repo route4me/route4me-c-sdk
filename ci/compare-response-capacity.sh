@@ -18,7 +18,7 @@ gcc --version | head -n 1
 getconf GNU_LIBC_VERSION
 pkg-config --modversion libcurl json-c
 gcc "${flags[@]}" -DRESPONSE_COUNTERS=1 -Iinclude "${cflags[@]}" test/ResponseCapacityStudy.c \
-    "$build/lib/libroute4me.a" "$wrap" -Wl,--wrap=realloc,--wrap=free -Wl,-rpath,"$prefix/lib" \
+    "$build/lib/libroute4me.a" "$wrap" -Wl,--wrap=malloc,--wrap=realloc,--wrap=free -Wl,-rpath,"$prefix/lib" \
     "${libs[@]}" -o "$scratch/counters"
 "$scratch/counters" "$mode"
 if [[ $mode == --baseline ]]; then exit 0; fi
@@ -31,7 +31,7 @@ cmake -S "$scratch/source" -B "$scratch/old-build" -G Ninja -DCMAKE_C_COMPILER=g
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$prefix" -DBUILD_TESTING=OFF
 cmake --build "$scratch/old-build" --target route4me
 gcc "${flags[@]}" -DRESPONSE_COUNTERS=1 -I"$scratch/source/include" "${cflags[@]}" test/ResponseCapacityStudy.c \
-    "$scratch/old-build/lib/libroute4me.a" "$wrap" -Wl,--wrap=realloc,--wrap=free -Wl,-rpath,"$prefix/lib" \
+    "$scratch/old-build/lib/libroute4me.a" "$wrap" -Wl,--wrap=malloc,--wrap=realloc,--wrap=free -Wl,-rpath,"$prefix/lib" \
     "${libs[@]}" -o "$scratch/baseline-counters"
 "$scratch/baseline-counters" --baseline | sed 's/^RESPONSE_/BASELINE_RESPONSE_/'
 gcc "${flags[@]}" -I"$scratch/source/include" "${cflags[@]}" -c test/ResponseCapacityStudy.c -o "$scratch/caller.o"

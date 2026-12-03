@@ -270,9 +270,11 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             }
             /* A small final reply can inherit a much larger buffer from the first leg. */
             size_t used = chunk.size + 1;
-            if (chunk.size && used <= chunk.capacity / 4 && chunk.capacity - used >= 64UL * 1024) {
-                char *smaller = realloc(chunk.memory, used);
+            if (chunk.size && used <= 4096 && chunk.capacity - used >= 64UL * 1024) {
+                char *smaller = malloc(used);
                 if (smaller) {
+                    memcpy(smaller, chunk.memory, used);
+                    free(chunk.memory);
                     chunk.memory = smaller;
                     chunk.capacity = used;
                 }
