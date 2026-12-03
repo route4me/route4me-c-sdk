@@ -177,9 +177,20 @@ int main(void)
     struct response_data response = getCurrentResponse();
     CHECK(response.m_raw_resp == NULL && response.m_json_resp == NULL &&
           response.m_err_msg == NULL && response.m_err_code == 0);
+
+    init(key, 0);
+    initialized = 1;
+    CHECK(!getRawResponse() && !getJSONResponse() && !getErrorMessage() && getErrorCode() == 0);
+    CHECK(set_gps(props) == 0 && !write_failed && has_sequence(getJSONResponse(), 4));
+    watched_raw = getRawResponse();
+    CHECK(watched_raw && has_sequence(retained, 2));
+    cleanUp();
+    initialized = 0;
+    CHECK(!getRawResponse() && !getJSONResponse() && !getErrorMessage() && getErrorCode() == 0);
+    CHECK(raw_releases == 4 && !watched_raw && has_sequence(retained, 2));
     json_object_put(retained);
     retained = NULL;
-    CHECK(released[1] == 1 && transfers == 3);
+    CHECK(released[1] == 1 && transfers == 4);
 
 done:
     if (initialized)
