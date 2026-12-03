@@ -38,6 +38,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "LINKER:--wrap=realloc,--wrap=free,--wrap=curl_easy_perform")
         add_test(NAME ErrorMessageAllocationTest COMMAND ErrorMessageAllocationTest)
         set_tests_properties(ErrorMessageAllocationTest PROPERTIES LABELS offline)
+        add_executable(GeocodeUploadRequestTest GeocodeUploadRequestTest.c)
+        target_link_libraries(GeocodeUploadRequestTest PRIVATE route4me CURL::libcurl)
+        target_link_options(GeocodeUploadRequestTest PRIVATE
+            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_mime_name,--wrap=curl_mime_filedata")
+        add_test(NAME GeocodeUploadRequestTest COMMAND GeocodeUploadRequestTest
+            "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/activity-upload.csv")
+        set_tests_properties(GeocodeUploadRequestTest PROPERTIES LABELS offline)
         add_executable(ActivityUploadRequestTest ActivityUploadRequestTest.c)
         target_link_libraries(ActivityUploadRequestTest PRIVATE route4me CURL::libcurl)
         target_link_options(ActivityUploadRequestTest PRIVATE

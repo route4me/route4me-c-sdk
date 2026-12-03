@@ -223,6 +223,10 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
                     return ERR_CURL;
             } else if (!str_empty(payload)) {
                 curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload);
+            } else if (strict_json) {
+                /* A bodyless POST must not read from libcurl's default input. */
+                if (curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, 0L) != CURLE_OK)
+                    return ERR_CURL;
             }
             break;
     }
@@ -318,23 +322,28 @@ static int valid_path_id(const char *id)
     return !str_empty(id) && strcmp(id, ".") != 0 && strcmp(id, "..") != 0;
 }
 
-/* Escape the identifier and key separately. URL prefixes are assembled
- * by the SDK; the caller retains the JSON body through the transfer. */
-static int request_with_api_key(enum ReqType method, const char *prefix, const char *id,
-                             const char *query_separator, const char *body)
+/* The SDK supplies the prefix and separator; escape caller-provided values. */
+static char *url_with_api_key(const char *prefix, const char *id, const char *query_separator)
 {
     char *escaped_key = curl_easy_escape(curl, m_key, 0);
     char *escaped_id = id ? curl_easy_escape(curl, id, 0) : NULL;
     char *url = NULL;
+    if (escaped_key && (!id || escaped_id))
+        url = curl_maprintf("%s%s%sapi_key=%s", prefix, id ? escaped_id : "",
+                            query_separator, escaped_key);
+    curl_free(escaped_id);
+    curl_free(escaped_key);
+    return url;
+}
+
+static int request_with_api_key(enum ReqType method, const char *prefix, const char *id,
+                                const char *query_separator, const char *body)
+{
+    char *url = url_with_api_key(prefix, id, query_separator);
     struct curl_slist *headers = NULL;
     int result = ERR_CURL;
-
-    if (!escaped_key || (id && !escaped_id))
-        goto done;
-    url = curl_maprintf("%s%s%sapi_key=%s", prefix, id ? escaped_id : "",
-                        query_separator, escaped_key);
     if (!url)
-        goto done;
+        return ERR_CURL;
     if (body) {
         headers = curl_slist_append(NULL, "Content-Type: application/json");
         if (!headers)
@@ -346,8 +355,6 @@ static int request_with_api_key(enum ReqType method, const char *prefix, const c
 done:
     curl_slist_free_all(headers);
     curl_free(url);
-    curl_free(escaped_id);
-    curl_free(escaped_key);
     return result;
 }
 
@@ -1249,6 +1256,38 @@ int remove_config(const char *key)
 }
 
 /* FILES */
+int upload_addresses_for_geocoding(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, "https://api.route4me.com/actions/upload/json-geocode.php",
+                                NULL, "?", json_body);
+}
+
+int geocode_uploaded_file(const char *upload_id, const char *filename)
+{
+    if (str_empty(upload_id) || (filename && str_empty(filename)))
+        return ERR_PARAM;
+    const char *prefix = "https://api.route4me.com/actions/upload/csv-xls-geocode.php?strUploadID=";
+    if (!filename)
+        return request_with_api_key(REQ_POST, prefix, upload_id, "&", NULL);
+
+    char *url = url_with_api_key(prefix, upload_id, "&");
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    curl_mime *form = curl_mime_init(curl);
+    curl_mimepart *part = form ? curl_mime_addpart(form) : NULL;
+    if (part && curl_mime_name(part, "strFilename") == CURLE_OK &&
+        curl_mime_filedata(part, filename) == CURLE_OK) {
+        result = transfer_request(REQ_POST, url, NULL, form, NULL, true);
+        curl_easy_setopt(curl, CURLOPT_MIMEPOST, (curl_mime *)NULL);
+    }
+    curl_mime_free(form);
+    curl_free(url);
+    return result;
+}
+
 int preview_file(const char *id, const char *format)
 {
     json_object* props = json_object_new_object();

@@ -134,6 +134,9 @@ TARGET_LINK_LIBRARIES(PreviewFile route4me)
 ADD_EXECUTABLE(UploadFile UploadFile.c)
 TARGET_LINK_LIBRARIES(UploadFile route4me)
 
+ADD_EXECUTABLE(GeocodeUploads GeocodeUploads.c)
+TARGET_LINK_LIBRARIES(GeocodeUploads route4me)
+
 ADD_EXECUTABLE(ValidateSession ValidateSession.c)
 TARGET_LINK_LIBRARIES(ValidateSession route4me)
 
