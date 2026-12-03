@@ -25,7 +25,7 @@ for variant in baseline candidate; do
     if [[ $variant == baseline ]]; then library="$scratch/baseline/lib/libroute4me.a"; fi
     gcc "$scratch/caller.o" "$library" -Wl,-rpath,"$prefix/lib" \
         -Wl,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_slist_free_all \
-        $(pkg-config --libs libcurl json-c) -o "$scratch/$variant"
+        $(pkg-config --libs libcurl json-c) -o "$scratch/$variant-sample"
 done
 
 for round in {1..12}; do
@@ -38,7 +38,7 @@ for round in {1..12}; do
             *) iterations=4500 ;;
         esac
         for variant in $order; do
-            sample=$("$scratch/$variant" --timing "$workload" "$iterations")
+            sample=$("$scratch/$variant-sample" --timing "$workload" "$iterations")
             printf '%s round=%s variant=%s\n' "$sample" "$round" "$variant" | tee -a "$scratch/pairs"
         done
     done

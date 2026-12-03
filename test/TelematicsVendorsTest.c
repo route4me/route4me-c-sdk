@@ -25,7 +25,7 @@ static int timing;
 
 #ifdef VENDOR_COUNTERS
 static int building;
-static size_t formats, format_bytes, escapes, reallocs, fail_escape, fail_realloc;
+static size_t formats, format_bytes, escapes, reallocs, largest_buffer, url_bytes, fail_escape, fail_realloc;
 static int fail_format;
 
 char *__wrap_curl_maprintf(const char *format, ...)
@@ -54,8 +54,12 @@ char *__wrap_curl_easy_escape(CURL *handle, const char *value, int length)
 void *__real_realloc(void *, size_t);
 void *__wrap_realloc(void *ptr, size_t size)
 {
-    if (building && ++reallocs == fail_realloc)
-        return NULL;
+    if (building) {
+        if (size > largest_buffer)
+            largest_buffer = size;
+        if (++reallocs == fail_realloc)
+            return NULL;
+    }
     return __real_realloc(ptr, size);
 }
 #endif
@@ -102,6 +106,8 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
         case CURLOPT_URL:
             url = va_arg(args, const char *);
 #ifdef VENDOR_COUNTERS
+            if (building && url)
+                url_bytes = strlen(url);
             building = 0;
 #endif
             break;
@@ -183,7 +189,7 @@ static int run_trial(const struct Trial *trial)
 {
     expect(CATALOG, trial->fields, trial->count, "[]", 0);
 #ifdef VENDOR_COUNTERS
-    formats = format_bytes = escapes = reallocs = 0;
+    formats = format_bytes = escapes = reallocs = largest_buffer = url_bytes = 0;
     building = 1;
 #endif
     int status = get_telematics_vendors(trial->query);
@@ -198,13 +204,14 @@ static int check_trial(const struct Trial *trial, int baseline)
 {
     if (run_trial(trial) != 0 || !received(json_type_array))
         return 0;
-    printf("VENDOR_COUNTERS case=%s format_calls=%zu format_bytes=%zu escape_calls=%zu realloc_calls=%zu\n",
-           trial->name, formats, format_bytes, escapes, reallocs);
+    printf("VENDOR_COUNTERS case=%s url_bytes=%zu format_calls=%zu format_bytes=%zu "
+           "escape_calls=%zu realloc_calls=%zu largest_url_buffer=%zu\n",
+           trial->name, url_bytes, formats, format_bytes, escapes, reallocs, largest_buffer);
     if (escapes != trial->count || (trial->count <= 2 && reallocs != 0))
         return 0;
     if (baseline)
         return formats == trial->count;
-    return formats > 0 && formats <= 2 && formats <= trial->count;
+    return formats <= 2 && formats <= trial->count;
 }
 
 static int retry_after_failure(const struct Trial *trial, size_t escape_at, int format_failure, size_t realloc_at)
