@@ -48,7 +48,8 @@ enum ReqType {
     REQ_GET,
     REQ_POST,
     REQ_PUT,
-    REQ_DELETE
+    REQ_DELETE,
+    REQ_PATCH
 };
 
 enum
@@ -601,6 +602,25 @@ int get_oa_vendors(void);
 /** Read telematics connections using a nonempty connection API token. */
 int get_telematics_connections(const char *api_token);
 
+/** List V5 vehicle profiles. Set with_pagination to 0 or 1 and pass positive
+ * page and per_page values. The result is available through the response getters.
+ */
+int list_vehicle_profiles(int with_pagination, int page, int per_page);
+
+/** Create a V5 vehicle profile from the caller's nonempty JSON body. */
+int create_vehicle_profile(const char *json_body);
+
+/** Read a V5 vehicle profile by ID. The ID is encoded as one URL path segment.
+ * Missing, empty, "." and ".." IDs return ERR_PARAM for all profile operations.
+ */
+int get_vehicle_profile(const char *id);
+
+/** Update supplied profile fields using PATCH and the caller's nonempty JSON body. */
+int update_vehicle_profile(const char *id, const char *json_body);
+
+/** Delete a V5 vehicle profile by ID. */
+int delete_vehicle_profile(const char *id);
+
 /** \brief Preview file
  * \param id
  * \param format
@@ -614,6 +634,19 @@ int preview_file(const char* id, const char* format);
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
 int upload_file(const char* file_name, const char* format);
+
+/** Submit address rows to the JSON geocoding endpoint. The caller supplies a
+ * nonempty JSON object containing rows, whose bytes are sent unchanged.
+ * Missing or empty input returns ERR_PARAM. Read the result via the response getters.
+ */
+int upload_addresses_for_geocoding(const char *json_body);
+
+/** Geocode a CSV/XLS upload identified by upload_id. Pass NULL for filename
+ * to use only the upload ID, or provide a local file path to send its contents
+ * as the strFilename multipart part. An empty filename or missing/empty upload
+ * ID returns ERR_PARAM before transport.
+ */
+int geocode_uploaded_file(const char *upload_id, const char *filename);
 
 /** \brief Add territory
  * \param territory id

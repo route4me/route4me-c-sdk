@@ -1,0 +1,169 @@
+#include <curl/curl.h>
+#include <route4me.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#define COLLECTION "https://wh.route4me.com/modules/api/v5.0/vehicle-profiles"
+#define ITEM COLLECTION "/id%2F7%20%26%23"
+
+static const char *url, *verb, *body, *expected_endpoint, *expected_verb, *expected_body, *reply;
+static const char *const *fields;
+static size_t num_fields;
+static struct curl_slist *headers, *owned;
+static int transfers, mismatch, released;
+static curl_write_callback writer;
+static void *writer_data;
+
+CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
+{
+    (void)handle;
+    va_list args;
+    va_start(args, option);
+    switch (option) {
+        case CURLOPT_URL: url = va_arg(args, char *); break;
+        case CURLOPT_CUSTOMREQUEST: verb = va_arg(args, char *); break;
+        case CURLOPT_POST: if (va_arg(args, long)) verb = "POST"; break;
+        case CURLOPT_POSTFIELDS: body = va_arg(args, const char *); break;
+        case CURLOPT_WRITEFUNCTION: writer = va_arg(args, curl_write_callback); break;
+        case CURLOPT_WRITEDATA: writer_data = va_arg(args, void *); break;
+        case CURLOPT_HTTPHEADER:
+            headers = va_arg(args, struct curl_slist *);
+            if (headers) {
+                if (owned) mismatch = 1;
+                owned = headers;
+            }
+            break;
+        case CURLOPT_MIMEPOST: mismatch = 1; break;
+        default: break;
+    }
+    va_end(args);
+    return CURLE_OK;
+}
+
+void __real_curl_slist_free_all(struct curl_slist *);
+void __wrap_curl_slist_free_all(struct curl_slist *list)
+{
+    if (list) {
+        if (headers || list != owned) mismatch = 1;
+        owned = NULL;
+        ++released;
+    }
+    __real_curl_slist_free_all(list);
+}
+
+/* Compare whole fields, ignoring query order and rejecting duplicates. */
+static int correct_url(void)
+{
+    const char *p = url ? strchr(url, '?') : NULL;
+    if (!p || strlen(expected_endpoint) != (size_t)(p - url) ||
+        strncmp(url, expected_endpoint, (size_t)(p - url)))
+        return 0;
+    unsigned seen = 0;
+    while (*p) {
+        ++p;
+        size_t len = strcspn(p, "&");
+        size_t i = 0;
+        while (i < num_fields && (len != strlen(fields[i]) || strncmp(p, fields[i], len)))
+            ++i;
+        if (i == num_fields || (seen & (1u << i))) return 0;
+        seen |= 1u << i;
+        p += len;
+    }
+    return seen == (1u << num_fields) - 1;
+}
+
+CURLcode __wrap_curl_easy_perform(CURL *handle)
+{
+    (void)handle;
+    ++transfers;
+    if (!expected_endpoint || !correct_url() || !verb || strcmp(verb, expected_verb))
+        mismatch = 1;
+    if (expected_body) {
+        if (!headers || headers->next || strcmp(headers->data, "Content-Type: application/json") ||
+            !body || strcmp(body, expected_body))
+            mismatch = 1;
+    } else if (body) {
+        mismatch = 1;
+    }
+    if (!reply || !writer) {
+        mismatch = 1;
+        return CURLE_OK;
+    }
+    size_t bytes = strlen(reply);
+    if (writer((char *)reply, 1, bytes, writer_data) != bytes) mismatch = 1;
+    return CURLE_OK;
+}
+
+static void expect(const char *endpoint, const char *method, const char *const *query,
+                   size_t count, const char *payload, const char *response)
+{
+    expected_endpoint = endpoint;
+    expected_verb = method;
+    fields = query;
+    num_fields = count;
+    expected_body = payload;
+    reply = response;
+    transfers = mismatch = released = 0;
+    verb = "GET";
+    url = body = NULL;
+    writer = NULL;
+    writer_data = NULL;
+}
+
+static int matched(void)
+{
+    return !mismatch && transfers == 1 && !headers && !owned &&
+           released == (expected_body ? 1 : 0) && getJSONResponse() &&
+           getRawResponse() && !strcmp(getRawResponse(), reply);
+}
+
+#define CHECK(test) do { if (!(test)) { \
+    fprintf(stderr, "Vehicle profile check failed at line %d: %s\n", __LINE__, #test); \
+    result = 1; goto done; \
+} } while (0)
+
+int main(void)
+{
+    char key[] = "test&demo";
+    const char *const plain[] = {"api_key=test%26demo"};
+    const char *const paged[] = {"api_key=test%26demo", "with_pagination=1", "page=2", "per_page=10"};
+    const char *const unpaged[] = {"api_key=test%26demo", "with_pagination=0", "page=1", "per_page=100"};
+    const char create[] = "{ \"name\": \"sample profile\", \"root_member_id\": 17 }";
+    const char patch[] = "{ \"name\": \"new name\" }\n";
+    const char profile[] = "{\"id\":\"test-profile\",\"name\":\"sample profile\"}";
+    const char id[] = "id/7 &#";
+    int result = 0;
+    init(key, 0);
+
+    expect(COLLECTION, "GET", paged, 4, NULL, "{\"data\":[],\"total\":0}");
+    CHECK(list_vehicle_profiles(1, 2, 10) == 0 && matched());
+    expect(COLLECTION, "GET", unpaged, 4, NULL, "[]");
+    CHECK(list_vehicle_profiles(0, 1, 100) == 0 && matched());
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array));
+
+    expect(COLLECTION, "POST", plain, 1, create, profile);
+    CHECK(create_vehicle_profile(create) == 0 && matched());
+    expect(ITEM, "GET", plain, 1, NULL, profile);
+    CHECK(get_vehicle_profile(id) == 0 && matched());
+    expect(ITEM, "PATCH", plain, 1, patch, "{\"name\":\"new name\"}");
+    CHECK(update_vehicle_profile(id, patch) == 0 && matched());
+    expect(ITEM, "DELETE", plain, 1, NULL, "{\"id\":\"test-profile\",\"deleted\":true}");
+    CHECK(delete_vehicle_profile(id) == 0 && matched());
+
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(list_vehicle_profiles(-1, 1, 1) == ERR_PARAM && list_vehicle_profiles(2, 1, 1) == ERR_PARAM);
+    CHECK(list_vehicle_profiles(1, 0, 1) == ERR_PARAM && list_vehicle_profiles(1, 1, 0) == ERR_PARAM);
+    CHECK(create_vehicle_profile(NULL) == ERR_PARAM && create_vehicle_profile("") == ERR_PARAM);
+    CHECK(update_vehicle_profile(id, NULL) == ERR_PARAM && update_vehicle_profile(id, "") == ERR_PARAM);
+    const char *invalid_ids[] = {NULL, "", ".", ".."};
+    for (size_t i = 0; i < sizeof(invalid_ids) / sizeof(invalid_ids[0]); ++i) {
+        CHECK(get_vehicle_profile(invalid_ids[i]) == ERR_PARAM);
+        CHECK(update_vehicle_profile(invalid_ids[i], patch) == ERR_PARAM);
+        CHECK(delete_vehicle_profile(invalid_ids[i]) == ERR_PARAM);
+    }
+    CHECK(transfers == 0 && !mismatch);
+done:
+    cleanUp();
+    return result;
+}
