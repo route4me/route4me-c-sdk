@@ -6,10 +6,13 @@ static char key[] = "11111111111111111111111111111111";
 
 int main(int argc, char* argv[])
 {
-    const char file_id[] = "b2130b5fc36ae1109ef63b6db73781f6";
+    if (argc != 2) {
+        fprintf(stderr, "Usage: %s FILE\n", argv[0]);
+        return 1;
+    }
     init(key, 1);
 
-    if (!upload_file(file_id, "json"))
+    if (!upload_file(argv[1], "json"))
     {
        json_object* opt_lst = getJSONResponse();
        printf("%s\n", json_object_to_json_string(opt_lst));
