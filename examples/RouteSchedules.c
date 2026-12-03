@@ -1,0 +1,63 @@
+#include <route4me.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int parse_int(const char *text, int *out)
+{
+    errno = 0;
+    char *end;
+    long n = strtol(text, &end, 10);
+    if (!*text || end == text || *end || errno == ERANGE || n < INT_MIN || n > INT_MAX)
+        return 0;
+    *out = (int)n;
+    return 1;
+}
+
+int main(int argc, char **argv)
+{
+    char *key = getenv("ROUTE4ME_API_KEY");
+    if (!key || !*key || strlen(key) >= 100) {
+        fputs("Set ROUTE4ME_API_KEY to a key shorter than 100 bytes.\n", stderr);
+        return EXIT_FAILURE;
+    }
+
+    int result = ERR_PARAM;
+    init(key, 0);
+    if ((argc == 8 || argc == 9) && !strcmp(argv[1], "calendar")) {
+        struct ScheduleCalendarQuery q = {
+            .date_from_string = argv[2], .date_to_string = argv[3],
+            .member_id = argc == 9 ? argv[8] : NULL
+        };
+        if (parse_int(argv[4], &q.timezone_offset_minutes) &&
+            parse_int(argv[5], &q.orders) && parse_int(argv[6], &q.ab) &&
+            parse_int(argv[7], &q.routes_count))
+            result = get_schedule_calendar(&q);
+    } else if (argc == 2 && !strcmp(argv[1], "list"))
+        result = get_route_schedules();
+    else if (argc == 4 && !strcmp(argv[1], "update-schedule"))
+        result = update_schedule(argv[2], argv[3]);
+    else if (argc == 4 && !strcmp(argv[1], "update-route"))
+        result = update_route_schedule(argv[2], argv[3]);
+    else if (argc == 3 && !strcmp(argv[1], "delete-route"))
+        result = delete_route_schedule(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "delete-items"))
+        result = delete_route_schedule_items(argv[2]);
+
+    if (result == ERR_PARAM)
+        fputs("Usage: RouteSchedules calendar FROM_DATE TO_DATE TZ_MINUTES ORDERS CONTACTS ROUTES_COUNT [MEMBER_ID]\n"
+              "       RouteSchedules list\n"
+              "       RouteSchedules update-schedule SCHEDULE_UID SCHEDULE_JSON\n"
+              "       RouteSchedules update-route ROUTE_ID ROUTE_SCHEDULE_JSON\n"
+              "       RouteSchedules delete-route ROUTE_ID\n"
+              "       RouteSchedules delete-items ROUTE_ID\n"
+              "Dates use YYYY-MM-DD. ORDERS, CONTACTS and ROUTES_COUNT each take 0 or 1.\n", stderr);
+    else if (result)
+        fprintf(stderr, "Schedule request failed (SDK error %d).\n", result);
+    else if (getRawResponse())
+        puts(getRawResponse());
+    cleanUp();
+    return result == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}

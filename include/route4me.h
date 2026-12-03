@@ -99,6 +99,38 @@ json_object* getJSONResponse(void);
 
 /* Routes functionality */
 
+struct ScheduleCalendarQuery {
+    const char *date_from_string;
+    const char *date_to_string;
+    const char *member_id;
+    int timezone_offset_minutes;
+    int orders;
+    int ab;
+    int routes_count;
+};
+
+/** Read the V4 schedule calendar. Dates use YYYY-MM-DD. Pass NULL for
+ * either date or for member_id to omit that filter. Empty date strings
+ * return ERR_PARAM. Set orders, ab and routes_count to 0 or 1 to
+ * select scheduled orders, address book contacts and route counts.
+ */
+int get_schedule_calendar(const struct ScheduleCalendarQuery *query);
+
+/** Update a V5 recurring schedule by UID with the caller's nonempty JSON body. */
+int update_schedule(const char *uid, const char *json_body);
+
+/** List V5 route schedules. Read the result using the SDK response getters. */
+int get_route_schedules(void);
+
+/** Update the schedule assigned to a route using the caller's nonempty JSON body. */
+int update_route_schedule(const char *route_id, const char *json_body);
+
+/** Delete the schedule assignment for one route. */
+int delete_route_schedule(const char *route_id);
+
+/** Delete the scheduled items belonging to one route. */
+int delete_route_schedule_items(const char *route_id);
+
 /** \brief Get single route
  * \param offset
  * \param limit
