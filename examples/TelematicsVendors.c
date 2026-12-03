@@ -49,13 +49,18 @@ int main(int argc, char **argv)
     int catalog = argc >= 2 && !strcmp(argv[1], "catalog");
     int oa = argc == 2 && !strcmp(argv[1], "oa");
     int connections = argc == 2 && !strcmp(argv[1], "connections");
-    if (!(catalog || oa || connections) ||
+    int connection = argc == 2 && !strcmp(argv[1], "connection");
+    int gateway_vendors = argc == 2 && !strcmp(argv[1], "gateway-vendors");
+    int needs_token = connections || connection || gateway_vendors;
+    if (!(catalog || oa || needs_token) ||
         (catalog && !read_filters(&q, argc - 2, argv + 2, &integrated))) {
         fputs("TelematicsVendors catalog [--id ID | --compare ID,ID] [--search KEYWORD]\n"
               "  [--feature SLUG] [--size SIZE] [--country CODE] [--integrated 0|1]\n"
               "  [--page N] [--per-page N]\n"
               "TelematicsVendors oa\n"
-              "TelematicsVendors connections\n", stderr);
+              "TelematicsVendors connections\n"
+              "TelematicsVendors connection\n"
+              "TelematicsVendors gateway-vendors\n", stderr);
         return EXIT_FAILURE;
     }
     char *key = getenv("ROUTE4ME_API_KEY");
@@ -63,22 +68,39 @@ int main(int argc, char **argv)
         fputs("Set ROUTE4ME_API_KEY to a nonempty key shorter than 100 bytes.\n", stderr);
         return EXIT_FAILURE;
     }
-    const char *token = connections ? getenv("ROUTE4ME_API_TOKEN") : NULL;
-    if (connections && (!token || !*token)) {
-        fputs("Set ROUTE4ME_API_TOKEN to list telematics connections.\n", stderr);
+    const char *token = needs_token ? getenv("ROUTE4ME_API_TOKEN") : NULL;
+    if (needs_token && (!token || !*token)) {
+        fputs("Set ROUTE4ME_API_TOKEN to read gateway data.\n", stderr);
+        return EXIT_FAILURE;
+    }
+    const char *connection_token = connection ? getenv("ROUTE4ME_CONNECTION_TOKEN") : NULL;
+    if (connection && (!connection_token || !*connection_token)) {
+        fputs("Set ROUTE4ME_CONNECTION_TOKEN to read a single connection.\n", stderr);
         return EXIT_FAILURE;
     }
     init(key, 0);
-    int status = catalog ? get_telematics_vendors(&q) :
-                 oa ? get_oa_vendors() : get_telematics_connections(token);
+    int status;
+    if (catalog)
+        status = get_telematics_vendors(&q);
+    else if (oa)
+        status = get_oa_vendors();
+    else if (connections)
+        status = get_telematics_connections(token);
+    else if (connection)
+        status = get_telematics_connection(token, connection_token);
+    else
+        status = get_telematics_gateway_vendors(token);
     if (status != 0) {
         fprintf(stderr, "Request failed (SDK error %d).\n", status);
-    } else if (connections) {
+    } else if (connection) {
+        puts("Connection response received.");
+    } else if (connections || gateway_vendors) {
         json_object *list = getJSONResponse();
+        const char *name = connections ? "Connections" : "Vendors";
         if (json_object_is_type(list, json_type_array))
-            printf("Connections: %zu\n", json_object_array_length(list));
+            printf("%s: %zu\n", name, json_object_array_length(list));
         else
-            puts("Connections response received.");
+            printf("%s response received.\n", name);
     } else if (getRawResponse()) {
         puts(getRawResponse());
     }

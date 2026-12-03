@@ -657,6 +657,12 @@ int get_oa_vendors(void);
 /** Read telematics connections using a nonempty connection API token. */
 int get_telematics_connections(const char *api_token);
 
+/** Read one gateway connection. Both tokens must be nonempty. */
+int get_telematics_connection(const char *api_token, const char *connection_token);
+
+/** List vendors available for gateway connection setup using a nonempty API token. */
+int get_telematics_gateway_vendors(const char *api_token);
+
 /** List V5 vehicle profiles. Set with_pagination to 0 or 1 and pass positive
  * page and per_page values. The result is available through the response getters.
  */

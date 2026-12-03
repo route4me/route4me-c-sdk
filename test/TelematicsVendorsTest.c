@@ -144,6 +144,10 @@ int main(void)
     const char *const explicit_zero[] = {"api_key=offline", "is_integrated=0"};
     const char *const comparison[] = {"api_key=offline", "vendors=1%2C50%2C52"};
     const char *const connection[] = {"api_key=offline", "api_token=demo%2F%26%20token"};
+    const char *const single[] = {"api_key=offline", "api_token=demo%2F%26%20token",
+                                  "connection_token=unit%3F%26%20%2F"};
+    const char *connections = "https://api.route4me.com/api.v4/telematics/connections.php";
+    const char *gateway_vendors = "https://api.route4me.com/api.v4/telematics/vendors.php";
     int yes = 1, no = 0, invalid = 2, result = 0;
     char key[] = "offline";
     init(key, 0);
@@ -167,8 +171,16 @@ int main(void)
 
     expect("https://oa.route4me.com/api/v1/vendors", key_only, COUNT(key_only), "[]", 1);
     CHECK(get_oa_vendors() == 0 && received(json_type_array));
-    expect("https://api.route4me.com/api.v4/telematics/connections.php", connection, COUNT(connection), "[]", 0);
+    expect(connections, connection, COUNT(connection), "[]", 0);
     CHECK(get_telematics_connections("demo/& token") == 0 && received(json_type_array));
+    expect(connections, single, COUNT(single), "{\"connection_name\":\"example\"}", 0);
+    CHECK(get_telematics_connection("demo/& token", "unit?& /") == 0 && received(json_type_object));
+    expect(gateway_vendors, connection, COUNT(connection), "[{\"vendor_id\":17}]", 0);
+    CHECK(get_telematics_gateway_vendors("demo/& token") == 0 && received(json_type_array));
+    CHECK(json_object_array_length(getJSONResponse()) == 1);
+
+    expect(catalog, key_only, COUNT(key_only), "{\"vendors\":[]}", 0);
+    CHECK(get_telematics_vendors(NULL) == 0 && received(json_type_object));
 
     expect(NULL, NULL, 0, NULL, 0);
     q = (struct VendorQuery){.page=-1};
@@ -178,6 +190,9 @@ int main(void)
     q = (struct VendorQuery){.is_integrated=&invalid};
     CHECK(get_telematics_vendors(&q) == ERR_PARAM);
     CHECK(get_telematics_connections(NULL) == ERR_PARAM && get_telematics_connections("") == ERR_PARAM);
+    CHECK(get_telematics_connection(NULL, "unit") == ERR_PARAM && get_telematics_connection("", "unit") == ERR_PARAM);
+    CHECK(get_telematics_connection("demo", NULL) == ERR_PARAM && get_telematics_connection("demo", "") == ERR_PARAM);
+    CHECK(get_telematics_gateway_vendors(NULL) == ERR_PARAM && get_telematics_gateway_vendors("") == ERR_PARAM);
     CHECK(transfers == 0 && !mismatch);
 done:
     cleanUp();
