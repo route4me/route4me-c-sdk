@@ -8,6 +8,9 @@ TARGET_LINK_LIBRARIES(VehicleProfiles route4me)
 ADD_EXECUTABLE(VehicleReads VehicleReads.c)
 TARGET_LINK_LIBRARIES(VehicleReads route4me)
 
+ADD_EXECUTABLE(VehicleOperations VehicleOperations.c)
+TARGET_LINK_LIBRARIES(VehicleOperations route4me)
+
 ADD_EXECUTABLE(RouteStatus RouteStatus.c)
 TARGET_LINK_LIBRARIES(RouteStatus route4me)
 
