@@ -679,6 +679,15 @@ int get_route_by_id(const char *route_id)
     return request(REQ_GET, ROUTE_HOST, props, NULL, NULL);
 }
 
+int get_route_tracking_history(const char *route_id)
+{
+    if (str_empty(route_id))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET,
+        "https://api.route4me.com/api.v4/route.php?device_tracking_history=1&route_id=",
+        route_id, "&", NULL);
+}
+
 int get_route_path_points(const char *route_id, const char *route_path_output)
 {
     json_object* props = json_object_new_object();
