@@ -445,6 +445,17 @@ int get_subusers(void);
 */
 int asset_tracking(const char* id);
 
+/** Find the route associated with a nonempty asset query.
+ * Read the result with the SDK's response getters.
+ */
+int find_asset_route(const char *query);
+
+/** List user locations. Read the result with the SDK's response getters. */
+int get_user_locations(void);
+
+/** Search user locations by a nonempty query, such as a name or member ID. */
+int search_user_locations(const char *query);
+
 /** \brief Get device location
  * \param route id
  * \param start date
