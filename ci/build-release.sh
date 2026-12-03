@@ -14,3 +14,4 @@ cmake --build "$build"
 ctest --test-dir "$build" -L offline --no-tests=error --output-on-failure
 sed -n '/^[a-z]* sorts=[0-9][0-9]* url_bytes=/p' "$build/Testing/Temporary/LastTest.log"
 sed -n '/^route_page source=/p' "$build/Testing/Temporary/LastTest.log"
+sed -n '/^VENDOR_COUNTERS /p' "$build/Testing/Temporary/LastTest.log"
