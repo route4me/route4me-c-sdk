@@ -1072,6 +1072,84 @@ int get_vehicles(const struct Limit* pLimit)
     return request(REQ_GET, VEHICLES_SERVICE, props, NULL, NULL);
 }
 
+struct vendor_filter {
+    const char *name;
+    const char *value;
+};
+
+static int vendor_get(const char *endpoint, const struct vendor_filter *filters,
+                      size_t count, bool accept_json)
+{
+    char *key = curl_easy_escape(curl, m_key, 0);
+    if (!key)
+        return ERR_CURL;
+    char *url = curl_maprintf("%s?api_key=%s", endpoint, key);
+    curl_free(key);
+    if (!url)
+        return ERR_CURL;
+    struct curl_slist *headers = NULL;
+    int result = ERR_CURL;
+    for (size_t i = 0; i < count; ++i) {
+        if (!filters[i].value)
+            continue;
+        char *value = curl_easy_escape(curl, filters[i].value, 0);
+        if (!value)
+            goto done;
+        char *extended = curl_maprintf("%s&%s=%s", url, filters[i].name, value);
+        curl_free(value);
+        if (!extended)
+            goto done;
+        curl_free(url);
+        url = extended;
+    }
+    if (accept_json) {
+        headers = curl_slist_append(NULL, "Accept: application/json");
+        if (!headers)
+            goto done;
+    }
+    result = transfer_request(REQ_GET, url, NULL, NULL, headers, true);
+    if (headers)
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+done:
+    curl_slist_free_all(headers);
+    curl_free(url);
+    return result;
+}
+
+int get_telematics_vendors(const struct VendorQuery *query)
+{
+    const char *endpoint = "https://telematics.route4me.com/api/vendors.php";
+    if (!query)
+        return vendor_get(endpoint, NULL, 0, false);
+    if (query->page < 0 || query->per_page < 0 ||
+        (query->is_integrated && *query->is_integrated != 0 && *query->is_integrated != 1))
+        return ERR_PARAM;
+
+    char page[sizeof(int) * CHAR_BIT + 1], per_page[sizeof(int) * CHAR_BIT + 1];
+    snprintf(page, sizeof(page), "%d", query->page);
+    snprintf(per_page, sizeof(per_page), "%d", query->per_page);
+    const struct vendor_filter filters[] = {
+        {"vendor_id", query->vendor_id}, {"s", query->search}, {"feature", query->feature},
+        {"size", query->size}, {"country", query->country}, {"vendors", query->vendor_ids},
+        {"is_integrated", query->is_integrated ? (*query->is_integrated ? "1" : "0") : NULL},
+        {"page", query->page ? page : NULL}, {"per_page", query->per_page ? per_page : NULL}
+    };
+    return vendor_get(endpoint, filters, sizeof(filters) / sizeof(filters[0]), false);
+}
+
+int get_oa_vendors(void)
+{
+    return vendor_get("https://oa.route4me.com/api/v1/vendors", NULL, 0, true);
+}
+
+int get_telematics_connections(const char *api_token)
+{
+    if (str_empty(api_token))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, "https://api.route4me.com/api.v4/telematics/connections.php?api_token=",
+                                api_token, "&", NULL);
+}
+
 /* ORDERS */
 int add_order(json_object *data)
 {

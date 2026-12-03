@@ -60,6 +60,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_slist_free_all")
         add_test(NAME ConfigurationDeleteRequestTest COMMAND ConfigurationDeleteRequestTest)
         set_tests_properties(ConfigurationDeleteRequestTest PROPERTIES LABELS offline)
+        add_executable(TelematicsVendorsTest TelematicsVendorsTest.c)
+        target_link_libraries(TelematicsVendorsTest PRIVATE route4me CURL::libcurl)
+        target_link_options(TelematicsVendorsTest PRIVATE
+            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_slist_free_all")
+        add_test(NAME TelematicsVendorsTest COMMAND TelematicsVendorsTest)
+        set_tests_properties(TelematicsVendorsTest PROPERTIES LABELS offline)
     endif()
 endif()
 
