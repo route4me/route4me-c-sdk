@@ -1299,11 +1299,31 @@ int get_oa_vendors(void)
     return vendor_get("https://oa.route4me.com/api/v1/vendors", NULL, 0, true);
 }
 
+#define TELEMATICS_CONNECTIONS_URL "https://api.route4me.com/api.v4/telematics/connections.php"
+
 int get_telematics_connections(const char *api_token)
 {
     if (str_empty(api_token))
         return ERR_PARAM;
-    return request_with_api_key(REQ_GET, "https://api.route4me.com/api.v4/telematics/connections.php?api_token=",
+    return request_with_api_key(REQ_GET, TELEMATICS_CONNECTIONS_URL "?api_token=", api_token, "&", NULL);
+}
+
+int get_telematics_connection(const char *api_token, const char *connection_token)
+{
+    if (str_empty(api_token) || str_empty(connection_token))
+        return ERR_PARAM;
+    const struct vendor_filter tokens[] = {
+        {"api_token", api_token},
+        {"connection_token", connection_token}
+    };
+    return vendor_get(TELEMATICS_CONNECTIONS_URL, tokens, sizeof(tokens) / sizeof(tokens[0]), false);
+}
+
+int get_telematics_gateway_vendors(const char *api_token)
+{
+    if (str_empty(api_token))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, "https://api.route4me.com/api.v4/telematics/vendors.php?api_token=",
                                 api_token, "&", NULL);
 }
 
