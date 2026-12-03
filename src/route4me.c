@@ -6,6 +6,7 @@
 #error "Route4Me requires json-c 0.19 or newer"
 #endif
 #include <curl/curl.h>
+#include <curl/mprintf.h>
 #include "../include/route4me.h"
 #include "string_utils.h"
 #include <stdio.h>
@@ -182,25 +183,11 @@ static const char *json_payload(json_object *body)
     return body ? json_object_to_json_string(body) : NULL;
 }
 
-static int perform_request(enum ReqType method, const char *service_path, json_object *props,
-                           const char *payload, const char *altUrl, curl_mime *form,
-                           struct curl_slist *headers)
+static int transfer_request(enum ReqType method, const char *url, const char *payload,
+                            curl_mime *form, struct curl_slist *headers, bool strict_json)
 {
-    char url[2048] = "";
     long http_code = 0L;
     struct http_resp chunk = {0};
-
-    if (str_empty(altUrl))
-    {
-        strcpy(url, ROUTE4ME_HOST);
-        strcat(url, service_path);
-    }
-    else
-    {
-        strcpy(url, altUrl);
-    }
-
-    make_arg(url, props);
     curl_easy_reset(curl);
     if (headers && curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers) != CURLE_OK)
         return ERR_CURL;
@@ -274,6 +261,26 @@ static int perform_request(enum ReqType method, const char *service_path, json_o
     free(current_response.m_raw_resp);
     current_response.m_raw_resp = chunk.memory;
     json_object_put(current_response.m_json_resp);
+    if (strict_json) {
+        current_response.m_json_resp = NULL;
+        struct json_tokener *tokener = json_tokener_new();
+        if (!tokener)
+            return ERR_CURL;
+        json_tokener_set_flags(tokener, JSON_TOKENER_STRICT);
+        if (chunk.size < INT_MAX) {
+            json_object *object = json_tokener_parse_ex(tokener, chunk.memory, (int)chunk.size + 1);
+            if (json_tokener_get_error(tokener) == json_tokener_success &&
+                json_tokener_get_parse_end(tokener) >= chunk.size) {
+                current_response.m_json_resp = object;
+                json_tokener_free(tokener);
+                return CURLE_OK;
+            }
+            json_object_put(object);
+        }
+        json_tokener_free(tokener);
+        setCurrentResponse(ERR_JSON, szParseError, sizeof(szParseError) - 1);
+        return ERR_JSON;
+    }
     current_response.m_json_resp = json_tokener_parse(current_response.m_raw_resp);
     if (json_object_is_type(current_response.m_json_resp, json_type_null) ||
         !strcmp(current_response.m_raw_resp, json_object_get_string(current_response.m_json_resp)))
@@ -282,6 +289,21 @@ static int perform_request(enum ReqType method, const char *service_path, json_o
         return ERR_JSON;
     }
     return CURLE_OK;
+}
+
+static int perform_request(enum ReqType method, const char *service_path, json_object *props,
+                           const char *payload, const char *altUrl, curl_mime *form,
+                           struct curl_slist *headers)
+{
+    char url[2048] = "";
+    if (str_empty(altUrl)) {
+        strcpy(url, ROUTE4ME_HOST);
+        strcat(url, service_path);
+    } else {
+        strcpy(url, altUrl);
+    }
+    make_arg(url, props);
+    return transfer_request(method, url, payload, form, headers, false);
 }
 
 static int request(enum ReqType method, const char *service_path, json_object *props,
@@ -1110,6 +1132,83 @@ int upload_file(const char *file_name, const char *format)
 }
 
 /* Territories */
+#define AUTOMATIC_TERRITORIES_URL "https://wh.route4me.com/modules/api/v5.0/automatic-territories"
+
+/* Escape the identifier and key separately. Only constant URL fragments are
+ * supplied by the wrappers; the JSON body is borrowed through the transfer. */
+static int territory_request(enum ReqType method, const char *prefix, const char *id,
+                             const char *query_separator, const char *body)
+{
+    char *escaped_key = curl_easy_escape(curl, m_key, 0);
+    char *escaped_id = id ? curl_easy_escape(curl, id, 0) : NULL;
+    char *url = NULL;
+    struct curl_slist *headers = NULL;
+    int result = ERR_CURL;
+
+    if (!escaped_key || (id && !escaped_id))
+        goto done;
+    url = curl_maprintf("%s%s%sapi_key=%s", prefix, id ? escaped_id : "",
+                        query_separator, escaped_key);
+    if (!url)
+        goto done;
+    if (body) {
+        headers = curl_slist_append(NULL, "Content-Type: application/json");
+        if (!headers)
+            goto done;
+    }
+    result = transfer_request(method, url, body, NULL, headers, true);
+    if (headers)
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+done:
+    curl_slist_free_all(headers);
+    curl_free(url);
+    curl_free(escaped_id);
+    curl_free(escaped_key);
+    return result;
+}
+
+int update_territory(const char *id, const char *json_body)
+{
+    if (str_empty(id) || str_empty(json_body))
+        return ERR_PARAM;
+    return territory_request(REQ_PUT, "https://api.route4me.com/api.v4/territory.php?territory_id=",
+                             id, "&", json_body);
+}
+
+int create_automatic_territories_job(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return territory_request(REQ_POST, AUTOMATIC_TERRITORIES_URL, NULL, "?", json_body);
+}
+
+static int valid_territory_job_id(const char *id)
+{
+    return !str_empty(id) && strcmp(id, ".") != 0 && strcmp(id, "..") != 0;
+}
+
+int get_automatic_territories_job_status(const char *job_id)
+{
+    if (!valid_territory_job_id(job_id))
+        return ERR_PARAM;
+    return territory_request(REQ_GET, AUTOMATIC_TERRITORIES_URL "/job-tracker/status/",
+                             job_id, "?", NULL);
+}
+
+int get_automatic_territories_job_result(const char *job_id)
+{
+    if (!valid_territory_job_id(job_id))
+        return ERR_PARAM;
+    return territory_request(REQ_GET, AUTOMATIC_TERRITORIES_URL "/job-tracker/result/",
+                             job_id, "?", NULL);
+}
+
+int get_territories_with_addresses(void)
+{
+    return territory_request(REQ_GET, "https://wh.route4me.com/modules/api/v5.0/territories?addresses=1",
+                             NULL, "&", NULL);
+}
+
 int add_territory(const char *json_body)
 {
     json_object* props = json_object_new_object();

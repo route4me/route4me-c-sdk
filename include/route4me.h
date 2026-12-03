@@ -591,6 +591,28 @@ int get_all_territories(void);
 */
 int remove_territory(const char* id);
 
+/** Update a V4 territory by ID. Sends the caller's JSON body unchanged.
+ * Both arguments must be nonempty. Returns 0 on success or an SDK error.
+ */
+int update_territory(const char *id, const char *json_body);
+
+/** Create an automatic territories job. The nonempty JSON body specifies
+ * addresses, mode, and params. Read job_id from the returned JSON object.
+ */
+int create_automatic_territories_job(const char *json_body);
+
+/** Fetch an automatic territories job's status or result. Pass the job_id
+ * returned by create_automatic_territories_job(). The ID is encoded as one
+ * URL path segment. A missing, empty, "." or ".." ID returns ERR_PARAM.
+ */
+int get_automatic_territories_job_status(const char *job_id);
+int get_automatic_territories_job_result(const char *job_id);
+
+/** List V5 territories including address details. Returns 0 on success.
+ * Read the result with getJSONResponse() or getRawResponse().
+ */
+int get_territories_with_addresses(void);
+
 /** \brief Add contact to address book
  * \param JSON body
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.

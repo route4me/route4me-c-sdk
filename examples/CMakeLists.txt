@@ -149,6 +149,9 @@ TARGET_LINK_LIBRARIES(GetTerritory route4me)
 ADD_EXECUTABLE(RemoveTerritory RemoveTerritory.c)
 TARGET_LINK_LIBRARIES(RemoveTerritory route4me)
 
+ADD_EXECUTABLE(TerritoryOperations TerritoryOperations.c)
+TARGET_LINK_LIBRARIES(TerritoryOperations route4me)
+
 ADD_EXECUTABLE(GetContacts GetContacts.c)
 TARGET_LINK_LIBRARIES(GetContacts route4me)
 
