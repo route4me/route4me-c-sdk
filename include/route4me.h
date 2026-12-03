@@ -455,6 +455,20 @@ int list_team_users(void);
 /** Read one V5 team user. The member ID must be positive. */
 int get_team_user(int64_t member_id);
 
+/** Create a V5 team user using the caller's nonempty JSON object text. */
+int create_team_user(const char *json_body);
+
+/** Update a V5 team user using a positive member ID and nonempty JSON object text. */
+int update_team_user(int64_t member_id, const char *json_body);
+
+/** Remove one V5 team user by positive member ID. */
+int remove_team_user(int64_t member_id);
+
+/** Create team users from JSON object text containing the users array. Pass NULL
+ * for the service's default conflict handling, or "fail", "overwrite", or "skip".
+ */
+int bulk_create_team_users(const char *json_body, const char *conflicts);
+
 /** \brief Authenticate users
  * \param member data
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.

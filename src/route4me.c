@@ -1171,13 +1171,49 @@ int list_team_users(void)
     return request_with_api_key(REQ_GET, TEAM_USERS_URL, NULL, "?", NULL);
 }
 
-int get_team_user(int64_t member_id)
+static int team_user_request(enum ReqType method, int64_t member_id, const char *body)
 {
-    if (member_id <= 0)
+    if (member_id <= 0 || (method == REQ_PATCH && str_empty(body)))
         return ERR_PARAM;
     char id[sizeof(int64_t) * CHAR_BIT + 1];
     snprintf(id, sizeof(id), "%" PRId64, member_id);
-    return request_with_api_key(REQ_GET, TEAM_USERS_URL "/", id, "?", NULL);
+    return request_with_api_key(method, TEAM_USERS_URL "/", id, "?", body);
+}
+
+int get_team_user(int64_t member_id)
+{
+    return team_user_request(REQ_GET, member_id, NULL);
+}
+
+int create_team_user(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, TEAM_USERS_URL, NULL, "?", json_body);
+}
+
+int update_team_user(int64_t member_id, const char *json_body)
+{
+    return team_user_request(REQ_PATCH, member_id, json_body);
+}
+
+int remove_team_user(int64_t member_id)
+{
+    return team_user_request(REQ_DELETE, member_id, NULL);
+}
+
+#define TEAM_BULK_INSERT_URL "https://wh.route4me.com/modules/api/v5.0/team/bulk-insert"
+
+int bulk_create_team_users(const char *json_body, const char *conflicts)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    if (!conflicts)
+        return request_with_api_key(REQ_POST, TEAM_BULK_INSERT_URL, NULL, "?", json_body);
+    if (strcmp(conflicts, "fail") && strcmp(conflicts, "overwrite") && strcmp(conflicts, "skip"))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, TEAM_BULK_INSERT_URL "?conflicts=",
+                                conflicts, "&", json_body);
 }
 
 int get_all_users(void)

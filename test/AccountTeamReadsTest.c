@@ -11,14 +11,20 @@
 #define BEARER "Authorization: Bearer offline+key/"
 
 static const char *url, *expected_url, *reply;
+static const char *method, *expected_method, *body, *expected_body;
 static struct curl_slist *headers, *owned;
 static curl_write_callback writer;
 static void *writer_data;
 static int bearer, mismatch, transfers, releases;
 
-static void expect(const char *endpoint, int require_bearer, const char *response)
+static void expect(const char *endpoint, const char *verb, const char *payload, int require_bearer,
+                   const char *response)
 {
     expected_url = endpoint;
+    expected_method = verb;
+    expected_body = payload;
+    method = "GET";
+    body = NULL;
     bearer = require_bearer;
     reply = response;
     url = NULL;
@@ -43,10 +49,10 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
                 owned = headers;
             }
             break;
-        case CURLOPT_POST: if (va_arg(args, long)) mismatch = 1; break;
-        case CURLOPT_MIMEPOST:
-        case CURLOPT_CUSTOMREQUEST:
-        case CURLOPT_POSTFIELDS: mismatch = 1; break;
+        case CURLOPT_POST: if (va_arg(args, long)) method = "POST"; break;
+        case CURLOPT_CUSTOMREQUEST: method = va_arg(args, const char *); break;
+        case CURLOPT_POSTFIELDS: body = va_arg(args, const char *); break;
+        case CURLOPT_MIMEPOST: mismatch = 1; break;
         default: break;
     }
     va_end(args);
@@ -68,9 +74,12 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
     ++transfers;
-    if (!url || !expected_url || strcmp(url, expected_url)) mismatch = 1;
-    if (bearer) {
-        if (!headers || headers->next || !headers->data || strcmp(headers->data, BEARER))
+    if (!url || !expected_url || strcmp(url, expected_url) ||
+        !method || !expected_method || strcmp(method, expected_method)) mismatch = 1;
+    if (expected_body ? !body || strcmp(body, expected_body) : body != NULL) mismatch = 1;
+    const char *header = bearer ? BEARER : (expected_body ? "Content-Type: application/json" : NULL);
+    if (header) {
+        if (!headers || headers->next || !headers->data || strcmp(headers->data, header))
             mismatch = 1;
     } else if (headers) {
         mismatch = 1;
@@ -86,7 +95,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
 
 static int matched(void)
 {
-    return transfers == 1 && !mismatch && !headers && !owned && releases == bearer &&
+    return transfers == 1 && !mismatch && !headers && !owned && releases == (bearer || expected_body != NULL) &&
            getRawResponse() && !strcmp(getRawResponse(), reply);
 }
 
@@ -103,21 +112,50 @@ int main(void)
     int result = 0;
     init(key, 0);
 
-    expect(PROFILE, 1, "{\"root_member_id\":27,\"preferred_units\":\"mi\"}");
+    expect(PROFILE, "GET", NULL, 1, "{\"root_member_id\":27,\"preferred_units\":\"mi\"}");
     CHECK(get_account_profile() == 0 && matched());
     CHECK(json_object_object_get_ex(getJSONResponse(), "preferred_units", &value));
     CHECK(json_object_is_type(value, json_type_string) && !strcmp(json_object_get_string(value), "mi"));
-    expect(TEAM KEY, 0, "[{\"member_id\":27}]");
+    expect(TEAM KEY, "GET", NULL, 0, "[{\"member_id\":27}]");
     CHECK(list_team_users() == 0 && matched());
     CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 1);
-    expect(TEAM "/4294967321" KEY, 0, "{\"member_id\":4294967321}");
+    expect(TEAM "/4294967321" KEY, "GET", NULL, 0, "{\"member_id\":4294967321}");
     CHECK(get_team_user(INT64_C(4294967321)) == 0 && matched());
     CHECK(json_object_object_get_ex(getJSONResponse(), "member_id", &value));
     CHECK(json_object_is_type(value, json_type_int) && json_object_get_int64(value) == INT64_C(4294967321));
-    expect(PROFILE, 1, "{} trailing");
+    expect(PROFILE, "GET", NULL, 1, "{} trailing");
     CHECK(get_account_profile() == ERR_JSON && matched() && !getJSONResponse());
 
-    expect(NULL, 0, NULL);
+    const char create[] = "{ \"member_first_name\" : \"Example\", \"member_type\" : \"SUB_ACCOUNT_DRIVER\" }\n";
+    const char change[] = "{ \"driving_rate\" : 5 }";
+    const char bulk[] = "{ \"users\" : [{\"member_first_name\":\"One\"},{\"member_first_name\":\"Two\"}] }\n";
+    const char user[] = "{\"member_id\":4294967321}";
+    expect(TEAM KEY, "POST", create, 0, user);
+    CHECK(create_team_user(create) == 0 && matched());
+    expect(TEAM "/4294967321" KEY, "PATCH", change, 0, user);
+    CHECK(update_team_user(INT64_C(4294967321), change) == 0 && matched());
+    expect(TEAM "/4294967321" KEY, "DELETE", NULL, 0, user);
+    CHECK(remove_team_user(INT64_C(4294967321)) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "member_id", &value));
+    CHECK(json_object_get_int64(value) == INT64_C(4294967321));
+
+    expect(BASE "/team/bulk-insert" KEY, "POST", bulk, 0, "[]");
+    CHECK(bulk_create_team_users(bulk, NULL) == 0 && matched());
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array));
+    const char *modes[] = {"fail", "overwrite", "skip"};
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
+        char destination[160];
+        snprintf(destination, sizeof(destination), BASE "/team/bulk-insert?conflicts=%s&api_key=offline%%2Bkey%%2F", modes[i]);
+        expect(destination, "POST", bulk, 0, "[]");
+        CHECK(bulk_create_team_users(bulk, modes[i]) == 0 && matched());
+    }
+    expect(NULL, NULL, NULL, 0, NULL);
+    CHECK(create_team_user(NULL) == ERR_PARAM && create_team_user("") == ERR_PARAM);
+    CHECK(update_team_user(0, change) == ERR_PARAM && update_team_user(-1, change) == ERR_PARAM);
+    CHECK(update_team_user(7, NULL) == ERR_PARAM && update_team_user(7, "") == ERR_PARAM);
+    CHECK(remove_team_user(0) == ERR_PARAM && remove_team_user(-1) == ERR_PARAM);
+    CHECK(bulk_create_team_users(NULL, NULL) == ERR_PARAM && bulk_create_team_users("", "fail") == ERR_PARAM);
+    CHECK(bulk_create_team_users(bulk, "other") == ERR_PARAM && bulk_create_team_users(bulk, "") == ERR_PARAM);
     CHECK(get_team_user(0) == ERR_PARAM && get_team_user(-1) == ERR_PARAM);
     CHECK(!transfers && !mismatch && !owned);
     cleanUp();
