@@ -312,6 +312,39 @@ static int request(enum ReqType method, const char *service_path, json_object *p
     return perform_request(method, service_path, props, payload, altUrl, NULL, NULL);
 }
 
+/* Escape the identifier and key separately. URL prefixes are assembled
+ * by the SDK; the caller retains the JSON body through the transfer. */
+static int request_with_api_key(enum ReqType method, const char *prefix, const char *id,
+                             const char *query_separator, const char *body)
+{
+    char *escaped_key = curl_easy_escape(curl, m_key, 0);
+    char *escaped_id = id ? curl_easy_escape(curl, id, 0) : NULL;
+    char *url = NULL;
+    struct curl_slist *headers = NULL;
+    int result = ERR_CURL;
+
+    if (!escaped_key || (id && !escaped_id))
+        goto done;
+    url = curl_maprintf("%s%s%sapi_key=%s", prefix, id ? escaped_id : "",
+                        query_separator, escaped_key);
+    if (!url)
+        goto done;
+    if (body) {
+        headers = curl_slist_append(NULL, "Content-Type: application/json");
+        if (!headers)
+            goto done;
+    }
+    result = transfer_request(method, url, body, NULL, headers, true);
+    if (headers)
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+done:
+    curl_slist_free_all(headers);
+    curl_free(url);
+    curl_free(escaped_id);
+    curl_free(escaped_key);
+    return result;
+}
+
 struct form_field {
     const char *name;
     const char *value;
@@ -815,6 +848,67 @@ int get_activity_by_type(const char *type)
     return request(REQ_GET, ACTIVITIES_HOST, props, NULL, NULL);
 }
 
+static int activity_feed_page(const char *route_id, const char *type, int limit, int offset)
+{
+    if (limit < 0 || offset < 0)
+        return ERR_PARAM;
+    char *escaped_route = route_id ? curl_easy_escape(curl, route_id, 0) : NULL;
+    char *escaped_type = type ? curl_easy_escape(curl, type, 0) : NULL;
+    char *prefix = NULL;
+    int result = ERR_CURL;
+    if ((!route_id || escaped_route) && (!type || escaped_type)) {
+        prefix = curl_maprintf("%s?limit=%d&offset=%d%s%s%s%s", ACTIVITY_FEED_URL, limit, offset,
+                              type ? "&activity_type=" : "", type ? escaped_type : "",
+                              route_id ? "&route_id=" : "", route_id ? escaped_route : "");
+        if (prefix)
+            result = request_with_api_key(REQ_GET, prefix, NULL, "&", NULL);
+    }
+    curl_free(prefix);
+    curl_free(escaped_type);
+    curl_free(escaped_route);
+    return result;
+}
+
+int get_activity_feed(int limit, int offset)
+{
+    return activity_feed_page(NULL, NULL, limit, offset);
+}
+
+int get_activity_feed_by_type(const char *type, int limit, int offset)
+{
+    if (str_empty(type))
+        return ERR_PARAM;
+    return activity_feed_page(NULL, type, limit, offset);
+}
+
+int get_activity_feed_by_route(const char *route_id, const char *type, int limit, int offset)
+{
+    if (str_empty(route_id) || str_empty(type))
+        return ERR_PARAM;
+    return activity_feed_page(route_id, type, limit, offset);
+}
+
+int get_oa_activity_feed(int64_t from_ts, int64_t trim_ts)
+{
+    if (from_ts < 0 || trim_ts < from_ts)
+        return ERR_PARAM;
+    char *prefix = curl_maprintf("https://oa.route4me.com/api/v1/feed/all?from_ts=%lld&trim_ts=%lld",
+                                (long long)from_ts, (long long)trim_ts);
+    if (!prefix)
+        return ERR_CURL;
+    int result = request_with_api_key(REQ_GET, prefix, NULL, "&", NULL);
+    curl_free(prefix);
+    return result;
+}
+
+int get_oa_activity_feed_event(const char *event_id)
+{
+    if (str_empty(event_id) || strcmp(event_id, ".") == 0 || strcmp(event_id, "..") == 0)
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, "https://oa.route4me.com/api/v1/feed/event/",
+                                event_id, "?", NULL);
+}
+
 /* USERS */
 int get_all_users(void)
 {
@@ -1134,44 +1228,11 @@ int upload_file(const char *file_name, const char *format)
 /* Territories */
 #define AUTOMATIC_TERRITORIES_URL "https://wh.route4me.com/modules/api/v5.0/automatic-territories"
 
-/* Escape the identifier and key separately. Only constant URL fragments are
- * supplied by the wrappers; the JSON body is borrowed through the transfer. */
-static int territory_request(enum ReqType method, const char *prefix, const char *id,
-                             const char *query_separator, const char *body)
-{
-    char *escaped_key = curl_easy_escape(curl, m_key, 0);
-    char *escaped_id = id ? curl_easy_escape(curl, id, 0) : NULL;
-    char *url = NULL;
-    struct curl_slist *headers = NULL;
-    int result = ERR_CURL;
-
-    if (!escaped_key || (id && !escaped_id))
-        goto done;
-    url = curl_maprintf("%s%s%sapi_key=%s", prefix, id ? escaped_id : "",
-                        query_separator, escaped_key);
-    if (!url)
-        goto done;
-    if (body) {
-        headers = curl_slist_append(NULL, "Content-Type: application/json");
-        if (!headers)
-            goto done;
-    }
-    result = transfer_request(method, url, body, NULL, headers, true);
-    if (headers)
-        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
-done:
-    curl_slist_free_all(headers);
-    curl_free(url);
-    curl_free(escaped_id);
-    curl_free(escaped_key);
-    return result;
-}
-
 int update_territory(const char *id, const char *json_body)
 {
     if (str_empty(id) || str_empty(json_body))
         return ERR_PARAM;
-    return territory_request(REQ_PUT, "https://api.route4me.com/api.v4/territory.php?territory_id=",
+    return request_with_api_key(REQ_PUT, "https://api.route4me.com/api.v4/territory.php?territory_id=",
                              id, "&", json_body);
 }
 
@@ -1179,7 +1240,7 @@ int create_automatic_territories_job(const char *json_body)
 {
     if (str_empty(json_body))
         return ERR_PARAM;
-    return territory_request(REQ_POST, AUTOMATIC_TERRITORIES_URL, NULL, "?", json_body);
+    return request_with_api_key(REQ_POST, AUTOMATIC_TERRITORIES_URL, NULL, "?", json_body);
 }
 
 static int valid_territory_job_id(const char *id)
@@ -1191,7 +1252,7 @@ int get_automatic_territories_job_status(const char *job_id)
 {
     if (!valid_territory_job_id(job_id))
         return ERR_PARAM;
-    return territory_request(REQ_GET, AUTOMATIC_TERRITORIES_URL "/job-tracker/status/",
+    return request_with_api_key(REQ_GET, AUTOMATIC_TERRITORIES_URL "/job-tracker/status/",
                              job_id, "?", NULL);
 }
 
@@ -1199,13 +1260,13 @@ int get_automatic_territories_job_result(const char *job_id)
 {
     if (!valid_territory_job_id(job_id))
         return ERR_PARAM;
-    return territory_request(REQ_GET, AUTOMATIC_TERRITORIES_URL "/job-tracker/result/",
+    return request_with_api_key(REQ_GET, AUTOMATIC_TERRITORIES_URL "/job-tracker/result/",
                              job_id, "?", NULL);
 }
 
 int get_territories_with_addresses(void)
 {
-    return territory_request(REQ_GET, "https://wh.route4me.com/modules/api/v5.0/territories?addresses=1",
+    return request_with_api_key(REQ_GET, "https://wh.route4me.com/modules/api/v5.0/territories?addresses=1",
                              NULL, "&", NULL);
 }
 

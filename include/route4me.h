@@ -3,6 +3,7 @@
 #define croute4me route4me
 
 #include <json-c/json.h>
+#include <stdint.h>
 
 void init(char*, int);
 void cleanUp(void);
@@ -352,6 +353,27 @@ int log_custom_activity(const char *route_id, const char *activity_type,
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
 int get_activity_by_type(const char* type);
+
+/** Read a page of the V4 activity feed. Both limit and offset must be
+ * nonnegative. Access the result using getJSONResponse() or getRawResponse().
+ */
+int get_activity_feed(int limit, int offset);
+
+/** Read a page of the V4 activity feed filtered by a nonempty activity type. */
+int get_activity_feed_by_type(const char *type, int limit, int offset);
+
+/** Read a page of activities for a nonempty route ID and activity type. */
+int get_activity_feed_by_route(const char *route_id, const char *type, int limit, int offset);
+
+/** Read the OA activity feed for the given Unix timestamps in seconds.
+ * Requires 0 <= from_ts <= trim_ts.
+ */
+int get_oa_activity_feed(int64_t from_ts, int64_t trim_ts);
+
+/** Read an OA activity event by ID. A missing, empty, "." or ".." ID
+ * returns ERR_PARAM. The ID is encoded as a single path segment.
+ */
+int get_oa_activity_feed_event(const char *event_id);
 
 /** \brief Get all users
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
