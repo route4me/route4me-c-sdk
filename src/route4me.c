@@ -268,6 +268,17 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
                 setCurrentResponse(ERR_CURL_RESP, curl_easy_strerror(res), strlen(curl_easy_strerror(res)));
                 return ERR_CURL_RESP;
             }
+            /* A small final reply can inherit a much larger buffer from the first leg. */
+            size_t used = chunk.size + 1;
+            if (chunk.size && used <= 4096 && chunk.capacity - used >= 64UL * 1024) {
+                char *smaller = malloc(used);
+                if (smaller) {
+                    memcpy(smaller, chunk.memory, used);
+                    free(chunk.memory);
+                    chunk.memory = smaller;
+                    chunk.capacity = used;
+                }
+            }
         }
     }
     if (format == JSON_OR_TEXT) {

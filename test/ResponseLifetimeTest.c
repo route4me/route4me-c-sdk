@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static curl_write_callback write_response;
 static void *response_data;
@@ -10,8 +11,21 @@ static void *watched_raw;
 static int raw_releases;
 static int transfers;
 static int write_failed;
+static int redirect_leg, refuse_resize, resize_requests;
+static const char final_body[] = "{\"sequence\":41}";
 
 void __real_free(void *pointer);
+void *__real_malloc(size_t);
+
+void *__wrap_malloc(size_t size)
+{
+    if (redirect_leg == 3 && size == sizeof(final_body)) {
+        ++resize_requests;
+        if (refuse_resize)
+            return NULL;
+    }
+    return __real_malloc(size);
+}
 
 void __wrap_free(void *pointer)
 {
@@ -38,11 +52,40 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
 CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
+    if (redirect_leg == 1 || redirect_leg == 2) {
+        static char first[128 * 1024];
+        const char *body = final_body;
+        size_t length = sizeof(final_body) - 1;
+        if (redirect_leg == 1) {
+            memset(first, ' ', sizeof(first));
+            first[0] = '[';
+            first[1] = ']';
+            body = first;
+            length = sizeof(first);
+        }
+        if (!write_response || write_response((char *)body, 1, length, response_data) != length)
+            write_failed = 1;
+        ++redirect_leg;
+        return CURLE_OK;
+    }
     char response[48];
     int length = snprintf(response, sizeof(response), "{\"sequence\":%d}", ++transfers);
     if (length < 0 || (size_t)length >= sizeof(response) || !write_response ||
         write_response(response, 1, (size_t)length, response_data) != (size_t)length)
         write_failed = 1;
+    return CURLE_OK;
+}
+
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    va_list args;
+    va_start(args, info);
+    if (info == CURLINFO_RESPONSE_CODE)
+        *va_arg(args, long *) = 200;
+    else if (info == CURLINFO_REDIRECT_URL)
+        *va_arg(args, char **) = redirect_leg == 2 ? (char *)"https://example.invalid/final" : NULL;
+    va_end(args);
     return CURLE_OK;
 }
 
@@ -88,6 +131,20 @@ int main(void)
     init(key, 0);
     initialized = 1;
 
+    for (refuse_resize = 0; refuse_resize < 2; ++refuse_resize) {
+        resize_requests = 0;
+        redirect_leg = 1;
+        CHECK(update_route_destination_address("offline", 17, "{}") == 0);
+        CHECK(redirect_leg == 3 && !write_failed && resize_requests == 1);
+        CHECK(getRawResponse() && !memcmp(getRawResponse(), final_body, sizeof(final_body)));
+        CHECK(has_sequence(getJSONResponse(), 41));
+        redirect_leg = 0;
+        if (!refuse_resize)
+            retained = json_object_get(getJSONResponse());
+    }
+    CHECK(has_sequence(retained, 41));
+    json_object_put(retained);
+    retained = NULL;
     CHECK(set_gps(props) == 0);
     CHECK(!write_failed && has_sequence(getJSONResponse(), 1));
     CHECK(getRawResponse() != NULL);
