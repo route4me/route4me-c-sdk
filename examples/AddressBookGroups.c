@@ -3,6 +3,24 @@
 #include <stdlib.h>
 #include <string.h>
 
+static int delete_contacts(int count, char **ids)
+{
+    json_object *values = json_object_new_array_ext(count);
+    if (!values)
+        return ERR_CURL;
+    for (int i = 0; i < count; ++i) {
+        json_object *id = json_object_new_string(ids[i]);
+        if (!id || json_object_array_add(values, id) != 0) {
+            json_object_put(id);
+            json_object_put(values);
+            return ERR_CURL;
+        }
+    }
+    int result = remove_address_book_contacts_v4(values);
+    json_object_put(values);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     char *key = getenv("ROUTE4ME_API_KEY");
@@ -15,6 +33,8 @@ int main(int argc, char **argv)
     int result = ERR_PARAM;
     if (argc == 2 && !strcmp(argv[1], "contacts"))
         result = get_all_address_book_contacts(NULL);
+    else if (argc >= 3 && !strcmp(argv[1], "delete-contacts"))
+        result = delete_contacts(argc - 2, argv + 2);
     else if (argc == 2 && !strcmp(argv[1], "list"))
         result = list_address_book_groups(NULL);
     else if (argc == 3 && !strcmp(argv[1], "get"))
@@ -28,6 +48,7 @@ int main(int argc, char **argv)
 
     if (result == ERR_PARAM)
         fputs("Usage: AddressBookGroups contacts | list | get GROUP_ID\n"
+              "       AddressBookGroups delete-contacts CONTACT_ID [CONTACT_ID ...]\n"
               "       AddressBookGroups create GROUP_JSON | update GROUP_JSON | delete GROUP_ID\n"
               "Include group_id in the JSON object for an update.\n", stderr);
     else if (result)

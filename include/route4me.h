@@ -924,6 +924,10 @@ int update_address_book_contact(const char* id, const char* json_body);
 */
 int remove_address_book_contact(const char* id);
 
+/** Remove V4 contacts in a single request using a nonempty JSON array of
+ * nonempty string address IDs. The caller retains ownership of the array. */
+int remove_address_book_contacts_v4(json_object *address_ids);
+
 /** List address book groups. Pass NULL to omit pagination, or supply a
  * nonnegative offset and a positive limit. */
 int list_address_book_groups(const struct Limit *page);
