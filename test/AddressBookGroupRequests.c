@@ -55,13 +55,10 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
 static int matches_delete_body(void)
 {
     json_object *payload = json_tokener_parse(body);
-    json_object *id = NULL;
-    int matches = json_object_is_type(payload, json_type_object) &&
-                  json_object_object_length(payload) == 1 &&
-                  json_object_object_get_ex(payload, "group_id", &id) &&
-                  json_object_is_type(id, json_type_string) &&
-                  strcmp(json_object_get_string(id), expected_body) == 0;
+    json_object *expected = json_tokener_parse(expected_body);
+    int matches = payload && expected && json_object_equal(payload, expected);
     json_object_put(payload);
+    json_object_put(expected);
     return matches;
 }
 
@@ -112,6 +109,7 @@ int main(void)
     const char group[] = "{\"group_id\":\"7\"}";
     const char success[] = "{\"status\":true}";
     const char contacts[] = "{\"results\":[]}";
+    json_object *ids = NULL, *invalid = NULL;
     int result = 0;
     init(key, 0);
 
@@ -128,8 +126,18 @@ int main(void)
     CHECK(create_address_book_group(create) == 0 && matched());
     expect(GROUPS "?" KEY, NULL, "PUT", update, group);
     CHECK(update_address_book_group(update) == 0 && matched());
-    expect(GROUPS "?" KEY, NULL, "DELETE", id, success);
+    expect(GROUPS "?" KEY, NULL, "DELETE", "{\"group_id\":\"a/7 &\\\"\"}", success);
     CHECK(remove_address_book_group(id) == 0 && matched());
+
+    ids = json_tokener_parse("[\"north\",\"A\\\"7\",\"north\"]");
+    CHECK(ids);
+    expect("https://api.route4me.com/api.v4/address_book.php?" KEY, NULL, "DELETE",
+           "{\"address_ids\":[\"north\",\"A\\\"7\",\"north\"]}", success);
+    CHECK(remove_address_book_contacts_v4(ids) == 0 && matched() && !headers);
+    CHECK(json_object_array_length(ids) == 3);
+    CHECK(!strcmp(json_object_get_string(json_object_array_get_idx(ids, 0)), "north"));
+    CHECK(!strcmp(json_object_get_string(json_object_array_get_idx(ids, 1)), "A\"7"));
+    CHECK(!strcmp(json_object_get_string(json_object_array_get_idx(ids, 2)), "north"));
 
     expect(CONTACTS "?" KEY, NULL, "GET", NULL, contacts);
     CHECK(get_all_address_book_contacts(NULL) == 0 && matched());
@@ -178,6 +186,14 @@ int main(void)
     CHECK(get_address_clusters_v5(NULL, NULL) == ERR_JSON && matched() && !getJSONResponse());
 
     expect(NULL, NULL, NULL, NULL, NULL);
+    CHECK(remove_address_book_contacts_v4(NULL) == ERR_PARAM);
+    const char *bad_ids[] = {"{}", "\"one\"", "[]", "[\"\"]", "[\"valid\",17]", "[null]", "[{}]"};
+    for (size_t i = 0; i < sizeof(bad_ids) / sizeof(bad_ids[0]); ++i) {
+        invalid = json_tokener_parse(bad_ids[i]);
+        CHECK(invalid && remove_address_book_contacts_v4(invalid) == ERR_PARAM);
+        json_object_put(invalid);
+        invalid = NULL;
+    }
     CHECK(batch_create_address_book_contacts_v5(NULL) == ERR_PARAM && batch_create_address_book_contacts_v5("") == ERR_PARAM);
     CHECK(batch_update_address_book_contacts_v5(NULL) == ERR_PARAM && batch_update_address_book_contacts_v5("") == ERR_PARAM);
     const char *invalid_job_ids[] = {NULL, "", ".", ".."};
@@ -194,6 +210,8 @@ int main(void)
     CHECK(remove_address_book_group(NULL) == ERR_PARAM && remove_address_book_group("") == ERR_PARAM);
     CHECK(transfers == 0);
 done:
+    json_object_put(invalid);
+    json_object_put(ids);
     cleanUp();
     return result;
 }

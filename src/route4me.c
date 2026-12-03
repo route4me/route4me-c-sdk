@@ -2158,6 +2158,33 @@ int update_address_book_contact(const char *id, const char *json_body)
     return request(REQ_PUT, ADDRESS_BOOK_HOST, props, json_body, NULL);
 }
 
+int remove_address_book_contacts_v4(json_object *address_ids)
+{
+    if (!json_object_is_type(address_ids, json_type_array))
+        return ERR_PARAM;
+    size_t count = json_object_array_length(address_ids);
+    if (!count)
+        return ERR_PARAM;
+    for (size_t i = 0; i < count; ++i) {
+        json_object *id = json_object_array_get_idx(address_ids, i);
+        if (!json_object_is_type(id, json_type_string) || json_object_get_string_len(id) == 0)
+            return ERR_PARAM;
+    }
+
+    json_object *body = json_object_new_object();
+    if (!body)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (add_json_member(body, "address_ids", json_object_get(address_ids))) {
+        const char *payload = json_payload(body);
+        if (payload)
+            result = request_with_api_key(REQ_DELETE, "https://api.route4me.com/api.v4/address_book.php",
+                                          NULL, "?", payload);
+    }
+    json_object_put(body);
+    return result;
+}
+
 int remove_address_book_contact(const char *id)
 {
     json_object* props = json_object_new_object();
