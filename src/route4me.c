@@ -79,6 +79,8 @@ static void cleanCurrentResponse()
 static const char ROUTE4ME_HOST[] = "https://www.route4me.com/";
 static const char VEHICLES_SERVICE[] = "api/vehicles/view_vehicles.php";
 static const char R4_API_HOST[] = "api.v4/optimization_problem.php";
+static const char HYBRID_OPTIMIZATION_URL[] = "https://api.route4me.com/api.v4/hybrid_date_optimization.php";
+static const char PREDICT_OPTIMIZATION_TIME_URL[] = "https://api.route4me.com/api.v4/predict-optimization-time.php";
 static const char ROUTE_HOST[] = "api.v4/route.php";
 static const char DUPLICATE_ROUTE[] = "actions/duplicate_route.php";
 static const char SHARE_HOST[] = "actions/route/share_route.php";
@@ -541,6 +543,52 @@ int set_gps(json_object* props)
 }
 
 /* OPTIMIZATIONS */
+static int add_optimization_parameter(json_object *props, const char *name, json_object *value)
+{
+    if (!value)
+        return 0;
+    if (json_object_object_add(props, name, value) != 0) {
+        json_object_put(value);
+        return 0;
+    }
+    return 1;
+}
+
+static json_object *optimization_query(const char *id)
+{
+    json_object *props = json_object_new_object();
+    if (!props)
+        return NULL;
+    if (!add_optimization_parameter(props, "api_key", json_object_new_string(m_key)) ||
+        (id && !add_optimization_parameter(props, "optimization_problem_id", json_object_new_string(id)))) {
+        json_object_put(props);
+        return NULL;
+    }
+    return props;
+}
+
+/* Takes ownership of props; the caller keeps ownership of the body. */
+static int optimization_request(enum ReqType method, const char *service_path, json_object *props,
+                                const char *body, const char *alt_url)
+{
+    if (!props)
+        return ERR_CURL;
+    struct curl_slist *headers = NULL;
+    int result = ERR_CURL;
+    if (body) {
+        headers = curl_slist_append(NULL, "Content-Type: application/json");
+        if (!headers)
+            goto done;
+    }
+    result = perform_request(method, service_path, props, body, alt_url, NULL, headers);
+    if (headers)
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+done:
+    curl_slist_free_all(headers);
+    json_object_put(props);
+    return result;
+}
+
 int add_optimization(const char* body)
 {
     json_object* props = json_object_new_object();
@@ -577,6 +625,76 @@ int get_optimization(const char *optimization_problem_id)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "optimization_problem_id", json_object_new_string(optimization_problem_id));
     return request(REQ_GET, R4_API_HOST, props, NULL, NULL);
+}
+
+int get_optimization_final_state(const char *id)
+{
+    if (str_empty(id))
+        return ERR_PARAM;
+    json_object *props = optimization_query(id);
+    if (!props)
+        return ERR_CURL;
+    if (!add_optimization_parameter(props, "wait_for_final_state", json_object_new_int(1))) {
+        json_object_put(props);
+        return ERR_CURL;
+    }
+    return optimization_request(REQ_GET, R4_API_HOST, props, NULL, NULL);
+}
+
+int get_hybrid_optimization(const char *target_date_string, int timezone_offset_minutes)
+{
+    if (str_empty(target_date_string))
+        return ERR_PARAM;
+    json_object *props = optimization_query(NULL);
+    if (!props)
+        return ERR_CURL;
+    if (!add_optimization_parameter(props, "target_date_string", json_object_new_string(target_date_string)) ||
+        !add_optimization_parameter(props, "timezone_offset_minutes", json_object_new_int(timezone_offset_minutes))) {
+        json_object_put(props);
+        return ERR_CURL;
+    }
+    return optimization_request(REQ_GET, NULL, props, NULL, HYBRID_OPTIMIZATION_URL);
+}
+
+int add_order_to_optimization(const char *id, const char *body, int redirect)
+{
+    if (str_empty(id) || str_empty(body) || (redirect != 0 && redirect != 1))
+        return ERR_PARAM;
+    json_object *props = optimization_query(id);
+    if (!props)
+        return ERR_CURL;
+    if (!add_optimization_parameter(props, "redirect", json_object_new_int(redirect))) {
+        json_object_put(props);
+        return ERR_CURL;
+    }
+    return optimization_request(REQ_PUT, R4_API_HOST, props, body, NULL);
+}
+
+int predict_optimization_time(const char *body)
+{
+    if (str_empty(body))
+        return ERR_PARAM;
+    return optimization_request(REQ_POST, NULL, optimization_query(NULL), body,
+                                PREDICT_OPTIMIZATION_TIME_URL);
+}
+
+int get_optimization_prediction(const char *body)
+{
+    return predict_optimization_time(body);
+}
+
+int update_optimization_destination(const char *id, const char *destination_id, const char *body)
+{
+    if (str_empty(id) || str_empty(destination_id) || str_empty(body))
+        return ERR_PARAM;
+    json_object *props = optimization_query(id);
+    if (!props)
+        return ERR_CURL;
+    if (!add_optimization_parameter(props, "route_destination_id", json_object_new_string(destination_id))) {
+        json_object_put(props);
+        return ERR_CURL;
+    }
+    return optimization_request(REQ_PUT, R4_API_HOST, props, body, NULL);
 }
 
 int get_optimizations(const char *states, int offset, int limit)
