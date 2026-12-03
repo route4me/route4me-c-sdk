@@ -292,6 +292,11 @@ int main(int argc, char **argv)
     long_search[LONG_SIZE] = '\0';
 
     const struct VendorQuery empty_query = {0}, one_query = {.vendor_id = "17"};
+    const struct VendorQuery page = {.page = 1}, per_page = {.per_page = 15};
+    const struct VendorQuery both = {.page = 1, .per_page = 15};
+    const char *const page_fields[] = {"api_key=offline", "page=1"};
+    const char *const per_page_fields[] = {"api_key=offline", "per_page=15"};
+    const char *const both_fields[] = {"api_key=offline", "page=1", "per_page=15"};
     const struct VendorQuery two_query = {.vendor_id = "17", .search = "Fleet & GPS"};
     const char *const two_fields[] = {"api_key=offline", "vendor_id=17", "s=Fleet%20%26%20GPS"};
     const struct VendorQuery all_query = {
@@ -309,7 +314,10 @@ int main(int argc, char **argv)
         {"zero", NULL, key_only, COUNT(key_only)}, {"empty", &empty_query, key_only, COUNT(key_only)},
         {"singleton", &one_query, lookup, COUNT(lookup)}, {"nine-short", &all_query, all_fields, COUNT(all_fields)},
         {"nine-long", &long_query, long_fields, COUNT(long_fields)},
-        {"two-short", &two_query, two_fields, COUNT(two_fields)}
+        {"two-short", &two_query, two_fields, COUNT(two_fields)},
+        {"page-only", &page, page_fields, COUNT(page_fields)},
+        {"per-page-only", &per_page, per_page_fields, COUNT(per_page_fields)},
+        {"both-pages", &both, both_fields, COUNT(both_fields)}
     };
 
 #ifdef VENDOR_COUNTERS
@@ -377,12 +385,17 @@ int main(int argc, char **argv)
     CHECK(get_telematics_vendors(NULL) == 0 && received(json_type_object));
 
     expect(NULL, NULL, 0, NULL, 0);
+    const char *prior_raw = getRawResponse();
+    json_object *prior_json = getJSONResponse();
     q = (struct VendorQuery){.page=-1};
     CHECK(get_telematics_vendors(&q) == ERR_PARAM);
     q = (struct VendorQuery){.per_page=-1};
     CHECK(get_telematics_vendors(&q) == ERR_PARAM);
     q = (struct VendorQuery){.is_integrated=&invalid};
     CHECK(get_telematics_vendors(&q) == ERR_PARAM);
+    q = (struct VendorQuery){.is_integrated=&invalid, .page=1, .per_page=15};
+    CHECK(get_telematics_vendors(&q) == ERR_PARAM);
+    CHECK(getRawResponse() == prior_raw && getJSONResponse() == prior_json);
     CHECK(get_telematics_connections(NULL) == ERR_PARAM && get_telematics_connections("") == ERR_PARAM);
     CHECK(get_telematics_connection(NULL, "unit") == ERR_PARAM && get_telematics_connection("", "unit") == ERR_PARAM);
     CHECK(get_telematics_connection("demo", NULL) == ERR_PARAM && get_telematics_connection("demo", "") == ERR_PARAM);
