@@ -34,7 +34,13 @@ struct response_data getCurrentResponse(void)
 static void setCurrentResponse(int error_code, const char* error_message, int error_strlen)
 {
     current_response.m_err_code = error_code;
-    current_response.m_err_msg = realloc(current_response.m_err_msg, strlen(error_message) + 1);
+    char *message = realloc(current_response.m_err_msg, strlen(error_message) + 1);
+    if (message == NULL) {
+        free(current_response.m_err_msg);
+        current_response.m_err_msg = NULL;
+        return;
+    }
+    current_response.m_err_msg = message;
     strcpy(current_response.m_err_msg, error_message);
 }
 

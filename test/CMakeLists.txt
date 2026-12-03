@@ -19,6 +19,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             set_tests_properties(${name} PROPERTIES LABELS offline)
         endforeach()
         target_link_options(QueryArgumentTest PRIVATE "LINKER:--wrap=strdup,--wrap=free")
+        add_executable(ErrorMessageAllocationTest ErrorMessageAllocationTest.c)
+        target_link_libraries(ErrorMessageAllocationTest PRIVATE route4me CURL::libcurl)
+        target_link_options(ErrorMessageAllocationTest PRIVATE
+            "LINKER:--wrap=realloc,--wrap=free,--wrap=curl_easy_perform")
+        add_test(NAME ErrorMessageAllocationTest COMMAND ErrorMessageAllocationTest)
+        set_tests_properties(ErrorMessageAllocationTest PROPERTIES LABELS offline)
         add_executable(ActivityUploadRequestTest ActivityUploadRequestTest.c)
         target_link_libraries(ActivityUploadRequestTest PRIVATE route4me CURL::libcurl)
         target_link_options(ActivityUploadRequestTest PRIVATE
