@@ -64,6 +64,8 @@ static void cleanCurrentResponse()
     {
         free(current_response.m_err_msg);
     }
+    free(current_response.m_raw_resp);
+    json_object_put(current_response.m_json_resp);
     memset(&current_response, 0, sizeof(struct response_data));
 }
 
@@ -261,6 +263,7 @@ static int perform_request(enum ReqType method, const char *service_path, json_o
     }
     free(current_response.m_raw_resp);
     current_response.m_raw_resp = chunk.memory;
+    json_object_put(current_response.m_json_resp);
     current_response.m_json_resp = json_tokener_parse(current_response.m_raw_resp);
     if (json_object_is_type(current_response.m_json_resp, json_type_null) ||
         !strcmp(current_response.m_raw_resp, json_object_get_string(current_response.m_json_resp)))
