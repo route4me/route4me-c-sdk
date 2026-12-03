@@ -494,6 +494,13 @@ int get_street_address(int seqno);
 */
 int get_all_streets(const struct Limit* pLimit);
 
+/** Search Rapid street addresses by ZIP code. Pass NULL for house_number to
+ * search the entire ZIP code and NULL for page to omit the offset and limit.
+ * ZIP codes and house numbers are strings so leading zeroes are preserved.
+ */
+int search_rapid_street_addresses(const char *zip_code, const char *house_number,
+                                  const struct Limit *page);
+
 /** \brief Add avoidance zone
  * \param id
  * \param body

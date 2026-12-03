@@ -107,6 +107,9 @@ TARGET_LINK_LIBRARIES(GetStreetAddress route4me)
 ADD_EXECUTABLE(GetAllStreets GetAllStreets.c)
 TARGET_LINK_LIBRARIES(GetAllStreets route4me)
 
+ADD_EXECUTABLE(RapidStreetSearch RapidStreetSearch.c)
+TARGET_LINK_LIBRARIES(RapidStreetSearch route4me)
+
 ADD_EXECUTABLE(BatchGeocoder BatchGeocoder.c)
 TARGET_LINK_LIBRARIES(BatchGeocoder route4me)
 

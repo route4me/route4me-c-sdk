@@ -1133,6 +1133,32 @@ int get_all_streets(const struct Limit *pLimit)
     return request(REQ_GET, url, props, NULL, url);
 }
 
+int search_rapid_street_addresses(const char *zip_code, const char *house_number,
+                                  const struct Limit *page)
+{
+    if (!valid_path_id(zip_code) || (house_number && !valid_path_id(house_number)) ||
+        (page && (page->offset < 0 || page->limit < 0)))
+        return ERR_PARAM;
+
+    char *zip = curl_easy_escape(curl, zip_code, 0);
+    char *house = house_number ? curl_easy_escape(curl, house_number, 0) : NULL;
+    char pagination[64] = "";
+    int result = ERR_CURL;
+    if (zip && (!house_number || house)) {
+        if (page)
+            snprintf(pagination, sizeof(pagination), "%d/%d/", page->offset, page->limit);
+        char *path = curl_maprintf("%s%s/%s/%s%s%s", STREETS_HOST, house ? "service" : "zipcode",
+                                   zip, house ? house : "", house ? "/" : "", pagination);
+        if (path) {
+            result = request_with_api_key(REQ_GET, path, NULL, "?", NULL);
+            curl_free(path);
+        }
+    }
+    curl_free(house);
+    curl_free(zip);
+    return result;
+}
+
 /* AVOIDANCE ZONES */
 int add_avoidance_zone(const char *id, json_object *body)
 {
