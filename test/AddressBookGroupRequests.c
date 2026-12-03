@@ -6,6 +6,8 @@
 
 #define GROUPS "https://api.route4me.com/api.v4/address_book_group.php"
 #define CONTACTS "https://www.route4me.com/api.v4/address_book.php"
+#define V5_ADDRESSES "https://wh.route4me.com/modules/api/v5.0/address-book/addresses"
+#define CLUSTERS V5_ADDRESSES "/index/clustering"
 #define KEY "api_key=offline"
 
 static const char *url, *verb, *body, *reply;
@@ -137,7 +139,38 @@ int main(void)
     expect(GROUPS "?" KEY, NULL, "GET", NULL, "[] trailing");
     CHECK(list_address_book_groups(NULL) == ERR_JSON && matched() && !getJSONResponse());
 
+    const char fields[] = "{\"data\":[\"gate\"]}";
+    expect(V5_ADDRESSES "/custom-fields?" KEY, NULL, "GET", NULL, fields);
+    CHECK(get_address_custom_fields_v5() == 0 && matched());
+    json_object *data = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data));
+    CHECK(json_object_is_type(data, json_type_array) && json_object_array_length(data) == 1);
+    expect(V5_ADDRESSES "/job-tracker/result/a%2F7%20%26%22?" KEY, NULL, "GET", NULL, success);
+    CHECK(get_address_job_result_v5(id) == 0 && matched());
+
+    const char cluster_data[] = "{\"data\":[]}";
+    expect(CLUSTERS "?" KEY, NULL, "GET", NULL, cluster_data);
+    CHECK(get_address_clusters_v5(NULL, NULL) == 0 && matched());
+    expect(CLUSTERS "?" KEY "&display=", CLUSTERS "?display=&" KEY, "GET", NULL, cluster_data);
+    CHECK(get_address_clusters_v5("", NULL) == 0 && matched());
+    expect(CLUSTERS "?" KEY "&query=", CLUSTERS "?query=&" KEY, "GET", NULL, cluster_data);
+    CHECK(get_address_clusters_v5(NULL, "") == 0 && matched());
+    expect(CLUSTERS "?" KEY "&display=x%2Fy&query=north%20%26%20east",
+           CLUSTERS "?display=x%2Fy&query=north%20%26%20east&" KEY, "GET", NULL, cluster_data);
+    CHECK(get_address_clusters_v5("x/y", "north & east") == 0 && matched());
+
+    const char cluster_query[] = "{ \"query\" : \"north & east\", \"display\" : \"all\" }\n";
+    expect(CLUSTERS "?" KEY, NULL, "POST", cluster_query, cluster_data);
+    CHECK(query_address_clusters_v5(cluster_query) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data) && json_object_is_type(data, json_type_array));
+    expect(CLUSTERS "?" KEY, NULL, "GET", NULL, "{} trailing");
+    CHECK(get_address_clusters_v5(NULL, NULL) == ERR_JSON && matched() && !getJSONResponse());
+
     expect(NULL, NULL, NULL, NULL, NULL);
+    const char *invalid_job_ids[] = {NULL, "", ".", ".."};
+    for (size_t i = 0; i < sizeof(invalid_job_ids) / sizeof(invalid_job_ids[0]); ++i)
+        CHECK(get_address_job_result_v5(invalid_job_ids[i]) == ERR_PARAM);
+    CHECK(query_address_clusters_v5(NULL) == ERR_PARAM && query_address_clusters_v5("") == ERR_PARAM);
     const struct Limit negative_offset = {.offset = -1, .limit = 1};
     const struct Limit zero_limit = {.offset = 0, .limit = 0};
     CHECK(list_address_book_groups(&negative_offset) == ERR_PARAM);

@@ -883,6 +883,19 @@ int get_address_book_by_text(const char* text, const struct Limit* pLimit);
 /** List address book contacts. Pass NULL to omit limit and offset. */
 int get_all_address_book_contacts(const struct Limit *pLimit);
 
+/** Get the V5 address book's custom field definitions. */
+int get_address_custom_fields_v5(void);
+
+/** Read the result of an asynchronous V5 address-book job identified by job_id. */
+int get_address_job_result_v5(const char *job_id);
+
+/** Get V5 address clusters. Pass NULL to omit the display or query filter.
+ * Documented display values are "all", "routed" and "unrouted". */
+int get_address_clusters_v5(const char *display, const char *query);
+
+/** Query V5 address clusters with a JSON document containing clustering and filter options. */
+int query_address_clusters_v5(const char *json_body);
+
 /** \brief Update address book contact
  * \param id
  * \param JSON body

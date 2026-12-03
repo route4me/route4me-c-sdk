@@ -1,0 +1,32 @@
+#include <route4me.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int main(int argc, char **argv)
+{
+    char *key = getenv("ROUTE4ME_API_KEY");
+    if (!key || !*key || strlen(key) >= 100) {
+        fputs("Set ROUTE4ME_API_KEY to a nonempty key shorter than 100 bytes.\n", stderr);
+        return EXIT_FAILURE;
+    }
+    init(key, 0);
+    int result = ERR_PARAM;
+    if (argc == 2 && !strcmp(argv[1], "fields"))
+        result = get_address_custom_fields_v5();
+    else if (argc == 3 && !strcmp(argv[1], "job"))
+        result = get_address_job_result_v5(argv[2]);
+    else if (argc >= 2 && argc <= 4 && !strcmp(argv[1], "clusters"))
+        result = get_address_clusters_v5(argc >= 3 ? argv[2] : NULL, argc == 4 ? argv[3] : NULL);
+    else if (argc == 3 && !strcmp(argv[1], "clusters-json"))
+        result = query_address_clusters_v5(argv[2]);
+
+    if (result == ERR_PARAM)
+        fputs("Usage: AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n", stderr);
+    else if (result)
+        fprintf(stderr, "Address book request failed (SDK error %d).\n", result);
+    else if (getRawResponse())
+        puts(getRawResponse());
+    cleanUp();
+    return result ? EXIT_FAILURE : EXIT_SUCCESS;
+}
