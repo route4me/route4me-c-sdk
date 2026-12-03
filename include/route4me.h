@@ -576,6 +576,32 @@ int remove_config(const char *key);
 */
 int get_vehicles(const struct Limit* pLimit);
 
+/** Optional telematics vendor query fields. Zero-initialize this structure
+ * before assigning filters. NULL strings are omitted. vendor_ids contains
+ * comma-separated vendor IDs. A non-NULL is_integrated points to 0 or 1.
+ * Zero omits a pagination field; supplied page and per_page must be positive.
+ */
+struct VendorQuery {
+    const char *vendor_id;
+    const char *search;
+    const char *feature;
+    const char *size;
+    const char *country;
+    const char *vendor_ids;
+    const int *is_integrated;
+    int page;
+    int per_page;
+};
+
+/** Read the telematics vendor directory. Pass NULL for the unfiltered list. */
+int get_telematics_vendors(const struct VendorQuery *query);
+
+/** Read the OA vendor list. The response is available through the SDK getters. */
+int get_oa_vendors(void);
+
+/** Read telematics connections using a nonempty connection API token. */
+int get_telematics_connections(const char *api_token);
+
 /** List V5 vehicle profiles. Set with_pagination to 0 or 1 and pass positive
  * page and per_page values. The result is available through the response getters.
  */
