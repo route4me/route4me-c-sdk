@@ -2,6 +2,8 @@
 set -euo pipefail
 prefix=${1:?dependency prefix}
 candidate_build=${2:?candidate Release build}
+export PATH="$prefix/bin:$PATH"
+export PKG_CONFIG_PATH="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 baseline=4ccf026d6f5f79217eb57fd9f97b3197f5690549
 scratch=$(mktemp -d)
 git -c safe.directory="$PWD" fetch --quiet --depth=1 origin "$baseline"
