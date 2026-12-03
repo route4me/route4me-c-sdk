@@ -11,7 +11,7 @@ jobs:
     container: fedora:45
     steps:
       - name: Install build tools
-        run: dnf -y install gcc git tar gzip xz ninja-build pkgconf-pkg-config openssl-devel libpsl-devel perl-core
+        run: dnf -y install gcc git tar gzip xz ninja-build pkgconf-pkg-config openssl-devel libpsl-devel perl-core python3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -21,3 +21,9 @@ jobs:
       - name: Build library, test targets and examples
         shell: bash
         run: bash ci/build-release.sh "$RUNNER_TEMP/native" "$RUNNER_TEMP/build"
+      - name: Compare static consumer footprints
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          export PATH="$RUNNER_TEMP/native/bin:$PATH"
+          python3 ci/consumer-footprint/measure.py "$RUNNER_TEMP/native" "$RUNNER_TEMP/footprint"
