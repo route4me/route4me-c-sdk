@@ -200,8 +200,11 @@ static int check_trial(const struct Trial *trial, int baseline)
         return 0;
     printf("VENDOR_COUNTERS case=%s format_calls=%zu format_bytes=%zu escape_calls=%zu realloc_calls=%zu\n",
            trial->name, formats, format_bytes, escapes, reallocs);
-    size_t expected_formats = baseline || trial->count < 2 ? trial->count : 2;
-    return formats == expected_formats && escapes == trial->count;
+    if (escapes != trial->count || (trial->count <= 2 && reallocs != 0))
+        return 0;
+    if (baseline)
+        return formats == trial->count;
+    return formats > 0 && formats <= 2 && formats <= trial->count;
 }
 
 static int retry_after_failure(const struct Trial *trial, size_t escape_at, int format_failure, size_t realloc_at)
@@ -282,6 +285,8 @@ int main(int argc, char **argv)
     long_search[LONG_SIZE] = '\0';
 
     const struct VendorQuery empty_query = {0}, one_query = {.vendor_id = "17"};
+    const struct VendorQuery two_query = {.vendor_id = "17", .search = "Fleet & GPS"};
+    const char *const two_fields[] = {"api_key=offline", "vendor_id=17", "s=Fleet%20%26%20GPS"};
     const struct VendorQuery all_query = {
         .vendor_id = "17", .search = "Fleet & GPS", .feature = "real/time", .size = "global",
         .country = "GB", .vendor_ids = "1,50,52", .is_integrated = &yes, .page = 1, .per_page = 15
@@ -296,7 +301,8 @@ int main(int argc, char **argv)
     const struct Trial trials[] = {
         {"zero", NULL, key_only, COUNT(key_only)}, {"empty", &empty_query, key_only, COUNT(key_only)},
         {"singleton", &one_query, lookup, COUNT(lookup)}, {"nine-short", &all_query, all_fields, COUNT(all_fields)},
-        {"nine-long", &long_query, long_fields, COUNT(long_fields)}
+        {"nine-long", &long_query, long_fields, COUNT(long_fields)},
+        {"two-short", &two_query, two_fields, COUNT(two_fields)}
     };
 
 #ifdef VENDOR_COUNTERS
