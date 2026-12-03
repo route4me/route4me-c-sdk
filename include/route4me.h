@@ -3,6 +3,7 @@
 #define croute4me route4me
 
 #include <json-c/json.h>
+#include <stddef.h>
 #include <stdint.h>
 
 void init(char*, int);
@@ -665,6 +666,34 @@ int remove_config(const char *key);
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
 int get_vehicles(const struct Limit* pLimit);
+
+/** Read the current status or the result of a V5 vehicle job by its nonempty ID.
+ * The SDK encodes the ID as one path segment. Read results using the response getters.
+ */
+int get_vehicle_job_status(const char *job_id);
+int get_vehicle_job_result(const char *job_id);
+
+/** List V5 vehicles in the given state, for example "active", "pending", "deleted" or "all". */
+int get_vehicles_by_state(const char *state);
+
+struct VehicleSort {
+    const char *field;
+    const char *direction;  /* "asc" or "desc" */
+};
+
+struct VehiclePageQuery {
+    int page;               /* Zero omits this option. Supplied values start at one. */
+    int per_page;           /* Zero omits this option. Supplied values start at one. */
+    const char *show;
+    const char *search_query;
+    const struct VehicleSort *sort;
+    size_t sort_count;
+};
+
+/** Read a V5 vehicle page. Pass NULL for service defaults, or zero-initialize
+ * the query and fill in the desired fields. All option storage remains caller-owned.
+ */
+int get_paginated_vehicles(const struct VehiclePageQuery *query);
 
 /** Optional telematics vendor query fields. Zero-initialize this structure
  * before assigning filters. NULL strings are omitted. vendor_ids contains
