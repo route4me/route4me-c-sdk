@@ -14,6 +14,9 @@ TARGET_LINK_LIBRARIES(RouteStatus route4me)
 ADD_EXECUTABLE(GetRoutes GetRoutes.c)
 TARGET_LINK_LIBRARIES(GetRoutes route4me)
 
+ADD_EXECUTABLE(RouteDataTable RouteDataTable.c)
+TARGET_LINK_LIBRARIES(RouteDataTable route4me)
+
 ADD_EXECUTABLE(RouteSchedules RouteSchedules.c)
 TARGET_LINK_LIBRARIES(RouteSchedules route4me)
 

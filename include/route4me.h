@@ -151,6 +151,26 @@ int get_multiple_routes(void);
 */
 int get_route_by_id(const char *route_id);
 
+/** Select the V5 routes service used for data table reads. */
+enum RouteDataTableSource {
+    ROUTE_DATA_TABLE_DEFAULT,
+    ROUTE_DATA_TABLE_FALLBACK
+};
+
+/** Get the data table configuration for the selected service. */
+int get_route_data_table_config(enum RouteDataTableSource source);
+
+/** Get a page of routes. Pass NULL for server defaults, or a borrowed JSON
+ * object with string, integer or boolean query values. For example, page and
+ * per_page select a page, and query filters the results. Boolean values are
+ * encoded as 1 or 0. Use names containing lowercase letters, digits or
+ * underscores. The SDK sends the configured API key as a bearer token. */
+int get_route_data_table_page(enum RouteDataTableSource source, const json_object *query);
+
+/** Read the route data table with a JSON filter document. Fields may include
+ * filters, search_query, page, per_page, order_by and timezone. */
+int get_route_data_table(enum RouteDataTableSource source, const char *filters_json);
+
 /** \brief Gets info about a Route.
 * \param props api call parameters
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
