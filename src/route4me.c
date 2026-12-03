@@ -1925,6 +1925,39 @@ int remove_territory(const char *id)
 }
 
 /* ADDRESS BOOK */
+#define V5_ADDRESSES_URL "https://wh.route4me.com/modules/api/v5.0/address-book/addresses"
+
+int get_address_custom_fields_v5(void)
+{
+    return request_with_api_key(REQ_GET, V5_ADDRESSES_URL "/custom-fields", NULL, "?", NULL);
+}
+
+int get_address_job_result_v5(const char *job_id)
+{
+    if (!valid_path_id(job_id))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, V5_ADDRESSES_URL "/job-tracker/result/", job_id, "?", NULL);
+}
+
+int get_address_clusters_v5(const char *display, const char *query)
+{
+    char *url = url_with_api_key(V5_ADDRESSES_URL "/index/clustering", NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "display", display) && append_query_filter(&url, "query", query))
+        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, true);
+    curl_free(url);
+    return result;
+}
+
+int query_address_clusters_v5(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, V5_ADDRESSES_URL "/index/clustering", NULL, "?", json_body);
+}
+
 #define ADDRESS_BOOK_GROUP_URL "https://api.route4me.com/api.v4/address_book_group.php"
 
 int list_address_book_groups(const struct Limit *page)
