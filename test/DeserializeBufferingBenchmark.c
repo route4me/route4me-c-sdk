@@ -136,7 +136,7 @@ static void compare_size(size_t length)
     if (!bytes)
         fail("Could not allocate the synthetic input");
     for (size_t i = 0; i < length; ++i)
-        bytes[i] = (unsigned char)(i * 37u);
+        bytes[i] = i == 1 ? 0xff : (unsigned char)(i * 37u);
 
     struct sample first_open[ROUNDS], warm[ROUNDS];
     char warm_path[sizeof path_template];
@@ -178,7 +178,11 @@ static void compare_size(size_t length)
 
 int main(void)
 {
-    const size_t sizes[] = {0, 32, BUFSIZ - 1, BUFSIZ, BUFSIZ + 1, 1048576};
+    const size_t sizes[] = {0, 32, 4095, 4096, 4097,
+#if BUFSIZ != 4096
+        BUFSIZ - 1, BUFSIZ, BUFSIZ + 1,
+#endif
+        1048576};
     struct statfs fs;
     if (statfs("/tmp", &fs) != 0)
         fail("Could not identify the temporary filesystem");

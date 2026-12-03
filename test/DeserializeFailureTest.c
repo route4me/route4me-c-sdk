@@ -195,14 +195,18 @@ static bool make_file(char *path, const unsigned char *bytes, size_t length)
 
 static bool measure_sizes(void)
 {
-    const size_t sizes[] = {32, BUFSIZ - 1, BUFSIZ, BUFSIZ + 1, 1048576};
+    const size_t sizes[] = {32, 4095, 4096, 4097,
+#if BUFSIZ != 4096
+        BUFSIZ - 1, BUFSIZ, BUFSIZ + 1,
+#endif
+        1048576};
     for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
         size_t length = sizes[i];
         unsigned char *bytes = malloc(length);
         if (!bytes)
             return false;
         for (size_t j = 0; j < length; ++j)
-            bytes[j] = (unsigned char)(j * 37u);
+            bytes[j] = j == 1 ? 0xff : (unsigned char)(j * 37u);
         char path[] = "deserialize-size-XXXXXX";
         bool ok = make_file(path, bytes, length);
         if (ok) {
