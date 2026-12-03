@@ -594,6 +594,15 @@ int get_custom_orders(const char *fields, const struct Limit* pLimit);
 */
 int get_orders_query(const char *query, const struct Limit* pLimit);
 
+/** POST a complete JSON order filter such as {"filter":{"display":"unrouted"}}.
+ * Pass NULL to omit either pagination field. A supplied limit of zero requests all records.
+ * The SDK borrows the input during the call. Use its response getters to read the result.
+ */
+int filter_orders(const char *json_filter, const uint32_t *limit, const uint32_t *offset);
+
+/** Read order changes since the supplied Unix timestamp in seconds. NULL omits last_known_ts. */
+int get_orders_updates(const int64_t *last_known_ts);
+
 /** List V4 order custom user field definitions. */
 int list_order_custom_user_fields(void);
 

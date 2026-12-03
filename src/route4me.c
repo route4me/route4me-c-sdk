@@ -1380,6 +1380,35 @@ int add_order_to_route(const char *id, json_object *data, int redirect)
     return request(REQ_PUT, ROUTE_HOST, props, json_payload(data), NULL);
 }
 
+#define ORDER_FILTER_URL "https://api.route4me.com/api.v4/order.php?"
+#define ORDER_CHANGES_URL "https://api.route4me.com/api.v4/orders/changes.php"
+
+int filter_orders(const char *json_filter, const uint32_t *limit, const uint32_t *offset)
+{
+    if (str_empty(json_filter))
+        return ERR_PARAM;
+
+    char limit_query[sizeof("limit=4294967295&")] = "";
+    char offset_query[sizeof("offset=4294967295&")] = "";
+    char url[sizeof(ORDER_FILTER_URL) + sizeof(limit_query) + sizeof(offset_query)];
+    if (limit)
+        snprintf(limit_query, sizeof(limit_query), "limit=%" PRIu32 "&", *limit);
+    if (offset)
+        snprintf(offset_query, sizeof(offset_query), "offset=%" PRIu32 "&", *offset);
+    snprintf(url, sizeof(url), ORDER_FILTER_URL "%s%s", limit_query, offset_query);
+    return request_with_api_key(REQ_POST, url, NULL, "", json_filter);
+}
+
+int get_orders_updates(const int64_t *last_known_ts)
+{
+    if (!last_known_ts)
+        return request_with_api_key(REQ_GET, ORDER_CHANGES_URL, NULL, "?", NULL);
+
+    char timestamp[sizeof("-9223372036854775808")];
+    snprintf(timestamp, sizeof(timestamp), "%" PRId64, *last_known_ts);
+    return request_with_api_key(REQ_GET, ORDER_CHANGES_URL "?last_known_ts=", timestamp, "&", NULL);
+}
+
 int get_order(const char *id)
 {
     json_object* props = json_object_new_object();
