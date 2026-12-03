@@ -6,6 +6,7 @@
 
 #define COLLECTION "https://wh.route4me.com/modules/api/v5.0/vehicle-profiles"
 #define ITEM COLLECTION "/id%2F7%20%26%23"
+#define VEHICLES "https://wh.route4me.com/modules/api/v5.0/vehicles"
 
 static const char *url, *verb, *body, *expected_endpoint, *expected_verb, *expected_body, *reply;
 static const char *const *fields;
@@ -134,6 +135,13 @@ int main(void)
     const char profile[] = "{\"id\":\"test-profile\",\"name\":\"sample profile\"}";
     const char id[] = "id/7 &#";
     int result = 0;
+    char legacy_key[] = "offline";
+    const char *const legacy_page[] = {"api_key=offline", "offset=3", "limit=4"};
+    struct Limit limit = { .offset = 3, .limit = 4 };
+    init(legacy_key, 0);
+    expect("https://www.route4me.com/api/vehicles/view_vehicles.php", "GET", legacy_page, 3, NULL, "[]");
+    CHECK(get_vehicles(&limit) == 0 && matched());
+    cleanUp();
     init(key, 0);
 
     expect(COLLECTION, "GET", paged, 4, NULL, "{\"data\":[],\"total\":0}");
@@ -151,13 +159,58 @@ int main(void)
     expect(ITEM, "DELETE", plain, 1, NULL, "{\"id\":\"test-profile\",\"deleted\":true}");
     CHECK(delete_vehicle_profile(id) == 0 && matched());
 
+    expect(VEHICLES "/job-tracker/status/id%2F7%20%26%23", "GET", plain, 1, NULL,
+           "{\"status\":\"in_progress\"}");
+    CHECK(get_vehicle_job_status(id) == 0 && matched());
+    expect(VEHICLES "/job-tracker/result/id%2F7%20%26%23", "GET", plain, 1, NULL, "{\"data\":[]}");
+    CHECK(get_vehicle_job_result(id) == 0 && matched());
+
+    const char *const state[] = {"api_key=test%26demo", "show=active"};
+    expect(VEHICLES, "GET", state, 2, NULL, "[]");
+    CHECK(get_vehicles_by_state("active") == 0 && matched());
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array));
+
+    const struct VehicleSort sorts[] = {{"vehicle_type_id", "asc"}, {"vehicle alias", "desc"}};
+    struct VehiclePageQuery page = { .page = 2, .per_page = 25, .show = "all",
+                                     .search_query = "A&B", .sort = sorts, .sort_count = 2 };
+    const char *const options[] = {"api_key=test%26demo", "page=2", "per_page=25", "show=all", "search_query=A%26B",
+        "order_by%5B0%5D%5B0%5D=vehicle_type_id", "order_by%5B0%5D%5B1%5D=asc",
+        "order_by%5B1%5D%5B0%5D=vehicle%20alias", "order_by%5B1%5D%5B1%5D=desc"};
+    expect(VEHICLES "/paginate", "GET", options, sizeof(options) / sizeof(options[0]), NULL, "{\"data\":[]}");
+    CHECK(get_paginated_vehicles(&page) == 0 && matched());
+    expect(VEHICLES "/paginate", "GET", plain, 1, NULL, "{\"data\":[]}");
+    CHECK(get_paginated_vehicles(NULL) == 0 && matched());
+    struct VehiclePageQuery defaults = {0};
+    expect(VEHICLES "/paginate", "GET", plain, 1, NULL, "{\"data\":[]}");
+    CHECK(get_paginated_vehicles(&defaults) == 0 && matched());
+    expect(VEHICLES "/paginate", "GET", plain, 1, NULL, "[] trailing");
+    CHECK(get_paginated_vehicles(NULL) == ERR_JSON && !mismatch && transfers == 1 && !getJSONResponse());
+
     expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(get_vehicles_by_state(NULL) == ERR_PARAM && get_vehicles_by_state("") == ERR_PARAM);
+    page.page = -1;
+    CHECK(get_paginated_vehicles(&page) == ERR_PARAM);
+    page.page = 1;
+    page.per_page = -1;
+    CHECK(get_paginated_vehicles(&page) == ERR_PARAM);
+    page.per_page = 1;
+    page.sort = NULL;
+    CHECK(get_paginated_vehicles(&page) == ERR_PARAM);
+    struct VehicleSort bad = {"vehicle_id", "sideways"};
+    page.sort = &bad;
+    page.sort_count = 1;
+    CHECK(get_paginated_vehicles(&page) == ERR_PARAM);
+    bad.field = NULL;
+    bad.direction = "asc";
+    CHECK(get_paginated_vehicles(&page) == ERR_PARAM);
     CHECK(list_vehicle_profiles(-1, 1, 1) == ERR_PARAM && list_vehicle_profiles(2, 1, 1) == ERR_PARAM);
     CHECK(list_vehicle_profiles(1, 0, 1) == ERR_PARAM && list_vehicle_profiles(1, 1, 0) == ERR_PARAM);
     CHECK(create_vehicle_profile(NULL) == ERR_PARAM && create_vehicle_profile("") == ERR_PARAM);
     CHECK(update_vehicle_profile(id, NULL) == ERR_PARAM && update_vehicle_profile(id, "") == ERR_PARAM);
     const char *invalid_ids[] = {NULL, "", ".", ".."};
     for (size_t i = 0; i < sizeof(invalid_ids) / sizeof(invalid_ids[0]); ++i) {
+        CHECK(get_vehicle_job_status(invalid_ids[i]) == ERR_PARAM);
+        CHECK(get_vehicle_job_result(invalid_ids[i]) == ERR_PARAM);
         CHECK(get_vehicle_profile(invalid_ids[i]) == ERR_PARAM);
         CHECK(update_vehicle_profile(invalid_ids[i], patch) == ERR_PARAM);
         CHECK(delete_vehicle_profile(invalid_ids[i]) == ERR_PARAM);

@@ -1249,6 +1249,69 @@ int delete_vehicle_profile(const char *id)
     return request_with_api_key(REQ_DELETE, VEHICLE_PROFILES_URL "/", id, "?", NULL);
 }
 
+#define VEHICLES_V5_URL "https://wh.route4me.com/modules/api/v5.0/vehicles"
+
+int get_vehicle_job_status(const char *job_id)
+{
+    if (!valid_path_id(job_id))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, VEHICLES_V5_URL "/job-tracker/status/", job_id, "?", NULL);
+}
+
+int get_vehicle_job_result(const char *job_id)
+{
+    if (!valid_path_id(job_id))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, VEHICLES_V5_URL "/job-tracker/result/", job_id, "?", NULL);
+}
+
+int get_vehicles_by_state(const char *state)
+{
+    if (str_empty(state))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, VEHICLES_V5_URL "?show=", state, "&", NULL);
+}
+
+int get_paginated_vehicles(const struct VehiclePageQuery *query)
+{
+    if (!query)
+        return request_with_api_key(REQ_GET, VEHICLES_V5_URL "/paginate", NULL, "?", NULL);
+    if (query->page < 0 || query->per_page < 0 || (query->sort_count && !query->sort))
+        return ERR_PARAM;
+
+    char page[sizeof(int) * CHAR_BIT + 1], per_page[sizeof(int) * CHAR_BIT + 1];
+    snprintf(page, sizeof(page), "%d", query->page);
+    snprintf(per_page, sizeof(per_page), "%d", query->per_page);
+    char *url = url_with_api_key(VEHICLES_V5_URL "/paginate", NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (!append_query_filter(&url, "page", query->page ? page : NULL) ||
+        !append_query_filter(&url, "per_page", query->per_page ? per_page : NULL) ||
+        !append_query_filter(&url, "show", query->show) ||
+        !append_query_filter(&url, "search_query", query->search_query))
+        goto done;
+    for (size_t i = 0; i < query->sort_count; ++i) {
+        const struct VehicleSort *sort = &query->sort[i];
+        if (str_empty(sort->field) || !sort->direction ||
+            (strcmp(sort->direction, "asc") && strcmp(sort->direction, "desc"))) {
+            result = ERR_PARAM;
+            goto done;
+        }
+        char field[sizeof("order_by%5B%5D%5B0%5D") + sizeof(i) * CHAR_BIT];
+        snprintf(field, sizeof(field), "order_by%%5B%zu%%5D%%5B0%%5D", i);
+        if (!append_query_filter(&url, field, sort->field))
+            goto done;
+        snprintf(field, sizeof(field), "order_by%%5B%zu%%5D%%5B1%%5D", i);
+        if (!append_query_filter(&url, field, sort->direction))
+            goto done;
+    }
+    result = transfer_request(REQ_GET, url, NULL, NULL, NULL, true);
+done:
+    curl_free(url);
+    return result;
+}
+
 int get_vehicles(const struct Limit* pLimit)
 {
     json_object* props = json_object_new_object();  
