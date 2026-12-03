@@ -697,6 +697,31 @@ int share_routes(const char *route_id, const char *email, const char *format)
     return result;
 }
 
+#define DESTINATION_ADDRESS_URL "https://api.route4me.com/api.v4/address.php"
+
+static int destination_address_request(enum ReqType method, const char *route_id,
+                                       int64_t destination_id, const char *json_body)
+{
+    if (str_empty(route_id) || destination_id <= 0)
+        return ERR_PARAM;
+    char prefix[sizeof(DESTINATION_ADDRESS_URL "?route_destination_id=9223372036854775807&route_id=")];
+    snprintf(prefix, sizeof(prefix), DESTINATION_ADDRESS_URL "?route_destination_id=%" PRId64 "&route_id=",
+             destination_id);
+    return request_with_api_key(method, prefix, route_id, "&", json_body);
+}
+
+int get_route_destination_address(const char *route_id, int64_t destination_id)
+{
+    return destination_address_request(REQ_GET, route_id, destination_id, NULL);
+}
+
+int update_route_destination_address(const char *route_id, int64_t destination_id, const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return destination_address_request(REQ_PUT, route_id, destination_id, json_body);
+}
+
 int get_address(const char *route_id, const char *destination_id)
 {
     json_object* props = json_object_new_object();
