@@ -36,7 +36,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_libraries(VehicleQueryGrowthTest PRIVATE route4me CURL::libcurl)
         target_link_options(VehicleQueryGrowthTest PRIVATE
             "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_maprintf,--wrap=realloc")
-        add_test(NAME VehicleQueryGrowthTest COMMAND VehicleQueryGrowthTest --baseline)
+        add_test(NAME VehicleQueryGrowthTest COMMAND VehicleQueryGrowthTest)
         set_tests_properties(VehicleQueryGrowthTest PROPERTIES LABELS offline)
         add_executable(VehicleProfilesRequestTest VehicleProfilesRequestTest.c)
         target_link_libraries(VehicleProfilesRequestTest PRIVATE route4me CURL::libcurl)

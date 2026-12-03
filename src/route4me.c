@@ -16,7 +16,7 @@
 #include <limits.h>
 #include <string.h>
 
-struct http_resp
+struct byte_buffer
 {
     char *memory;
     size_t size;
@@ -155,9 +155,8 @@ static void make_arg(char *url, json_object* params)
         }
 }
 
-static size_t read_http_resp(char *contents, size_t size, size_t nmemb, void *userp)
+static size_t append_bytes(struct byte_buffer *mem, const char *contents, size_t size, size_t nmemb)
 {
-    struct http_resp *mem = userp;
     if (size == 0 || nmemb == 0 || nmemb > (SIZE_MAX - mem->size - 1) / size)
         return 0;
 
@@ -179,6 +178,11 @@ static size_t read_http_resp(char *contents, size_t size, size_t nmemb, void *us
     return bytes;
 }
 
+static size_t read_http_resp(char *contents, size_t size, size_t nmemb, void *userp)
+{
+    return append_bytes(userp, contents, size, nmemb);
+}
+
 static const char *json_payload(json_object *body)
 {
     return body ? json_object_to_json_string(body) : NULL;
@@ -190,7 +194,7 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
                             curl_mime *form, struct curl_slist *headers, enum response_format format)
 {
     long http_code = 0L;
-    struct http_resp chunk = {0};
+    struct byte_buffer chunk = {0};
     curl_easy_reset(curl);
     if (headers && curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers) != CURLE_OK)
         return ERR_CURL;
@@ -1464,6 +1468,25 @@ int get_vehicles_by_state(const char *state)
     return request_with_api_key(REQ_GET, VEHICLES_V5_URL "?show=", state, "&", NULL);
 }
 
+static bool append_text(struct byte_buffer *buffer, const char *text)
+{
+    size_t length = strlen(text);
+    return append_bytes(buffer, text, 1, length) == length;
+}
+
+static bool append_vehicle_sort(struct byte_buffer *url, size_t index, const struct VehicleSort *sort)
+{
+    char *field = curl_easy_escape(curl, sort->field, 0);
+    if (!field)
+        return false;
+    char prefix[sizeof("&order_by%5B%5D%5B") + sizeof(index) * CHAR_BIT];
+    snprintf(prefix, sizeof(prefix), "&order_by%%5B%zu%%5D%%5B", index);
+    bool ok = append_text(url, prefix) && append_text(url, "0%5D=") && append_text(url, field) &&
+              append_text(url, prefix) && append_text(url, "1%5D=") && append_text(url, sort->direction);
+    curl_free(field);
+    return ok;
+}
+
 int get_paginated_vehicles(const struct VehiclePageQuery *query)
 {
     if (!query)
@@ -1477,6 +1500,7 @@ int get_paginated_vehicles(const struct VehiclePageQuery *query)
     char *url = url_with_api_key(VEHICLES_V5_URL "/paginate", NULL, "?");
     if (!url)
         return ERR_CURL;
+    struct byte_buffer sorted_url = {0};
     int result = ERR_CURL;
     if (!append_query_filter(&url, "page", query->page ? page : NULL) ||
         !append_query_filter(&url, "per_page", query->per_page ? per_page : NULL) ||
@@ -1490,16 +1514,18 @@ int get_paginated_vehicles(const struct VehiclePageQuery *query)
             result = ERR_PARAM;
             goto done;
         }
-        char field[sizeof("order_by%5B%5D%5B0%5D") + sizeof(i) * CHAR_BIT];
-        snprintf(field, sizeof(field), "order_by%%5B%zu%%5D%%5B0%%5D", i);
-        if (!append_query_filter(&url, field, sort->field))
-            goto done;
-        snprintf(field, sizeof(field), "order_by%%5B%zu%%5D%%5B1%%5D", i);
-        if (!append_query_filter(&url, field, sort->direction))
+        if (i == 0) {
+            if (!append_text(&sorted_url, url))
+                goto done;
+            curl_free(url);
+            url = NULL;
+        }
+        if (!append_vehicle_sort(&sorted_url, i, sort))
             goto done;
     }
-    result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
+    result = transfer_request(REQ_GET, sorted_url.memory ? sorted_url.memory : url, NULL, NULL, NULL, STRICT_JSON);
 done:
+    free(sorted_url.memory);
     curl_free(url);
     return result;
 }
