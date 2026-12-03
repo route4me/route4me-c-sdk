@@ -10,7 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 
-extern bool deserialize_unbuffered;
+static bool deserialize_unbuffered, observed_buffering_request;
 
 enum { ROUNDS = 12 };
 static const char path_template[] = "/tmp/route4me-deserialize-XXXXXX";
@@ -24,6 +24,22 @@ static void fail(const char *message)
 {
     fprintf(stderr, "%s\n", message);
     exit(EXIT_FAILURE);
+}
+
+int __real_setvbuf(FILE *, char *, int, size_t);
+
+/* Bypass only the SDK's unbuffered-mode request for the default-stdio baseline. */
+int __wrap_setvbuf(FILE *stream, char *buffer, int mode, size_t size)
+{
+    if (mode == _IONBF) {
+        observed_buffering_request = true;
+        if (!deserialize_unbuffered)
+            return 0;
+    }
+    int status = __real_setvbuf(stream, buffer, mode, size);
+    if (status != 0)
+        fail("Could not configure stream for comparison");
+    return status;
 }
 
 static void create_file(char *path, const unsigned char *bytes, size_t length)
@@ -191,5 +207,7 @@ int main(void)
            BUFSIZ, (unsigned long)fs.f_type);
     for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; ++i)
         compare_size(sizes[i]);
+    if (!observed_buffering_request)
+        fail("The SDK did not request unbuffered reads");
     return EXIT_SUCCESS;
 }

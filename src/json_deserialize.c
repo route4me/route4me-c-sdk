@@ -11,6 +11,8 @@ int deserialize(const char *file_name, char **data)
     FILE *file = fopen(file_name, "rb");
     if (!file)
         return -1;
+    /* fread fills the entire caller-owned buffer in one operation. */
+    (void)setvbuf(file, NULL, _IONBF, 0);
 
     if (fseek(file, 0, SEEK_END) != 0) {
         fclose(file);
