@@ -589,6 +589,19 @@ int preview_file(const char* id, const char* format);
 */
 int upload_file(const char* file_name, const char* format);
 
+/** Submit address rows to the JSON geocoding endpoint. The caller supplies a
+ * nonempty JSON object containing rows, whose bytes are sent unchanged.
+ * Missing or empty input returns ERR_PARAM. Read the result via the response getters.
+ */
+int upload_addresses_for_geocoding(const char *json_body);
+
+/** Geocode a CSV/XLS upload identified by upload_id. Pass NULL for filename
+ * to use only the upload ID, or provide a local file path to send its contents
+ * as the strFilename multipart part. An empty filename or missing/empty upload
+ * ID returns ERR_PARAM before transport.
+ */
+int geocode_uploaded_file(const char *upload_id, const char *filename);
+
 /** \brief Add territory
  * \param territory id
  * \param JSON data
