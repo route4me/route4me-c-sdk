@@ -255,6 +255,16 @@ int share_routes(const char* route_id, const char* email, const char* format);
 */
 int get_address(const char* route_id, const char* destination_id);
 
+/** Read one destination using the V4 address endpoint. Supply a nonempty
+ * route ID and a positive numeric destination ID. Use the SDK response getters.
+ */
+int get_route_destination_address(const char *route_id, int64_t destination_id);
+
+/** Update a destination using the V4 address endpoint and a nonempty JSON
+ * body containing the address attributes to change. Input remains caller-owned.
+ */
+int update_route_destination_address(const char *route_id, int64_t destination_id, const char *json_body);
+
 /** \brief Add a route note using multipart form fields.
 * \param route_id route ID
 * \param destination_id route destination ID
