@@ -71,6 +71,9 @@ TARGET_LINK_LIBRARIES(GetAllActivities route4me)
 ADD_EXECUTABLE(LogActivity LogActivity.c)
 TARGET_LINK_LIBRARIES(LogActivity route4me)
 
+ADD_EXECUTABLE(ActivityFeedReads ActivityFeedReads.c)
+TARGET_LINK_LIBRARIES(ActivityFeedReads route4me)
+
 ADD_EXECUTABLE(GetTeamActivities GetTeamActivities.c)
 TARGET_LINK_LIBRARIES(GetTeamActivities route4me)
 
