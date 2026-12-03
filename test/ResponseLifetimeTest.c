@@ -49,8 +49,15 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
 static void record_release(json_object *object, void *userdata)
 {
     (void)object;
-    fprintf(stderr, "Releasing parsed response\n");
     ++*(int *)userdata;
+}
+
+static void watch_response(int *counter)
+{
+    /* Track the scalar child: json-c 0.19 container deletion reuses userdata
+     * and invokes container callbacks differently between build modes. */
+    json_object *sequence = json_object_object_get(getJSONResponse(), "sequence");
+    json_object_set_userdata(sequence, counter, record_release);
 }
 
 static int has_sequence(json_object *object, int sequence)
@@ -81,37 +88,29 @@ int main(void)
     init(key, 0);
     initialized = 1;
 
-    fprintf(stderr, "Request 1\n");
     CHECK(set_gps(props) == 0);
-    fprintf(stderr, "Received response 1\n");
     CHECK(!write_failed && has_sequence(getJSONResponse(), 1));
     CHECK(getRawResponse() != NULL);
-    json_object_set_userdata(getJSONResponse(), &released[0], record_release);
+    watch_response(&released[0]);
     watched_raw = getRawResponse();
 
-    fprintf(stderr, "Request 2\n");
     CHECK(set_gps(props) == 0);
-    fprintf(stderr, "Received response 2\n");
     CHECK(!write_failed && has_sequence(getJSONResponse(), 2));
     CHECK(released[0] == 1 && raw_releases == 1);
-    json_object_set_userdata(getJSONResponse(), &released[1], record_release);
+    watch_response(&released[1]);
     retained = json_object_get(getJSONResponse());
     CHECK(getRawResponse() != NULL);
     watched_raw = getRawResponse();
 
-    fprintf(stderr, "Request 3\n");
     CHECK(set_gps(props) == 0);
-    fprintf(stderr, "Received response 3\n");
     CHECK(!write_failed && has_sequence(getJSONResponse(), 3));
     CHECK(released[1] == 0 && raw_releases == 2);
     CHECK(has_sequence(retained, 2));
-    json_object_set_userdata(getJSONResponse(), &released[2], record_release);
+    watch_response(&released[2]);
     CHECK(getRawResponse() != NULL);
     watched_raw = getRawResponse();
 
-    fprintf(stderr, "Cleaning up\n");
     cleanUp();
-    fprintf(stderr, "Cleaned up\n");
     initialized = 0;
     CHECK(released[0] == 1 && released[1] == 0 && released[2] == 1);
     CHECK(raw_releases == 3 && watched_raw == NULL);
