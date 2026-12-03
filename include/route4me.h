@@ -200,13 +200,19 @@ int share_routes(const char* route_id, const char* email, const char* format);
 */
 int get_address(const char* route_id, const char* destination_id);
 
-/** \brief Add route notes
-* \param route_id
-* \param destination id
-* \param text notes
-* \param point on map
-* \param device type
-* \param JSON data to be added
+/** \brief Add a route note using multipart form fields.
+* \param route_id route ID
+* \param destination_id route destination ID
+* \param notes note text for strNoteContents; NULL preserves the value in data.
+*              An empty string explicitly replaces that value with empty text.
+* \param device_type device type
+* \param point required location, including fractional latitude and longitude
+* \param data optional JSON object containing additional form fields, such as
+*             strUpdateType and custom_note_type[ID]. NULL or an empty string
+*             supplies no extra fields. Strings are sent as text; other values
+*             are sent as JSON. File names are text, never opened as local files.
+* The caller's strings remain unchanged. Invalid JSON or a nonobject value in
+* data, or a NULL point, returns ERR_PARAM without sending a request.
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
 int add_route_notes(const char *route_id, const char *destination_id, const char *notes, const char* device_type,
