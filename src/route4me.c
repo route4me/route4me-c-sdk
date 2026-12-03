@@ -130,14 +130,15 @@ static void make_arg(char *url, json_object* params)
             strcat(url, key);
             strcat(url,"=");
 
-            char* json = strdup(json_object_to_json_string(val));
+            const char *json = json_object_to_json_string(val);
+            size_t length = strlen(json);
 
             if (json[0] == '"')
             {
-                json[strlen(json) - 1] = '\0';
                 ++json;
+                length -= 2;
             }
-            strcat(url, json);
+            strncat(url, json, length);
         }
 }
 
