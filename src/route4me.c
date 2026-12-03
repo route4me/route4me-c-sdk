@@ -77,6 +77,7 @@ static const char ADD_ROUTE_NOTES[] = "actions/addRouteNotes.php";
 static const char ADDRESS_HOST[] = "api.v4/address.php";
 static const char GPS_HOST[] = "track/set.php";
 static const char ACTIVITIES_HOST[] = "api/get_activities.php";
+static const char ACTIVITY_FEED_URL[] = "https://api.route4me.com/api.v4/activity_feed.php";
 static const char USERS_HOST[] = "api/member/view_users.php";
 static const char AUTHENTICATION_HOST[] = "actions/authenticate.php";
 static const char TRACKING_HOST[] = "api.v4/status.php";
@@ -87,7 +88,7 @@ static const char AVOIDANCE_HOST[] = "api.v4/avoidance.php";
 static const char ORDER_HOST[] = "api.v4/order.php";
 static const char CONFIG_SERVICE[] = "api.v4/configuration-settings.php";
 static const char PREVIEW_SERVICE[] = "actions/upload/csv-xls-preview.php";
-static const char UPLOAD_SERVICE[] = "actions/upload/upload.php";
+static const char UPLOAD_URL[] = "https://api.route4me.com/actions/upload/upload.php";
 static const char UPLOAD_GEOCODING[] = "actions/upload/csv-xls-geocode.php";
 static const char VALIDATE_SESSION[] = "datafeed/session/validate_session.php";
 static const char TERRITORY_HOST[] = "api.v4/territory.php";
@@ -170,7 +171,8 @@ static const char *json_payload(json_object *body)
 }
 
 static int perform_request(enum ReqType method, const char *service_path, json_object *props,
-                           const char *payload, const char *altUrl, curl_mime *form)
+                           const char *payload, const char *altUrl, curl_mime *form,
+                           struct curl_slist *headers)
 {
     char url[2048] = "";
     long http_code = 0L;
@@ -188,6 +190,8 @@ static int perform_request(enum ReqType method, const char *service_path, json_o
 
     make_arg(url, props);
     curl_easy_reset(curl);
+    if (headers && curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers) != CURLE_OK)
+        return ERR_CURL;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
     curl_easy_setopt(curl, CURLOPT_URL, url);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, read_http_resp);
@@ -270,16 +274,17 @@ static int perform_request(enum ReqType method, const char *service_path, json_o
 static int request(enum ReqType method, const char *service_path, json_object *props,
                    const char *payload, const char *altUrl)
 {
-    return perform_request(method, service_path, props, payload, altUrl, NULL);
+    return perform_request(method, service_path, props, payload, altUrl, NULL, NULL);
 }
 
 struct form_field {
     const char *name;
     const char *value;
+    bool is_file;
 };
 
 static int post_form(const char *service_path, json_object *props,
-                     const struct form_field *fields, size_t count)
+                     const struct form_field *fields, size_t count, const char *alt_url)
 {
     int result = ERR_CURL;
     curl_mime *form = curl_mime_init(curl);
@@ -288,12 +293,15 @@ static int post_form(const char *service_path, json_object *props,
 
     for (size_t i = 0; i < count; ++i) {
         curl_mimepart *part = curl_mime_addpart(form);
-        if (!part || curl_mime_name(part, fields[i].name) != CURLE_OK ||
-            curl_mime_data(part, fields[i].value, CURL_ZERO_TERMINATED) != CURLE_OK)
+        if (!part || curl_mime_name(part, fields[i].name) != CURLE_OK)
+            goto done;
+        CURLcode code = fields[i].is_file ? curl_mime_filedata(part, fields[i].value)
+                                         : curl_mime_data(part, fields[i].value, CURL_ZERO_TERMINATED);
+        if (code != CURLE_OK)
             goto done;
     }
 
-    result = perform_request(REQ_POST, service_path, props, NULL, NULL, form);
+    result = perform_request(REQ_POST, service_path, props, NULL, alt_url, form, NULL);
     curl_easy_setopt(curl, CURLOPT_MIMEPOST, (curl_mime *)NULL);
 done:
     curl_mime_free(form);
@@ -396,8 +404,8 @@ int share_routes(const char *route_id, const char *email, const char *format)
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
     json_object_object_add(props, "format", json_object_new_string(format));
 
-    const struct form_field fields[] = {{"recipient_email", email}};
-    int result = post_form(SHARE_HOST, props, fields, 1);
+    const struct form_field fields[] = {{"recipient_email", email, false}};
+    int result = post_form(SHARE_HOST, props, fields, 1, NULL);
     json_object_put(props);
     return result;
 }
@@ -543,13 +551,26 @@ int get_team_activities(const char *route_id, const char *team)
 
 int log_custom_activity(const char *route_id, const char *activity_type, const char *activity_message)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "route_id", json_object_new_string(route_id));
+    if (!route_id || !activity_type || !activity_message)
+        return ERR_PARAM;
 
-    json_object_object_add(props, "activity_type", json_object_new_string(activity_type));
-    json_object_object_add(props, "activity_message", json_object_new_string(activity_message));
-    return request(REQ_GET, ACTIVITIES_HOST, props, NULL, NULL);
+    json_object *props = json_object_new_object();
+    json_object *body = json_object_new_object();
+    struct curl_slist *headers = curl_slist_append(NULL, "Content-Type: application/json");
+    int result = ERR_CURL;
+    if (props && body && headers) {
+        json_object_object_add(props, "api_key", json_object_new_string(m_key));
+        json_object_object_add(body, "route_id", json_object_new_string(route_id));
+        json_object_object_add(body, "activity_type", json_object_new_string(activity_type));
+        json_object_object_add(body, "activity_message", json_object_new_string(activity_message));
+        result = perform_request(REQ_POST, NULL, props, json_payload(body),
+                                 ACTIVITY_FEED_URL, NULL, headers);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+    }
+    curl_slist_free_all(headers);
+    json_object_put(body);
+    json_object_put(props);
+    return result;
 }
 
 int get_activity_by_type(const char *type)
@@ -575,11 +596,11 @@ int authenticate_user(const struct Member *pMember)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
 
     const struct form_field fields[] = {
-        {"strEmail", pMember->email},
-        {"strPassword", pMember->password1},
-        {"format", pMember->format}
+        {"strEmail", pMember->email, false},
+        {"strPassword", pMember->password1, false},
+        {"format", pMember->format, false}
     };
-    int result = post_form(AUTHENTICATION_HOST, props, fields, sizeof(fields) / sizeof(fields[0]));
+    int result = post_form(AUTHENTICATION_HOST, props, fields, sizeof(fields) / sizeof(fields[0]), NULL);
     json_object_put(props);
     return result;
 }
@@ -841,12 +862,18 @@ int preview_file(const char *id, const char *format)
 
 int upload_file(const char *file_name, const char *format)
 {
-    json_object* props = json_object_new_object();
+    if (str_empty(file_name) || !format)
+        return ERR_PARAM;
+
+    json_object *props = json_object_new_object();
+    if (!props)
+        return ERR_CURL;
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "format", json_object_new_string(format));
-
-    json_object_object_add(props, "strFilename", json_object_new_string(file_name));
-    return request(REQ_POST, UPLOAD_SERVICE, props, "{}", NULL);
+    const struct form_field field = {"strFilename", file_name, true};
+    int result = post_form(NULL, props, &field, 1, UPLOAD_URL);
+    json_object_put(props);
+    return result;
 }
 
 /* Territories */

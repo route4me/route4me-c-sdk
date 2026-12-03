@@ -500,8 +500,8 @@ int get_vehicles(const struct Limit* pLimit);
 */
 int preview_file(const char* id, const char* format);
 
-/** \brief Upload file
- * \param file_name
+/** \brief Upload a local file
+ * \param file_name path to the file whose contents will be uploaded
  * \param format
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
