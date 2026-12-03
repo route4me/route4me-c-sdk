@@ -16,6 +16,7 @@ libs=($(pkg-config --libs libcurl json-c))
 cflags=($(pkg-config --cflags libcurl json-c))
 transport=-Wl,--wrap=curl_easy_setopt,--wrap=curl_easy_getinfo,--wrap=curl_easy_perform
 counter_wrap=-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=curl_global_init,--wrap=curl_easy_init,--wrap=curl_easy_cleanup,--wrap=curl_global_cleanup
+curl_stage_wrap=-Wl,--wrap=curl_global_init,--wrap=curl_easy_init,--wrap=curl_easy_cleanup,--wrap=curl_global_cleanup
 gcc "${flags[@]}" ci/lifecycle-child.c -o "$scratch/launcher"
 for variant in baseline merged; do
     revision=$baseline
@@ -28,12 +29,15 @@ for variant in baseline merged; do
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$prefix" -DBUILD_TESTING=OFF
     cmake --build "$scratch/$variant-build" --target route4me
 done
-for instrumentation in timing counters; do
+for instrumentation in timing counters curlstages; do
     extra=()
     wrap=()
     if [[ $instrumentation == counters ]]; then
         extra=(-DLIFECYCLE_COUNTERS=1)
         wrap=("$counter_wrap")
+    elif [[ $instrumentation == curlstages ]]; then
+        extra=(-DLIFECYCLE_CURL_TIMES=1)
+        wrap=("$curl_stage_wrap")
     fi
     gcc "${flags[@]}" "${extra[@]}" -I"$scratch/baseline-source/include" "${cflags[@]}" \
         -c test/LifecycleStudy.c -o "$scratch/$instrumentation.o"
@@ -80,4 +84,14 @@ for round in {1..12}; do
     done
     if ((round % 2 == 0)); then collect "$round" bare "$scratch/launcher" --empty; fi
 done
-perl ci/summarize-lifecycle.pl "$scratch/pairs"
+for round in {1..12}; do
+    order="baseline merged"
+    if ((round % 2 == 0)); then order="merged baseline"; fi
+    for work in small redirect; do
+        for variant in $order; do
+            sample=$("$scratch/$variant-curlstages" --once "$work")
+            printf '%s diagnostic=curl round=%s variant=%s\n' "$sample" "$round" "$variant" >> "$scratch/curl-stages"
+        done
+    done
+done
+perl ci/summarize-lifecycle.pl "$scratch/pairs" "$scratch/curl-stages"

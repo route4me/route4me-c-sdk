@@ -12,9 +12,16 @@ sub quartiles {
     return (($v[2]+$v[3])/2,($v[8]+$v[9])/2);
 }
 my %sample;
+my %curl;
 while (<>) {
     my %f=/([a-z_]+)=([^\s]+)/g;
     my ($variant,$case,$round)=($f{variant},"$f{mode}-$f{work}",$f{round});
+    if ($f{diagnostic}) {
+        for my $stage (qw(curl_global_init curl_easy_init curl_easy_cleanup curl_global_cleanup)) {
+            $curl{$variant}{$case}{$stage}{$round}=[$f{"${stage}_wall_ns"},$f{"${stage}_cpu_ns"}];
+        }
+        next;
+    }
     my $r=$sample{$variant}{$case}{$round}={};
     $r->{process}=[$f{outer_wall_ns},$f{outer_cpu_ns}];
     $r->{launch_to_main}=[$f{entry_mono_ns}-$f{launch_ns},$f{entry_cpu_ns}];
@@ -30,6 +37,15 @@ while (<>) {
     }
 }
 my @cases=qw(load-none once-small once-redirect reuse-small cycles-small reuse-redirect cycles-redirect);
+for my $v (sort keys %curl) {
+    for my $case (sort keys %{$curl{$v}}) {
+        for my $stage (sort keys %{$curl{$v}{$case}}) {
+            my $s=$curl{$v}{$case}{$stage};
+            printf "LIFECYCLE_CURL_STAGE variant=%s case=%s stage=%s wall_ns=%.0f cpu_ns=%.0f\n",
+                $v,$case,$stage,med(map {$s->{$_}[0]} 1..12),med(map {$s->{$_}[1]} 1..12);
+        }
+    }
+}
 for my $case (@cases) {
     my @variants=$case eq 'load-none' ? qw(bare baseline merged) : qw(baseline merged);
     for my $v (@variants) {

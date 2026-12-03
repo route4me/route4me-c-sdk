@@ -167,6 +167,43 @@ void __wrap_curl_global_cleanup(void)
     __real_curl_global_cleanup();
 }
 #define SDK_ACTIVE(value) (in_sdk = (value))
+#elif defined(LIFECYCLE_CURL_TIMES)
+static struct Times curl_global_start, curl_easy_start, curl_easy_end, curl_global_end;
+CURLcode __real_curl_global_init(long);
+CURL *__real_curl_easy_init(void);
+void __real_curl_easy_cleanup(CURL *);
+void __real_curl_global_cleanup(void);
+
+CURLcode __wrap_curl_global_init(long flags)
+{
+    struct Times start = now();
+    CURLcode rc = __real_curl_global_init(flags);
+    accumulate(&curl_global_start, start);
+    return rc;
+}
+
+CURL *__wrap_curl_easy_init(void)
+{
+    struct Times start = now();
+    CURL *handle = __real_curl_easy_init();
+    accumulate(&curl_easy_start, start);
+    return handle;
+}
+
+void __wrap_curl_easy_cleanup(CURL *handle)
+{
+    struct Times start = now();
+    __real_curl_easy_cleanup(handle);
+    accumulate(&curl_easy_end, start);
+}
+
+void __wrap_curl_global_cleanup(void)
+{
+    struct Times start = now();
+    __real_curl_global_cleanup();
+    accumulate(&curl_global_end, start);
+}
+#define SDK_ACTIVE(value) ((void)0)
 #else
 #define SDK_ACTIVE(value) ((void)0)
 #endif
@@ -325,7 +362,11 @@ static void emit(struct Times entry)
            entry.wall, entry.cpu, before_output.wall, before_output.cpu);
     const struct { const char *label; struct Times total; } stages[] = {
         {"setup", setup}, {"init", init_time}, {"first_request", first_request}, {"first_consume", first_consume},
-        {"remaining_request", other_requests}, {"remaining_consume", other_consume}, {"cleanup", cleanup_time}
+        {"remaining_request", other_requests}, {"remaining_consume", other_consume}, {"cleanup", cleanup_time},
+#ifdef LIFECYCLE_CURL_TIMES
+        {"curl_global_init", curl_global_start}, {"curl_easy_init", curl_easy_start},
+        {"curl_easy_cleanup", curl_easy_end}, {"curl_global_cleanup", curl_global_end},
+#endif
     };
     for (size_t i = 0; i < sizeof(stages)/sizeof(stages[0]); ++i)
         printf(" %s_wall_ns=%" PRIu64 " %s_cpu_ns=%" PRIu64, stages[i].label, stages[i].total.wall,
