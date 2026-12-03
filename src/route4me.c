@@ -1579,6 +1579,13 @@ int list_orders_platform_custom_fields(void)
     return request_with_api_key(REQ_GET, ORDERS_PLATFORM_FIELDS_URL, NULL, "?", NULL);
 }
 
+int create_orders_platform_custom_field(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, ORDERS_PLATFORM_FIELDS_URL, NULL, "?", json_body);
+}
+
 int update_orders_platform_custom_field(const char *field_uuid, const char *json_body)
 {
     if (!valid_path_id(field_uuid) || str_empty(json_body))

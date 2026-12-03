@@ -669,6 +669,10 @@ int remove_order_custom_user_field(int64_t field_id);
 /** List V5 orders-platform custom field definitions. */
 int list_orders_platform_custom_fields(void);
 
+/** Create one V5 orders-platform custom field definition. Supply the field
+ * name, type, label and any type-specific information in the JSON object. */
+int create_orders_platform_custom_field(const char *json_body);
+
 /** Update a V5 orders-platform definition by field UUID. The JSON object
  * can include order_custom_field_label, order_custom_field_type and
  * order_custom_field_type_info. */

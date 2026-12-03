@@ -148,6 +148,14 @@ int main(void)
     const char escaped_item[] = PLATFORM "/field%2F7%20%3F%25%23" AUTH;
     const char platform_update[] = "{ \"order_custom_field_label\" : \"Side door\" }\n";
     const char platform_fields[] = "{\"data\":[{\"order_custom_field_uuid\":\"sample-id\"}]}";
+    const char definition[] = "{ \"order_custom_field_name\":\"door\", \"order_custom_field_type\":\"checkbox\","
+                              " \"order_custom_field_label\":\"Door\", \"order_custom_field_type_info\":{\"short_label\":\"D\"} }\n";
+    const char created[] = "{\"data\":{\"order_custom_field_uuid\":\"sample-id\"}}";
+    expect(PLATFORM AUTH, "POST", definition, created);
+    CHECK(create_orders_platform_custom_field(definition) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &items));
+    CHECK(json_object_object_get_ex(items, "order_custom_field_uuid", &id));
+    CHECK(json_object_is_type(id, json_type_string) && !strcmp(json_object_get_string(id), "sample-id"));
     expect(PLATFORM AUTH, "GET", NULL, platform_fields);
     CHECK(list_orders_platform_custom_fields() == 0 && matched());
     CHECK(json_object_object_get_ex(getJSONResponse(), "data", &items));
@@ -172,6 +180,8 @@ int main(void)
         CHECK(remove_orders_platform_custom_field(bad_ids[i]) == ERR_PARAM);
     }
     CHECK(update_orders_platform_custom_field(uuid, NULL) == ERR_PARAM);
+    CHECK(create_orders_platform_custom_field(NULL) == ERR_PARAM);
+    CHECK(create_orders_platform_custom_field("") == ERR_PARAM);
     CHECK(update_orders_platform_custom_field(uuid, "") == ERR_PARAM);
     CHECK(!transfers && !releases && !headers && !owned_headers && !mismatch);
 done:
