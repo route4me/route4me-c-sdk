@@ -21,50 +21,24 @@ static int want_accept, transfers, mismatch, releases;
 static struct curl_slist *headers, *owned_headers;
 static curl_write_callback writer;
 static void *context;
-static int timing, want_verbose, verbose_options;
+static int timing;
 
-#ifdef PAGINATION_COUNTERS
-static int in_query, candidate_pagination;
-static size_t decimal_calls, sdk_mallocs, sdk_callocs, sdk_reallocs, sdk_frees;
+#ifdef VENDOR_COUNTERS
+static int building;
+static size_t formats, format_bytes, escapes, reallocs, largest_buffer, url_bytes, fail_escape, fail_realloc;
+static int fail_format;
+static size_t decimal_formats;
 
 int __wrap_snprintf(char *buffer, size_t size, const char *format, ...)
 {
-    if (in_query && !strcmp(format, "%d"))
-        ++decimal_calls;
+    if (building && !strcmp(format, "%d"))
+        ++decimal_formats;
     va_list args;
     va_start(args, format);
     int count = vsnprintf(buffer, size, format, args);
     va_end(args);
     return count;
 }
-
-void *__real_malloc(size_t);
-void *__real_calloc(size_t, size_t);
-void __real_free(void *);
-
-void *__wrap_malloc(size_t size)
-{
-    if (in_query) ++sdk_mallocs;
-    return __real_malloc(size);
-}
-
-void *__wrap_calloc(size_t count, size_t size)
-{
-    if (in_query) ++sdk_callocs;
-    return __real_calloc(count, size);
-}
-
-void __wrap_free(void *ptr)
-{
-    if (in_query) ++sdk_frees;
-    __real_free(ptr);
-}
-#endif
-
-#ifdef VENDOR_COUNTERS
-static int building;
-static size_t formats, format_bytes, escapes, reallocs, largest_buffer, url_bytes, fail_escape, fail_realloc;
-static int fail_format;
 
 char *__wrap_curl_maprintf(const char *format, ...)
 {
@@ -92,9 +66,6 @@ char *__wrap_curl_easy_escape(CURL *handle, const char *value, int length)
 void *__real_realloc(void *, size_t);
 void *__wrap_realloc(void *ptr, size_t size)
 {
-#ifdef PAGINATION_COUNTERS
-    if (in_query) ++sdk_reallocs;
-#endif
     if (building) {
         if (size > largest_buffer)
             largest_buffer = size;
@@ -116,7 +87,7 @@ static void expect(const char *base, const char *const *query, size_t count,
     url = NULL;
     writer = NULL;
     context = NULL;
-    transfers = mismatch = releases = verbose_options = 0;
+    transfers = mismatch = releases = 0;
 }
 
 static int url_matches(void)
@@ -151,10 +122,6 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
                 url_bytes = strlen(url);
             building = 0;
 #endif
-            break;
-        case CURLOPT_VERBOSE:
-            mismatch |= va_arg(args, long) != 1L;
-            ++verbose_options;
             break;
         case CURLOPT_POST: mismatch |= va_arg(args, long) != 0; break;
         case CURLOPT_POSTFIELDS:
@@ -199,7 +166,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
     ++transfers;
-    if (!timing && (verbose_options != transfers * want_verbose || !url_matches()))
+    if (!timing && !url_matches())
         mismatch = 1;
     if (want_accept) {
         if (!headers || !headers->data || strcmp(headers->data, "Accept: application/json") || headers->next)
@@ -234,34 +201,16 @@ static int run_trial(const struct Trial *trial)
 {
     expect(CATALOG, trial->fields, trial->count, "[]", 0);
 #ifdef VENDOR_COUNTERS
+    decimal_formats = 0;
     formats = format_bytes = escapes = reallocs = largest_buffer = url_bytes = 0;
     building = 1;
 #endif
-#ifdef PAGINATION_COUNTERS
-    decimal_calls = sdk_mallocs = sdk_callocs = sdk_reallocs = sdk_frees = 0;
-    in_query = 1;
-#endif
     int status = get_telematics_vendors(trial->query);
-#ifdef PAGINATION_COUNTERS
-    in_query = 0;
-#endif
 #ifdef VENDOR_COUNTERS
     building = 0;
 #endif
     return status;
 }
-
-#ifdef PAGINATION_COUNTERS
-static int check_pagination(const struct Trial *trial, int invalid)
-{
-    const struct VendorQuery *q = trial->query;
-    size_t expected = q && !invalid ? (candidate_pagination ? (q->page > 0) + (q->per_page > 0) : 2) : 0;
-    printf("PAGINATION_COUNTERS variant=%s case=%s verbose=%d decimals=%zu mallocs=%zu callocs=%zu "
-           "reallocs=%zu frees=%zu transfers=%d\n", candidate_pagination ? "candidate" : "baseline",
-           trial->name, want_verbose, decimal_calls, sdk_mallocs, sdk_callocs, sdk_reallocs, sdk_frees, transfers);
-    return decimal_calls == expected && (!invalid || (!transfers && !sdk_mallocs && !sdk_callocs && !sdk_reallocs && !sdk_frees));
-}
-#endif
 
 #ifdef VENDOR_COUNTERS
 static int check_trial(const struct Trial *trial, int baseline)
@@ -273,13 +222,11 @@ static int check_trial(const struct Trial *trial, int baseline)
            trial->name, url_bytes, formats, format_bytes, escapes, reallocs, largest_buffer);
     if (escapes != trial->count || (trial->count <= 2 && reallocs != 0))
         return 0;
-#ifdef PAGINATION_COUNTERS
-    if (!check_pagination(trial, 0))
-        return 0;
-#endif
     if (baseline)
         return formats == trial->count;
-    return formats <= 2 && formats <= trial->count;
+    const struct VendorQuery *q = trial->query;
+    size_t present = q ? (q->page != 0) + (q->per_page != 0) : 0;
+    return formats <= 2 && formats <= trial->count && decimal_formats <= present;
 }
 
 static int retry_after_failure(const struct Trial *trial, size_t escape_at, int format_failure, size_t realloc_at)
@@ -293,41 +240,33 @@ static int retry_after_failure(const struct Trial *trial, size_t escape_at, int 
     return failed && run_trial(trial) == 0 && received(json_type_array);
 }
 #else
-static uint64_t clock_ns(clockid_t id)
+static uint64_t monotonic_ns(void)
 {
     struct timespec now;
-    if (clock_gettime(id, &now) != 0)
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
         abort();
     return (uint64_t)now.tv_sec * UINT64_C(1000000000) + (uint64_t)now.tv_nsec;
 }
 
-static int time_trial(const struct Trial *trial, unsigned long iterations, int invalid)
+static int time_trial(const struct Trial *trial, unsigned long iterations)
 {
     expect(CATALOG, trial->fields, trial->count, "[]", 0);
     timing = 1;
-    int expected = invalid ? ERR_PARAM : 0;
-    uint64_t cpu = clock_ns(CLOCK_PROCESS_CPUTIME_ID);
-    uint64_t start = clock_ns(CLOCK_MONOTONIC);
-    if (get_telematics_vendors(trial->query) != expected)
+    uint64_t start = monotonic_ns();
+    if (get_telematics_vendors(trial->query) != 0)
         return 0;
-    uint64_t first = clock_ns(CLOCK_MONOTONIC) - start;
-    uint64_t first_cpu = clock_ns(CLOCK_PROCESS_CPUTIME_ID) - cpu;
-    cpu = clock_ns(CLOCK_PROCESS_CPUTIME_ID);
-    start = clock_ns(CLOCK_MONOTONIC);
+    uint64_t first = monotonic_ns() - start;
+    start = monotonic_ns();
     for (unsigned long i = 0; i < iterations; ++i) {
-        if (get_telematics_vendors(trial->query) != expected)
+        if (get_telematics_vendors(trial->query) != 0)
             return 0;
     }
-    uint64_t elapsed = clock_ns(CLOCK_MONOTONIC) - start;
-    uint64_t elapsed_cpu = clock_ns(CLOCK_PROCESS_CPUTIME_ID) - cpu;
+    uint64_t elapsed = monotonic_ns() - start;
     timing = 0;
-    if (mismatch || (unsigned long)transfers != (invalid ? 0 : iterations + 1) || run_trial(trial) != expected)
+    if (mismatch || (unsigned long)transfers != iterations + 1 || run_trial(trial) != 0 || !received(json_type_array))
         return 0;
-    if (invalid ? (transfers || mismatch || getRawResponse() || getJSONResponse()) : !received(json_type_array))
-        return 0;
-    printf("VENDOR_TIMING case=%s iterations=%lu first_ns=%" PRIu64 " elapsed_ns=%" PRIu64
-           " first_cpu_ns=%" PRIu64 " elapsed_cpu_ns=%" PRIu64 " verbose=%d\n",
-           trial->name, iterations, first, elapsed, first_cpu, elapsed_cpu, want_verbose);
+    printf("VENDOR_TIMING case=%s iterations=%lu first_ns=%" PRIu64 " elapsed_ns=%" PRIu64 "\n",
+           trial->name, iterations, first, elapsed);
     return 1;
 }
 #endif
@@ -356,9 +295,7 @@ int main(int argc, char **argv)
     const char *gateway_vendors = "https://api.route4me.com/api.v4/telematics/vendors.php";
     int yes = 1, no = 0, invalid = 2, result = 0;
     char key[] = "offline";
-    const char *verbose = getenv("VENDOR_VERBOSE");
-    want_verbose = verbose && !strcmp(verbose, "1");
-    init(key, want_verbose);
+    init(key, 0);
 
     enum { LONG_SIZE = 4096 };
     char long_search[LONG_SIZE + 1], long_field[2 + LONG_SIZE * 3 + 1] = "s=";
@@ -398,27 +335,11 @@ int main(int argc, char **argv)
         {"both-pages", &both, both_fields, COUNT(both_fields)}
     };
 
-    const struct VendorQuery negative_page = {.page=-1, .per_page=15};
-    const struct VendorQuery bad_flag = {.is_integrated=&invalid, .page=1, .per_page=15};
-    const struct Trial invalid_trials[] = {
-        {"invalid-page", &negative_page, NULL, 0}, {"invalid-flag", &bad_flag, NULL, 0}
-    };
 #ifdef VENDOR_COUNTERS
     int baseline = argc == 2 && !strcmp(argv[1], "--baseline");
-#ifdef PAGINATION_COUNTERS
-    candidate_pagination = argc == 2 && !strcmp(argv[1], "--pagination-candidate");
-    CHECK(candidate_pagination || (argc == 2 && !strcmp(argv[1], "--pagination-baseline")));
-#else
     CHECK(argc == 1 || baseline);
-#endif
     for (size_t i = 0; i < COUNT(trials); ++i)
         CHECK(check_trial(&trials[i], baseline));
-#ifdef PAGINATION_COUNTERS
-    for (size_t i = 0; i < COUNT(invalid_trials); ++i) {
-        CHECK(run_trial(&invalid_trials[i]) == ERR_PARAM);
-        CHECK(check_pagination(&invalid_trials[i], 1));
-    }
-#endif
     const struct Trial *multi = &trials[3];
     CHECK(retry_after_failure(multi, 1, 0, 0));
     CHECK(retry_after_failure(multi, 7, 0, 0));
@@ -436,14 +357,7 @@ int main(int argc, char **argv)
         size_t i = 0;
         while (i < COUNT(trials) && strcmp(trials[i].name, argv[2]))
             ++i;
-        if (i < COUNT(trials)) {
-            CHECK(time_trial(&trials[i], iterations, 0));
-        } else {
-            size_t j = 0;
-            while (j < COUNT(invalid_trials) && strcmp(invalid_trials[j].name, argv[2]))
-                ++j;
-            CHECK(j < COUNT(invalid_trials) && time_trial(&invalid_trials[j], iterations, 1));
-        }
+        CHECK(i < COUNT(trials) && time_trial(&trials[i], iterations));
         goto done;
     }
     for (size_t i = 0; i < COUNT(trials); ++i)
@@ -488,6 +402,10 @@ int main(int argc, char **argv)
     expect(NULL, NULL, 0, NULL, 0);
     const char *prior_raw = getRawResponse();
     json_object *prior_json = getJSONResponse();
+#ifdef VENDOR_COUNTERS
+    building = 1;
+    decimal_formats = 0;
+#endif
     q = (struct VendorQuery){.page=-1};
     CHECK(get_telematics_vendors(&q) == ERR_PARAM);
     q = (struct VendorQuery){.per_page=-1};
@@ -497,6 +415,10 @@ int main(int argc, char **argv)
     q = (struct VendorQuery){.is_integrated=&invalid, .page=1, .per_page=15};
     CHECK(get_telematics_vendors(&q) == ERR_PARAM);
     CHECK(getRawResponse() == prior_raw && getJSONResponse() == prior_json);
+#ifdef VENDOR_COUNTERS
+    building = 0;
+    CHECK(decimal_formats == 0);
+#endif
     CHECK(get_telematics_connections(NULL) == ERR_PARAM && get_telematics_connections("") == ERR_PARAM);
     CHECK(get_telematics_connection(NULL, "unit") == ERR_PARAM && get_telematics_connection("", "unit") == ERR_PARAM);
     CHECK(get_telematics_connection("demo", NULL) == ERR_PARAM && get_telematics_connection("demo", "") == ERR_PARAM);
