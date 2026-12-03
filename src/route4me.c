@@ -423,6 +423,84 @@ done:
 }
 
 /* ROUTES */
+#define RECURRING_ROUTES_URL "https://wh.route4me.com/modules/api/v5.0/recurring-routes"
+
+static bool append_query_filter(char **url, const char *name, const char *value)
+{
+    if (!value)
+        return true;
+    char *escaped = curl_easy_escape(curl, value, 0);
+    if (!escaped)
+        return false;
+    char *extended = curl_maprintf("%s&%s=%s", *url, name, escaped);
+    curl_free(escaped);
+    if (!extended)
+        return false;
+    curl_free(*url);
+    *url = extended;
+    return true;
+}
+
+int get_schedule_calendar(const struct ScheduleCalendarQuery *query)
+{
+    if (!query || (query->date_from_string && !*query->date_from_string) ||
+        (query->date_to_string && !*query->date_to_string) ||
+        (query->orders != 0 && query->orders != 1) ||
+        (query->ab != 0 && query->ab != 1) ||
+        (query->routes_count != 0 && query->routes_count != 1))
+        return ERR_PARAM;
+    char *prefix = curl_maprintf("https://api.route4me.com/api/schedule_calendar_data.php"
+                                 "?timezone_offset_minutes=%d&orders=%s&ab=%s&routes_count=%s",
+                                 query->timezone_offset_minutes, query->orders ? "true" : "false",
+                                 query->ab ? "true" : "false", query->routes_count ? "true" : "false");
+    if (!prefix)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (append_query_filter(&prefix, "date_from_string", query->date_from_string) &&
+        append_query_filter(&prefix, "date_to_string", query->date_to_string) &&
+        append_query_filter(&prefix, "member_id", query->member_id))
+        result = request_with_api_key(REQ_GET, prefix, NULL, "&", NULL);
+    curl_free(prefix);
+    return result;
+}
+
+static int recurring_route_item(enum ReqType method, const char *prefix, const char *id,
+                                const char *suffix, const char *body)
+{
+    if (str_empty(id) || strcmp(id, ".") == 0 || strcmp(id, "..") == 0 ||
+        (method == REQ_PUT && str_empty(body)))
+        return ERR_PARAM;
+    return request_with_api_key(method, prefix, id, suffix, body);
+}
+
+int update_schedule(const char *uid, const char *json_body)
+{
+    return recurring_route_item(REQ_PUT, RECURRING_ROUTES_URL "/schedules/", uid, "?", json_body);
+}
+
+int get_route_schedules(void)
+{
+    return request_with_api_key(REQ_GET, RECURRING_ROUTES_URL "/route-schedules", NULL, "?", NULL);
+}
+
+int update_route_schedule(const char *route_id, const char *json_body)
+{
+    return recurring_route_item(REQ_PUT, RECURRING_ROUTES_URL "/route-schedules/",
+                                route_id, "?", json_body);
+}
+
+int delete_route_schedule(const char *route_id)
+{
+    return recurring_route_item(REQ_DELETE, RECURRING_ROUTES_URL "/route-schedules/",
+                                route_id, "?", NULL);
+}
+
+int delete_route_schedule_items(const char *route_id)
+{
+    return recurring_route_item(REQ_DELETE, RECURRING_ROUTES_URL "/route-schedules/",
+                                route_id, "/items?", NULL);
+}
+
 int get_route_q(int offset, int limit)
 {
     json_object* props = json_object_new_object();
