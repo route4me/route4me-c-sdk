@@ -1523,6 +1523,48 @@ int get_orders_updates(const int64_t *last_known_ts)
     return request_with_api_key(REQ_GET, ORDER_CHANGES_URL "?last_known_ts=", timestamp, "&", NULL);
 }
 
+#define V5_ORDERS_BASE "https://wh.route4me.com/modules/api/v5.0"
+
+int list_archived_orders_v5(const char *json_query)
+{
+    if (json_query && !*json_query)
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, V5_ORDERS_BASE "/orders/archive", NULL, "?", json_query);
+}
+
+int search_orders_v5(const char *json_query)
+{
+    if (str_empty(json_query))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, V5_ORDERS_BASE "/orders-platform", NULL, "?", json_query);
+}
+
+int get_grouped_orders_v5(const char *json_filters)
+{
+    if (str_empty(json_filters))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, V5_ORDERS_BASE "/orders/aggregation/combined", NULL, "?", json_filters);
+}
+
+int get_order_history_v5(const int64_t *order_id, const char *tracking_number)
+{
+    if ((order_id && *order_id <= 0) || (tracking_number && !*tracking_number))
+        return ERR_PARAM;
+
+    char *url = url_with_api_key(V5_ORDERS_BASE "/orders/history", NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    char number[32];
+    if (order_id)
+        snprintf(number, sizeof(number), "%" PRId64, *order_id);
+    if (append_query_filter(&url, "order_id", order_id ? number : NULL) &&
+        append_query_filter(&url, "tracking_number", tracking_number))
+        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, true);
+    curl_free(url);
+    return result;
+}
+
 int get_order(const char *id)
 {
     json_object* props = json_object_new_object();

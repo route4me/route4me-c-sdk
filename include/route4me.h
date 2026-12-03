@@ -623,6 +623,18 @@ int filter_orders(const char *json_filter, const uint32_t *limit, const uint32_t
 /** Read order changes since the supplied Unix timestamp in seconds. NULL omits last_known_ts. */
 int get_orders_updates(const int64_t *last_known_ts);
 
+/** List previously archived V5 orders. An optional JSON query supplies filters and pagination. */
+int list_archived_orders_v5(const char *json_query);
+
+/** Search V5 orders using the supplied JSON criteria. */
+int search_orders_v5(const char *json_query);
+
+/** Retrieve grouped V5 orders using a JSON filters object with a scheduled date range and statuses. */
+int get_grouped_orders_v5(const char *json_filters);
+
+/** Read V5 order history. Pass NULL to omit either the positive order ID or the tracking number. */
+int get_order_history_v5(const int64_t *order_id, const char *tracking_number);
+
 /** List V4 order custom user field definitions. */
 int list_order_custom_user_fields(void);
 
