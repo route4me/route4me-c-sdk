@@ -2014,7 +2014,7 @@ int get_address_clusters_v5(const char *display, const char *query)
         return ERR_CURL;
     int result = ERR_CURL;
     if (append_query_filter(&url, "display", display) && append_query_filter(&url, "query", query))
-        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, true);
+        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
     curl_free(url);
     return result;
 }
