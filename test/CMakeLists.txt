@@ -26,6 +26,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(NAME AccountTeamReadsTest COMMAND AccountTeamReadsTest)
         set_tests_properties(AccountTeamReadsTest PROPERTIES LABELS offline)
         target_link_options(QueryArgumentTest PRIVATE "LINKER:--wrap=strdup,--wrap=free")
+        target_link_options(RouteDataTableTest PRIVATE
+            "LINKER:--wrap=curl_maprintf,--wrap=curl_easy_escape,--wrap=realloc")
         add_executable(DeviceLicenseRequestTest DeviceLicenseRequestTest.c)
         target_link_libraries(DeviceLicenseRequestTest PRIVATE route4me CURL::libcurl)
         target_link_options(DeviceLicenseRequestTest PRIVATE
