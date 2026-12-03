@@ -7,6 +7,7 @@
 #define FILTER_URL "https://api.route4me.com/api.v4/order.php?"
 #define CHANGES_URL "https://api.route4me.com/api.v4/orders/changes.php?"
 #define AUTH "api_key=off%26line"
+#define V5_BASE "https://wh.route4me.com/modules/api/v5.0"
 
 static const char *url, *method, *body, *expected_url, *expected_method, *expected_body, *reply;
 static struct curl_slist *headers;
@@ -117,7 +118,35 @@ int main(void)
     expect(CHANGES_URL AUTH, "GET", NULL, "{} trailing");
     CHECK(get_orders_updates(NULL) == ERR_JSON && matched() && !getJSONResponse());
 
+    const char archive_query[] = "{ \"cursor\": \"\", \"per_page\": 20 }\n";
+    const char search[] = "{ \"order_ids\": [4294967317], \"fields\": [\"order_id\"] }";
+    const char groups[] = "{ \"filters\": { \"scheduled_for_range\": [\"2026-01-01\",\"2026-01-03\"], \"statuses\": [] } }";
+    const char page[] = "{\"data\":{\"items\":[]}}";
+    const int64_t order_id = INT64_C(4294967317), invalid_id = 0;
+    expect(V5_BASE "/orders/archive?" AUTH, "POST", archive_query, page);
+    CHECK(list_archived_orders_v5(archive_query) == 0 && matched());
+    expect(V5_BASE "/orders/archive?" AUTH, "POST", NULL, page);
+    CHECK(list_archived_orders_v5(NULL) == 0 && matched());
+    expect(V5_BASE "/orders-platform?" AUTH, "POST", search, page);
+    CHECK(search_orders_v5(search) == 0 && matched());
+    expect(V5_BASE "/orders/aggregation/combined?" AUTH, "POST", groups, page);
+    CHECK(get_grouped_orders_v5(groups) == 0 && matched());
+    expect(V5_BASE "/orders/history?" AUTH, "GET", NULL, page);
+    CHECK(get_order_history_v5(NULL, NULL) == 0 && matched());
+    expect(V5_BASE "/orders/history?" AUTH "&order_id=4294967317", "GET", NULL, page);
+    CHECK(get_order_history_v5(&order_id, NULL) == 0 && matched());
+    expect(V5_BASE "/orders/history?" AUTH "&tracking_number=box%2F2%20%26", "GET", NULL, page);
+    CHECK(get_order_history_v5(NULL, "box/2 &") == 0 && matched());
+    expect(V5_BASE "/orders/history?" AUTH "&order_id=4294967317&tracking_number=x", "GET", NULL, page);
+    CHECK(get_order_history_v5(&order_id, "x") == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &items) && json_object_is_type(items, json_type_object));
+    expect(V5_BASE "/orders-platform?" AUTH, "POST", search, "{} trailing");
+    CHECK(search_orders_v5(search) == ERR_JSON && matched() && !getJSONResponse());
+
     expect(NULL, NULL, NULL, NULL);
+    CHECK(list_archived_orders_v5("") == ERR_PARAM && get_grouped_orders_v5(NULL) == ERR_PARAM);
+    CHECK(search_orders_v5(NULL) == ERR_PARAM && search_orders_v5("") == ERR_PARAM);
+    CHECK(get_order_history_v5(&invalid_id, NULL) == ERR_PARAM && get_order_history_v5(NULL, "") == ERR_PARAM);
     CHECK(filter_orders(NULL, &all, &offset) == ERR_PARAM && filter_orders("", NULL, NULL) == ERR_PARAM);
     CHECK(transfers == 0);
 done:
