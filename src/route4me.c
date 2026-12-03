@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <string.h>
 
@@ -1307,6 +1308,36 @@ int get_telematics_connections(const char *api_token)
 }
 
 /* ORDERS */
+static const char ORDER_CUSTOM_FIELDS_URL[] = "https://api.route4me.com/api.v4/order_custom_user_fields.php";
+
+int list_order_custom_user_fields(void)
+{
+    return request_with_api_key(REQ_GET, ORDER_CUSTOM_FIELDS_URL, NULL, "?", NULL);
+}
+
+int create_order_custom_user_field(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, ORDER_CUSTOM_FIELDS_URL, NULL, "?", json_body);
+}
+
+int update_order_custom_user_field(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_PUT, ORDER_CUSTOM_FIELDS_URL, NULL, "?", json_body);
+}
+
+int remove_order_custom_user_field(int64_t field_id)
+{
+    if (field_id <= 0)
+        return ERR_PARAM;
+    char body[64];
+    snprintf(body, sizeof(body), "{\"order_custom_field_id\":%" PRId64 "}", field_id);
+    return request_with_api_key(REQ_DELETE, ORDER_CUSTOM_FIELDS_URL, NULL, "?", body);
+}
+
 int add_order(json_object *data)
 {
     json_object* props = json_object_new_object();

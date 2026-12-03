@@ -594,6 +594,18 @@ int get_custom_orders(const char *fields, const struct Limit* pLimit);
 */
 int get_orders_query(const char *query, const struct Limit* pLimit);
 
+/** List V4 order custom user field definitions. */
+int list_order_custom_user_fields(void);
+
+/** Create a V4 order custom user field from a JSON definition. */
+int create_order_custom_user_field(const char *json_body);
+
+/** Update a V4 order custom user field. Include order_custom_field_id in the JSON definition. */
+int update_order_custom_user_field(const char *json_body);
+
+/** Remove a V4 order custom user field by its positive numeric ID. */
+int remove_order_custom_user_field(int64_t field_id);
+
 /** \brief Get configuration
  * \param key
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
