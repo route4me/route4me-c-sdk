@@ -35,6 +35,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             set_tests_properties("ActivityUploadRequestTest.${scenario}" PROPERTIES LABELS offline)
         endforeach()
         target_link_options(MimeRequestTest PRIVATE "LINKER:--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_mime_free")
+        add_executable(ResponseLifetimeTest ResponseLifetimeTest.c)
+        target_link_libraries(ResponseLifetimeTest PRIVATE route4me CURL::libcurl)
+        target_link_options(ResponseLifetimeTest PRIVATE
+            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=free")
+        add_test(NAME ResponseLifetimeTest COMMAND ResponseLifetimeTest)
+        set_tests_properties(ResponseLifetimeTest PROPERTIES LABELS offline)
     endif()
 endif()
 
