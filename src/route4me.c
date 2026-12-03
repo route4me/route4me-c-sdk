@@ -860,6 +860,28 @@ int modify_config(const char* value, enum ReqType method)
     return request(method, CONFIG_SERVICE, props, value, NULL);
 }
 
+int remove_config(const char *key)
+{
+    if (str_empty(key))
+        return ERR_PARAM;
+
+    json_object *props = json_object_new_object();
+    json_object *body = json_object_new_object();
+    struct curl_slist *headers = curl_slist_append(NULL, "Content-Type: application/json");
+    int result = ERR_CURL;
+    if (props && body && headers) {
+        json_object_object_add(props, "api_key", json_object_new_string(m_key));
+        json_object_object_add(body, "config_key", json_object_new_string(key));
+        result = perform_request(REQ_DELETE, CONFIG_SERVICE, props, json_payload(body),
+                                 NULL, NULL, headers);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+    }
+    curl_slist_free_all(headers);
+    json_object_put(body);
+    json_object_put(props);
+    return result;
+}
+
 /* FILES */
 int preview_file(const char *id, const char *format)
 {
