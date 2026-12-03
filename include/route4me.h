@@ -498,6 +498,12 @@ int get_config(const char *key);
 */
 int modify_config(const char* value, enum ReqType method);
 
+/** \brief Delete one configuration setting.
+ * \param key required nonempty configuration key, sent in the JSON request body
+ * \return \c 0 on success, ERR_PARAM for a missing key, or another SDK error.
+ */
+int remove_config(const char *key);
+
 /** \brief Get vehicles
  * \param limit
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.

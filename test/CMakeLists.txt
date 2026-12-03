@@ -47,6 +47,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=free")
         add_test(NAME ResponseLifetimeTest COMMAND ResponseLifetimeTest)
         set_tests_properties(ResponseLifetimeTest PROPERTIES LABELS offline)
+        add_executable(ConfigurationDeleteRequestTest ConfigurationDeleteRequestTest.c)
+        target_link_libraries(ConfigurationDeleteRequestTest PRIVATE route4me CURL::libcurl)
+        target_link_options(ConfigurationDeleteRequestTest PRIVATE
+            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_slist_free_all")
+        add_test(NAME ConfigurationDeleteRequestTest COMMAND ConfigurationDeleteRequestTest)
+        set_tests_properties(ConfigurationDeleteRequestTest PROPERTIES LABELS offline)
     endif()
 endif()
 
