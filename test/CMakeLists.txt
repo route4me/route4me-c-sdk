@@ -89,7 +89,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(ResponseLifetimeTest ResponseLifetimeTest.c)
         target_link_libraries(ResponseLifetimeTest PRIVATE route4me CURL::libcurl)
         target_link_options(ResponseLifetimeTest PRIVATE
-            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=free")
+            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo,--wrap=realloc,--wrap=free")
         add_test(NAME ResponseLifetimeTest COMMAND ResponseLifetimeTest)
         set_tests_properties(ResponseLifetimeTest PROPERTIES LABELS offline)
         add_executable(OptimizationCoverageTest OptimizationCoverageTest.c)

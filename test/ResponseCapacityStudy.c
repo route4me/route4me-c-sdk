@@ -73,6 +73,7 @@ static size_t next_id, incoming_capacity, leg_capacity[2];
 static struct Allocation { void *ptr; size_t bytes, id; } slots[2];
 static struct Stats {
     size_t live, peak, realloc_calls, growths, shrinks, refusals, modeled_copy, modeled_shrink_copy, modeled_peak, next_leg_peak[2];
+    size_t native_shrink_moves, modeled_shrink_overlap;
 } stats;
 
 static struct Allocation *find_ptr(const void *ptr)
@@ -112,6 +113,7 @@ void *__wrap_realloc(void *ptr, size_t bytes)
         return NULL;
     }
 
+    uintptr_t previous_address = (uintptr_t)ptr;
     void *replacement;
     if (mode == MOVE) {
         replacement = malloc(bytes);
@@ -119,6 +121,8 @@ void *__wrap_realloc(void *ptr, size_t bytes)
             size_t transient = stats.live + bytes;
             if (transient > stats.modeled_peak)
                 stats.modeled_peak = transient;
+            if (shrink && transient > stats.modeled_shrink_overlap)
+                stats.modeled_shrink_overlap = transient;
             if (old) {
                 size_t copied = previous < bytes ? previous : bytes;
                 memcpy(replacement, ptr, copied);
@@ -132,6 +136,8 @@ void *__wrap_realloc(void *ptr, size_t bytes)
         replacement = __real_realloc(ptr, bytes);
     }
     if (replacement) {
+        if (mode == NATIVE && shrink && (uintptr_t)replacement != previous_address)
+            ++stats.native_shrink_moves;
         if (!old)
             slot->id = ++next_id;
         slot->ptr = replacement;
@@ -210,6 +216,8 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     }
 #ifdef RESPONSE_COUNTERS
     completed = 0;
+    if (stats.live > stats.next_leg_peak[leg - 1])
+        stats.next_leg_peak[leg - 1] = stats.live;
 #endif
     for (size_t offset = 0; offset < bytes;) {
         size_t n = bytes - offset < chunk ? bytes - offset : chunk;
@@ -324,12 +332,14 @@ static void study(const struct Scenario *selected, bool candidate, enum Mode sel
     printf("RESPONSE_CAPACITY case=%s mode=%s delivered_first=%zu delivered_final=%zu "
            "first_leg_capacity=%zu final_leg_capacity=%zu publication=%zu idle=%zu replacement=%zu "
            "after_cleanup=%zu peak_live=%zu peak_with_replacement=%zu first_leg_peak=%zu final_leg_peak=%zu "
-           "realloc_calls=%zu growths=%zu shrinks=%zu refusals=%zu forced_copy_bytes=%zu forced_shrink_copy=%zu forced_peak=%zu\n",
+           "realloc_calls=%zu growths=%zu shrinks=%zu refusals=%zu native_shrink_moves=%zu "
+           "forced_copy_bytes=%zu forced_shrink_copy=%zu forced_shrink_overlap=%zu forced_peak=%zu\n",
            selected->name, mode == NATIVE ? "native" : mode == MOVE ? "move" : "refuse",
            selected->first_bytes, selected->final_bytes, first_leg, final_leg, publication, idle,
            after_replace, stats.live, target.peak, including_replace,
            selected->first_bytes ? target.next_leg_peak[0] : 0, target.next_leg_peak[selected->first_bytes ? 1 : 0],
-           target.realloc_calls, target.growths, target.shrinks, target.refusals, target.modeled_copy, target.modeled_shrink_copy, target.modeled_peak);
+           target.realloc_calls, target.growths, target.shrinks, target.refusals, target.native_shrink_moves,
+           target.modeled_copy, target.modeled_shrink_copy, target.modeled_shrink_overlap, target.modeled_peak);
 }
 
 static const struct Scenario *by_name(const char *name)
