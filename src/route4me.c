@@ -1309,6 +1309,7 @@ int get_telematics_connections(const char *api_token)
 
 /* ORDERS */
 static const char ORDER_CUSTOM_FIELDS_URL[] = "https://api.route4me.com/api.v4/order_custom_user_fields.php";
+#define ORDERS_PLATFORM_FIELDS_URL "https://wh.route4me.com/modules/api/v5.0/orders-platform/order-custom-user-fields"
 
 int list_order_custom_user_fields(void)
 {
@@ -1336,6 +1337,31 @@ int remove_order_custom_user_field(int64_t field_id)
     char body[64];
     snprintf(body, sizeof(body), "{\"order_custom_field_id\":%" PRId64 "}", field_id);
     return request_with_api_key(REQ_DELETE, ORDER_CUSTOM_FIELDS_URL, NULL, "?", body);
+}
+
+int list_orders_platform_custom_fields(void)
+{
+    return request_with_api_key(REQ_GET, ORDERS_PLATFORM_FIELDS_URL, NULL, "?", NULL);
+}
+
+int update_orders_platform_custom_field(const char *field_uuid, const char *json_body)
+{
+    if (!valid_path_id(field_uuid) || str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_PUT, ORDERS_PLATFORM_FIELDS_URL "/", field_uuid, "?", json_body);
+}
+
+int remove_orders_platform_custom_field(const char *field_uuid)
+{
+    if (!valid_path_id(field_uuid))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_DELETE, ORDERS_PLATFORM_FIELDS_URL "/", field_uuid, "?", NULL);
+}
+
+int list_order_custom_fields_catalog(void)
+{
+    return request_with_api_key(REQ_GET, "https://wh.route4me.com/modules/api/v5.0/order-custom-user-fields",
+                                NULL, "?", NULL);
 }
 
 int add_order(json_object *data)

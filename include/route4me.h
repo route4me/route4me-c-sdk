@@ -606,6 +606,20 @@ int update_order_custom_user_field(const char *json_body);
 /** Remove a V4 order custom user field by its positive numeric ID. */
 int remove_order_custom_user_field(int64_t field_id);
 
+/** List V5 orders-platform custom field definitions. */
+int list_orders_platform_custom_fields(void);
+
+/** Update a V5 orders-platform definition by field UUID. The JSON object
+ * can include order_custom_field_label, order_custom_field_type and
+ * order_custom_field_type_info. */
+int update_orders_platform_custom_field(const char *field_uuid, const char *json_body);
+
+/** Delete a V5 orders-platform custom field definition by field UUID. */
+int remove_orders_platform_custom_field(const char *field_uuid);
+
+/** Read the V5 order-custom-user-fields catalog. */
+int list_order_custom_fields_catalog(void);
+
 /** \brief Get configuration
  * \param key
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
