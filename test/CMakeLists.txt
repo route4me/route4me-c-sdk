@@ -26,6 +26,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(NAME AccountTeamReadsTest COMMAND AccountTeamReadsTest)
         set_tests_properties(AccountTeamReadsTest PROPERTIES LABELS offline)
         target_link_options(QueryArgumentTest PRIVATE "LINKER:--wrap=strdup,--wrap=free")
+        add_executable(DeviceLicenseRequestTest DeviceLicenseRequestTest.c)
+        target_link_libraries(DeviceLicenseRequestTest PRIVATE route4me CURL::libcurl)
+        target_link_options(DeviceLicenseRequestTest PRIVATE
+            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo,--wrap=curl_slist_free_all")
+        add_test(NAME DeviceLicenseRequestTest COMMAND DeviceLicenseRequestTest)
+        set_tests_properties(DeviceLicenseRequestTest PROPERTIES LABELS offline)
         add_executable(VehicleProfilesRequestTest VehicleProfilesRequestTest.c)
         target_link_libraries(VehicleProfilesRequestTest PRIVATE route4me CURL::libcurl)
         target_link_options(VehicleProfilesRequestTest PRIVATE

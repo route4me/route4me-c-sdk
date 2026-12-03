@@ -485,6 +485,13 @@ int find_asset_route(const char *query);
 /** List user locations. Read the result with the SDK's response getters. */
 int get_user_locations(void);
 
+/** Submit device_id, device_type and format to the mobile device license service.
+ * The service may create a device record. All three arguments must be nonempty.
+ * A successful request exposes the service reply through getRawResponse() and,
+ * for valid JSON, getJSONResponse(). Use the reply to determine license status.
+ */
+int verify_device_license(const char *device_id, const char *device_type, const char *format);
+
 /** Search user locations by a nonempty query, such as a name or member ID. */
 int search_user_locations(const char *query);
 

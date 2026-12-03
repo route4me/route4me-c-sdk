@@ -184,8 +184,10 @@ static const char *json_payload(json_object *body)
     return body ? json_object_to_json_string(body) : NULL;
 }
 
+enum response_format { LEGACY_JSON, STRICT_JSON, JSON_OR_TEXT };
+
 static int transfer_request(enum ReqType method, const char *url, const char *payload,
-                            curl_mime *form, struct curl_slist *headers, bool strict_json)
+                            curl_mime *form, struct curl_slist *headers, enum response_format format)
 {
     long http_code = 0L;
     struct http_resp chunk = {0};
@@ -224,7 +226,7 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
                     return ERR_CURL;
             } else if (!str_empty(payload)) {
                 curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload);
-            } else if (strict_json) {
+            } else if (format != LEGACY_JSON) {
                 /* A bodyless POST must not read from libcurl's default input. */
                 if (curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, 0L) != CURLE_OK)
                     return ERR_CURL;
@@ -258,7 +260,24 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             }
         }
     }
-    if(chunk.size == 0)
+    if (format == JSON_OR_TEXT) {
+        if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code) != CURLE_OK ||
+            http_code < 200 || http_code >= 400) {
+            free(chunk.memory);
+            cleanCurrentResponse();
+            const char message[] = "Device license request returned an unsuccessful HTTP status";
+            setCurrentResponse(ERR_CURL_RESP, message, sizeof(message) - 1);
+            return ERR_CURL_RESP;
+        }
+        if (!chunk.memory) {
+            chunk.memory = calloc(1, 1);
+            if (!chunk.memory)
+                return ERR_CURL;
+        }
+        free(current_response.m_err_msg);
+        current_response.m_err_msg = NULL;
+        current_response.m_err_code = 0;
+    } else if(chunk.size == 0)
     {
         free(chunk.memory);
         setCurrentResponse(ERR_CURL_EMPTY, szEmptyResponse, strlen(szEmptyResponse));
@@ -267,7 +286,7 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
     free(current_response.m_raw_resp);
     current_response.m_raw_resp = chunk.memory;
     json_object_put(current_response.m_json_resp);
-    if (strict_json) {
+    if (format != LEGACY_JSON) {
         current_response.m_json_resp = NULL;
         struct json_tokener *tokener = json_tokener_new();
         if (!tokener)
@@ -284,6 +303,8 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             json_object_put(object);
         }
         json_tokener_free(tokener);
+        if (format == JSON_OR_TEXT)
+            return CURLE_OK;
         setCurrentResponse(ERR_JSON, szParseError, sizeof(szParseError) - 1);
         return ERR_JSON;
     }
@@ -309,7 +330,7 @@ static int perform_request(enum ReqType method, const char *service_path, json_o
         strcpy(url, altUrl);
     }
     make_arg(url, props);
-    return transfer_request(method, url, payload, form, headers, false);
+    return transfer_request(method, url, payload, form, headers, LEGACY_JSON);
 }
 
 static int request(enum ReqType method, const char *service_path, json_object *props,
@@ -337,8 +358,8 @@ static char *url_with_api_key(const char *prefix, const char *id, const char *qu
     return url;
 }
 
-static int request_with_api_key(enum ReqType method, const char *prefix, const char *id,
-                                const char *query_separator, const char *body)
+static int request_with_api_key_format(enum ReqType method, const char *prefix, const char *id,
+                                       const char *query_separator, const char *body, enum response_format format)
 {
     char *url = url_with_api_key(prefix, id, query_separator);
     struct curl_slist *headers = NULL;
@@ -350,13 +371,19 @@ static int request_with_api_key(enum ReqType method, const char *prefix, const c
         if (!headers)
             goto done;
     }
-    result = transfer_request(method, url, body, NULL, headers, true);
+    result = transfer_request(method, url, body, NULL, headers, format);
     if (headers)
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
 done:
     curl_slist_free_all(headers);
     curl_free(url);
     return result;
+}
+
+static int request_with_api_key(enum ReqType method, const char *prefix, const char *id,
+                                const char *query_separator, const char *body)
+{
+    return request_with_api_key_format(method, prefix, id, query_separator, body, STRICT_JSON);
 }
 
 struct form_field {
@@ -473,7 +500,7 @@ static int route_table_request(enum ReqType method, const char *url, const char 
         }
         headers = with_json;
     }
-    int result = transfer_request(method, url, body, NULL, headers, true);
+    int result = transfer_request(method, url, body, NULL, headers, STRICT_JSON);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
     curl_slist_free_all(headers);
     return result;
@@ -1108,7 +1135,7 @@ int get_account_profile(void)
     if (!headers)
         return ERR_CURL;
     int result = transfer_request(REQ_GET, "https://wh.route4me.com/modules/api/v5.0/profile-api",
-                                  NULL, NULL, headers, true);
+                                  NULL, NULL, headers, STRICT_JSON);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
     curl_slist_free_all(headers);
     return result;
@@ -1184,6 +1211,26 @@ int asset_tracking(const char *id)
 }
 
 #define USER_LOCATIONS_URL "https://api.route4me.com/api/track/view_user_locations.php"
+
+int verify_device_license(const char *device_id, const char *device_type, const char *format)
+{
+    if (str_empty(device_id) || str_empty(device_type) || str_empty(format))
+        return ERR_PARAM;
+    json_object *body = json_object_new_object();
+    if (!body)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (add_json_member(body, "device_id", json_object_new_string(device_id)) &&
+        add_json_member(body, "device_type", json_object_new_string(device_type)) &&
+        add_json_member(body, "format", json_object_new_string(format))) {
+        const char *payload = json_payload(body);
+        if (payload)
+            result = request_with_api_key_format(REQ_POST, "https://api.route4me.com/api/device/verify_device_license.php",
+                                                 NULL, "?", payload, JSON_OR_TEXT);
+    }
+    json_object_put(body);
+    return result;
+}
 
 int get_user_locations(void)
 {
@@ -1426,7 +1473,7 @@ int get_paginated_vehicles(const struct VehiclePageQuery *query)
         if (!append_query_filter(&url, field, sort->direction))
             goto done;
     }
-    result = transfer_request(REQ_GET, url, NULL, NULL, NULL, true);
+    result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
 done:
     curl_free(url);
     return result;
@@ -1479,7 +1526,7 @@ static int vendor_get(const char *endpoint, const struct vendor_filter *filters,
         if (!headers)
             goto done;
     }
-    result = transfer_request(REQ_GET, url, NULL, NULL, headers, true);
+    result = transfer_request(REQ_GET, url, NULL, NULL, headers, STRICT_JSON);
     if (headers)
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
 done:
@@ -1688,7 +1735,7 @@ int get_order_history_v5(const int64_t *order_id, const char *tracking_number)
         snprintf(number, sizeof(number), "%" PRId64, *order_id);
     if (append_query_filter(&url, "order_id", order_id ? number : NULL) &&
         append_query_filter(&url, "tracking_number", tracking_number))
-        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, true);
+        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
     curl_free(url);
     return result;
 }
@@ -1828,7 +1875,7 @@ int geocode_uploaded_file(const char *upload_id, const char *filename)
     curl_mimepart *part = form ? curl_mime_addpart(form) : NULL;
     if (part && curl_mime_name(part, "strFilename") == CURLE_OK &&
         curl_mime_filedata(part, filename) == CURLE_OK) {
-        result = transfer_request(REQ_POST, url, NULL, form, NULL, true);
+        result = transfer_request(REQ_POST, url, NULL, form, NULL, STRICT_JSON);
         curl_easy_setopt(curl, CURLOPT_MIMEPOST, (curl_mime *)NULL);
     }
     curl_mime_free(form);
