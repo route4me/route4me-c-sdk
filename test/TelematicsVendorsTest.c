@@ -1,8 +1,17 @@
+#define _POSIX_C_SOURCE 200809L
 #include <curl/curl.h>
+#include <curl/mprintf.h>
 #include <route4me.h>
+#include <errno.h>
+#include <inttypes.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+#define CATALOG "https://telematics.route4me.com/api/vendors.php"
 
 static const char *endpoint, *reply;
 static const char *const *parameters;
@@ -12,6 +21,48 @@ static int want_accept, transfers, mismatch, releases;
 static struct curl_slist *headers, *owned_headers;
 static curl_write_callback writer;
 static void *context;
+static int timing;
+
+#ifdef VENDOR_COUNTERS
+static int building;
+static size_t formats, format_bytes, escapes, reallocs, largest_buffer, url_bytes, fail_escape, fail_realloc;
+static int fail_format;
+
+char *__wrap_curl_maprintf(const char *format, ...)
+{
+    if (building && fail_format)
+        return NULL;
+    va_list args;
+    va_start(args, format);
+    char *output = curl_mvaprintf(format, args);
+    va_end(args);
+    if (building && output && !strncmp(output, CATALOG "?", sizeof(CATALOG))) {
+        ++formats;
+        format_bytes += strlen(output);
+    }
+    return output;
+}
+
+char *__real_curl_easy_escape(CURL *, const char *, int);
+char *__wrap_curl_easy_escape(CURL *handle, const char *value, int length)
+{
+    if (building && ++escapes == fail_escape)
+        return NULL;
+    return __real_curl_easy_escape(handle, value, length);
+}
+
+void *__real_realloc(void *, size_t);
+void *__wrap_realloc(void *ptr, size_t size)
+{
+    if (building) {
+        if (size > largest_buffer)
+            largest_buffer = size;
+        if (++reallocs == fail_realloc)
+            return NULL;
+    }
+    return __real_realloc(ptr, size);
+}
+#endif
 
 static void expect(const char *base, const char *const *query, size_t count,
                    const char *response, int accept)
@@ -34,22 +85,16 @@ static int url_matches(void)
     size_t path_length = strlen(endpoint);
     if (strncmp(url, endpoint, path_length) || url[path_length] != '?')
         return 0;
-    unsigned seen = 0;
     const char *field = url + path_length + 1;
-    for (;;) {
-        const char *end = strchr(field, '&');
-        size_t len = end ? (size_t)(end - field) : strlen(field);
-        size_t i = 0;
-        while (i < parameter_count &&
-               (strlen(parameters[i]) != len || memcmp(field, parameters[i], len)))
-            ++i;
-        if (i == parameter_count || seen & (1u << i))
+    for (size_t i = 0; i < parameter_count; ++i) {
+        size_t len = strlen(parameters[i]);
+        if (strncmp(field, parameters[i], len))
             return 0;
-        seen |= 1u << i;
-        if (!end)
-            return seen == (1u << parameter_count) - 1u;
-        field = end + 1;
+        field += len;
+        if (i + 1 < parameter_count && *field++ != '&')
+            return 0;
     }
+    return *field == '\0';
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -58,7 +103,14 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
     va_list args;
     va_start(args, option);
     switch (option) {
-        case CURLOPT_URL: url = va_arg(args, const char *); break;
+        case CURLOPT_URL:
+            url = va_arg(args, const char *);
+#ifdef VENDOR_COUNTERS
+            if (building && url)
+                url_bytes = strlen(url);
+            building = 0;
+#endif
+            break;
         case CURLOPT_POST: mismatch |= va_arg(args, long) != 0; break;
         case CURLOPT_POSTFIELDS:
         case CURLOPT_MIMEPOST:
@@ -102,7 +154,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
     ++transfers;
-    if (!url_matches())
+    if (!timing && !url_matches())
         mismatch = 1;
     if (want_accept) {
         if (!headers || !headers->data || strcmp(headers->data, "Accept: application/json") || headers->next)
@@ -126,6 +178,84 @@ static int received(enum json_type type)
 }
 
 #define COUNT(items) (sizeof(items) / sizeof((items)[0]))
+struct Trial {
+    const char *name;
+    const struct VendorQuery *query;
+    const char *const *fields;
+    size_t count;
+};
+
+static int run_trial(const struct Trial *trial)
+{
+    expect(CATALOG, trial->fields, trial->count, "[]", 0);
+#ifdef VENDOR_COUNTERS
+    formats = format_bytes = escapes = reallocs = largest_buffer = url_bytes = 0;
+    building = 1;
+#endif
+    int status = get_telematics_vendors(trial->query);
+#ifdef VENDOR_COUNTERS
+    building = 0;
+#endif
+    return status;
+}
+
+#ifdef VENDOR_COUNTERS
+static int check_trial(const struct Trial *trial, int baseline)
+{
+    if (run_trial(trial) != 0 || !received(json_type_array))
+        return 0;
+    printf("VENDOR_COUNTERS case=%s url_bytes=%zu format_calls=%zu format_bytes=%zu "
+           "escape_calls=%zu realloc_calls=%zu largest_url_buffer=%zu\n",
+           trial->name, url_bytes, formats, format_bytes, escapes, reallocs, largest_buffer);
+    if (escapes != trial->count || (trial->count <= 2 && reallocs != 0))
+        return 0;
+    if (baseline)
+        return formats == trial->count;
+    return formats <= 2 && formats <= trial->count;
+}
+
+static int retry_after_failure(const struct Trial *trial, size_t escape_at, int format_failure, size_t realloc_at)
+{
+    fail_escape = escape_at;
+    fail_format = format_failure;
+    fail_realloc = realloc_at;
+    int failed = run_trial(trial) == ERR_CURL && !transfers && !mismatch && !headers && !owned_headers;
+    fail_escape = fail_realloc = 0;
+    fail_format = 0;
+    return failed && run_trial(trial) == 0 && received(json_type_array);
+}
+#else
+static uint64_t monotonic_ns(void)
+{
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+        abort();
+    return (uint64_t)now.tv_sec * UINT64_C(1000000000) + (uint64_t)now.tv_nsec;
+}
+
+static int time_trial(const struct Trial *trial, unsigned long iterations)
+{
+    expect(CATALOG, trial->fields, trial->count, "[]", 0);
+    timing = 1;
+    uint64_t start = monotonic_ns();
+    if (get_telematics_vendors(trial->query) != 0)
+        return 0;
+    uint64_t first = monotonic_ns() - start;
+    start = monotonic_ns();
+    for (unsigned long i = 0; i < iterations; ++i) {
+        if (get_telematics_vendors(trial->query) != 0)
+            return 0;
+    }
+    uint64_t elapsed = monotonic_ns() - start;
+    timing = 0;
+    if (mismatch || (unsigned long)transfers != iterations + 1 || run_trial(trial) != 0 || !received(json_type_array))
+        return 0;
+    printf("VENDOR_TIMING case=%s iterations=%lu first_ns=%" PRIu64 " elapsed_ns=%" PRIu64 "\n",
+           trial->name, iterations, first, elapsed);
+    return 1;
+}
+#endif
+
 #define CHECK(condition) do { \
     if (!(condition)) { \
         fprintf(stderr, "Vendor request check failed at line %d: %s\n", __LINE__, #condition); \
@@ -134,16 +264,16 @@ static int received(enum json_type type)
     } \
 } while (0)
 
-int main(void)
+int main(int argc, char **argv)
 {
-    const char *catalog = "https://telematics.route4me.com/api/vendors.php";
+    const char *catalog = CATALOG;
     const char *const key_only[] = {"api_key=offline"};
     const char *const lookup[] = {"api_key=offline", "vendor_id=17"};
     const char *const filters[] = {"api_key=offline", "s=Fleet%20%26%20GPS", "feature=real%2Ftime",
-        "size=global", "country=GB", "page=1", "per_page=15", "is_integrated=1"};
+        "size=global", "country=GB", "is_integrated=1", "page=1", "per_page=15"};
     const char *const explicit_zero[] = {"api_key=offline", "is_integrated=0"};
     const char *const comparison[] = {"api_key=offline", "vendors=1%2C50%2C52"};
-    const char *const connection[] = {"api_key=offline", "api_token=demo%2F%26%20token"};
+    const char *const connection[] = {"api_token=demo%2F%26%20token", "api_key=offline"};
     const char *const single[] = {"api_key=offline", "api_token=demo%2F%26%20token",
                                   "connection_token=unit%3F%26%20%2F"};
     const char *connections = "https://api.route4me.com/api.v4/telematics/connections.php";
@@ -151,6 +281,70 @@ int main(void)
     int yes = 1, no = 0, invalid = 2, result = 0;
     char key[] = "offline";
     init(key, 0);
+
+    enum { LONG_SIZE = 4096 };
+    char long_search[LONG_SIZE + 1], long_field[2 + LONG_SIZE * 3 + 1] = "s=";
+    static const char *const encoded[] = {"%20", "%26", "%2F", "%25"};
+    for (size_t i = 0; i < LONG_SIZE; ++i) {
+        long_search[i] = " &/%"[i % 4];
+        memcpy(long_field + 2 + 3 * i, encoded[i % 4], 3);
+    }
+    long_search[LONG_SIZE] = '\0';
+
+    const struct VendorQuery empty_query = {0}, one_query = {.vendor_id = "17"};
+    const struct VendorQuery two_query = {.vendor_id = "17", .search = "Fleet & GPS"};
+    const char *const two_fields[] = {"api_key=offline", "vendor_id=17", "s=Fleet%20%26%20GPS"};
+    const struct VendorQuery all_query = {
+        .vendor_id = "17", .search = "Fleet & GPS", .feature = "real/time", .size = "global",
+        .country = "GB", .vendor_ids = "1,50,52", .is_integrated = &yes, .page = 1, .per_page = 15
+    };
+    struct VendorQuery long_query = all_query;
+    long_query.search = long_search;
+    const char *const all_fields[] = {"api_key=offline", "vendor_id=17", "s=Fleet%20%26%20GPS", "feature=real%2Ftime",
+        "size=global", "country=GB", "vendors=1%2C50%2C52", "is_integrated=1", "page=1", "per_page=15"};
+    const char *long_fields[COUNT(all_fields)];
+    memcpy(long_fields, all_fields, sizeof(long_fields));
+    long_fields[2] = long_field;
+    const struct Trial trials[] = {
+        {"zero", NULL, key_only, COUNT(key_only)}, {"empty", &empty_query, key_only, COUNT(key_only)},
+        {"singleton", &one_query, lookup, COUNT(lookup)}, {"nine-short", &all_query, all_fields, COUNT(all_fields)},
+        {"nine-long", &long_query, long_fields, COUNT(long_fields)},
+        {"two-short", &two_query, two_fields, COUNT(two_fields)}
+    };
+
+#ifdef VENDOR_COUNTERS
+    int baseline = argc == 2 && !strcmp(argv[1], "--baseline");
+    CHECK(argc == 1 || baseline);
+    for (size_t i = 0; i < COUNT(trials); ++i)
+        CHECK(check_trial(&trials[i], baseline));
+    const struct Trial *multi = &trials[3];
+    CHECK(retry_after_failure(multi, 1, 0, 0));
+    CHECK(retry_after_failure(multi, 7, 0, 0));
+    CHECK(retry_after_failure(multi, 0, 1, 0));
+    if (!baseline)
+        CHECK(retry_after_failure(multi, 0, 0, 1));
+#else
+    if (argc != 1) {
+        CHECK(argc == 4 && !strcmp(argv[1], "--timing"));
+        char *end;
+        errno = 0;
+        unsigned long iterations = strtoul(argv[3], &end, 10);
+        CHECK(*argv[3] >= '0' && *argv[3] <= '9' && !*end && errno != ERANGE &&
+              iterations > 0 && iterations < INT_MAX);
+        size_t i = 0;
+        while (i < COUNT(trials) && strcmp(trials[i].name, argv[2]))
+            ++i;
+        CHECK(i < COUNT(trials) && time_trial(&trials[i], iterations));
+        goto done;
+    }
+    for (size_t i = 0; i < COUNT(trials); ++i)
+        CHECK(run_trial(&trials[i]) == 0 && received(json_type_array));
+#endif
+
+    const char *const empty_field[] = {"api_key=offline", "s="};
+    const struct VendorQuery present_empty = {.search = ""};
+    expect(catalog, empty_field, COUNT(empty_field), "[]", 0);
+    CHECK(get_telematics_vendors(&present_empty) == 0 && received(json_type_array));
 
     expect(catalog, key_only, COUNT(key_only), "{\"vendors\":[]}", 0);
     CHECK(get_telematics_vendors(NULL) == 0 && received(json_type_object));

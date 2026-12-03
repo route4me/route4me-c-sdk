@@ -1643,6 +1643,8 @@ static int vendor_get(const char *endpoint, const struct vendor_filter *filters,
     if (!url)
         return ERR_CURL;
     struct curl_slist *headers = NULL;
+    struct byte_buffer filtered = {0};
+    bool first_filter = true;
     int result = ERR_CURL;
     for (size_t i = 0; i < count; ++i) {
         if (!filters[i].value)
@@ -1650,23 +1652,41 @@ static int vendor_get(const char *endpoint, const struct vendor_filter *filters,
         char *value = curl_easy_escape(curl, filters[i].value, 0);
         if (!value)
             goto done;
-        char *extended = curl_maprintf("%s&%s=%s", url, filters[i].name, value);
+        bool added;
+        if (first_filter) {
+            char *extended = curl_maprintf("%s&%s=%s", url, filters[i].name, value);
+            curl_free(url);
+            url = extended;
+            added = url != NULL;
+            first_filter = false;
+        } else {
+            if (url) {
+                added = append_text(&filtered, url);
+                curl_free(url);
+                url = NULL;
+                if (!added) {
+                    curl_free(value);
+                    goto done;
+                }
+            }
+            added = append_text(&filtered, "&") && append_text(&filtered, filters[i].name) &&
+                    append_text(&filtered, "=") && append_text(&filtered, value);
+        }
         curl_free(value);
-        if (!extended)
+        if (!added)
             goto done;
-        curl_free(url);
-        url = extended;
     }
     if (accept_json) {
         headers = curl_slist_append(NULL, "Accept: application/json");
         if (!headers)
             goto done;
     }
-    result = transfer_request(REQ_GET, url, NULL, NULL, headers, STRICT_JSON);
+    result = transfer_request(REQ_GET, filtered.memory ? filtered.memory : url, NULL, NULL, headers, STRICT_JSON);
     if (headers)
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
 done:
     curl_slist_free_all(headers);
+    free(filtered.memory);
     curl_free(url);
     return result;
 }
