@@ -183,6 +183,12 @@ static size_t read_http_resp(char *contents, size_t size, size_t nmemb, void *us
     return append_bytes(userp, contents, size, nmemb);
 }
 
+static bool append_text(struct byte_buffer *buffer, const char *text)
+{
+    size_t length = strlen(text);
+    return append_bytes(buffer, text, 1, length) == length;
+}
+
 static const char *json_payload(json_object *body)
 {
     return body ? json_object_to_json_string(body) : NULL;
@@ -525,13 +531,14 @@ int get_route_data_table_page(enum RouteDataTableSource source, const json_objec
                                           ROUTES_V5_URL "/fallback/paginate");
     if (!endpoint || (query && !json_object_is_type(query, json_type_object)))
         return ERR_PARAM;
-    if (!query)
+    if (!query || json_object_object_length(query) == 0)
         return route_table_request(REQ_GET, endpoint, NULL);
 
-    char *url = curl_maprintf("%s", endpoint);
-    if (!url)
+    struct byte_buffer url = {0};
+    if (!append_text(&url, endpoint))
         return ERR_CURL;
     int result = ERR_PARAM;
+    const char *separator = "?";
     json_object_object_foreach(query, name, value) {
         if (!*name || !strcmp(name, "api_key") ||
             strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789_") != strlen(name))
@@ -547,14 +554,19 @@ int get_route_data_table_page(enum RouteDataTableSource source, const json_objec
         }
         if (type == json_type_string && strlen(text) != (size_t)json_object_get_string_len(value))
             goto done;
-        if (!append_query_filter(&url, name, text)) {
+        char *escaped = curl_easy_escape(curl, text, 0);
+        bool added = escaped && append_text(&url, separator) && append_text(&url, name) &&
+                     append_text(&url, "=") && append_text(&url, escaped);
+        curl_free(escaped);
+        if (!added) {
             result = ERR_CURL;
             goto done;
         }
+        separator = "&";
     }
-    result = route_table_request(REQ_GET, url, NULL);
+    result = route_table_request(REQ_GET, url.memory, NULL);
 done:
-    curl_free(url);
+    free(url.memory);
     return result;
 }
 
@@ -1545,12 +1557,6 @@ int get_vehicles_by_state(const char *state)
     if (str_empty(state))
         return ERR_PARAM;
     return request_with_api_key(REQ_GET, VEHICLES_V5_URL "?show=", state, "&", NULL);
-}
-
-static bool append_text(struct byte_buffer *buffer, const char *text)
-{
-    size_t length = strlen(text);
-    return append_bytes(buffer, text, 1, length) == length;
 }
 
 static bool append_vehicle_sort(struct byte_buffer *url, size_t index, const struct VehicleSort *sort)

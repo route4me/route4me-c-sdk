@@ -158,6 +158,10 @@ static int measure_pages(enum RouteDataTableSource source, json_object *query)
         int result = measured_page(expected, source, query, 0, 0);
         if (result || !matched() || escapes != count)
             return 0;
+        if (count >= 16 && full_formats + growths > 16) {
+            fprintf(stderr, "Route page URL growth exceeded its bound for %zu fields\n", count);
+            return 0;
+        }
         printf("route_page source=%s fields=%zu url_bytes=%zu full_formats=%zu formatted_bytes=%zu "
                "growths=%zu escapes=%zu\n", label, count, used, full_formats, formatted_bytes, growths, escapes);
     }
@@ -168,7 +172,14 @@ static int measure_pages(enum RouteDataTableSource source, json_object *query)
     }
     if (measured_page(NULL, source, query, 0, count) != ERR_CURL || transfers || escapes != count)
         return 0;
-    return measured_page(expected, source, query, 0, 0) == 0 && matched();
+    if (measured_page(expected, source, query, 0, 0) != 0 || !matched())
+        return 0;
+    json_object *invalid = json_object_new_int(1);
+    if (!invalid || json_object_object_add(query, "api_key", invalid) != 0) {
+        json_object_put(invalid);
+        return 0;
+    }
+    return measured_page(NULL, source, query, 0, 0) == ERR_PARAM && !transfers;
 }
 
 int main(void)
