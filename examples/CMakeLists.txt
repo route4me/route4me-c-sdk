@@ -89,6 +89,9 @@ TARGET_LINK_LIBRARIES(GetActivityByType route4me)
 ADD_EXECUTABLE(GetAllUsers GetAllUsers.c)
 TARGET_LINK_LIBRARIES(GetAllUsers route4me)
 
+ADD_EXECUTABLE(AccountTeamReads AccountTeamReads.c)
+TARGET_LINK_LIBRARIES(AccountTeamReads route4me)
+
 ADD_EXECUTABLE(AuthenticateUser AuthenticateUser.c)
 TARGET_LINK_LIBRARIES(AuthenticateUser route4me)
 

@@ -413,6 +413,17 @@ int get_oa_activity_feed_event(const char *event_id);
 */
 int get_all_users(void);
 
+/** Read the V5 account profile using the configured API key as a bearer token.
+ * The returned object can include root_member_id and preferred_units.
+ */
+int get_account_profile(void);
+
+/** Read the V5 team user collection, available through the response getters. */
+int list_team_users(void);
+
+/** Read one V5 team user. The member ID must be positive. */
+int get_team_user(int64_t member_id);
+
 /** \brief Authenticate users
  * \param member data
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
