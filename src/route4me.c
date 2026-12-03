@@ -425,6 +425,7 @@ done:
 
 /* ROUTES */
 #define RECURRING_ROUTES_URL "https://wh.route4me.com/modules/api/v5.0/recurring-routes"
+#define ROUTES_V5_URL "https://wh.route4me.com/modules/api/v5.0/routes"
 
 static bool append_query_filter(char **url, const char *name, const char *value)
 {
@@ -440,6 +441,73 @@ static bool append_query_filter(char **url, const char *name, const char *value)
     curl_free(*url);
     *url = extended;
     return true;
+}
+
+static const char *route_table_url(enum RouteDataTableSource source, const char *regular,
+                                   const char *fallback)
+{
+    switch (source) {
+        case ROUTE_DATA_TABLE_DEFAULT: return regular;
+        case ROUTE_DATA_TABLE_FALLBACK: return fallback;
+        default: return NULL;
+    }
+}
+
+int get_route_data_table_config(enum RouteDataTableSource source)
+{
+    const char *url = route_table_url(source, ROUTES_V5_URL "/datatable/config",
+                                     ROUTES_V5_URL "/fallback/datatable/config");
+    if (!url)
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, url, NULL, "?", NULL);
+}
+
+int get_route_data_table_page(enum RouteDataTableSource source, const json_object *query)
+{
+    const char *endpoint = route_table_url(source, ROUTES_V5_URL "/paginate",
+                                          ROUTES_V5_URL "/fallback/paginate");
+    if (!endpoint || (query && !json_object_is_type(query, json_type_object)))
+        return ERR_PARAM;
+    if (!query)
+        return request_with_api_key(REQ_GET, endpoint, NULL, "?", NULL);
+
+    char *url = url_with_api_key(endpoint, NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_PARAM;
+    json_object_object_foreach(query, name, value) {
+        if (!*name || !strcmp(name, "api_key") ||
+            strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789_") != strlen(name))
+            goto done;
+        enum json_type type = json_object_get_type(value);
+        if (type != json_type_string && type != json_type_int && type != json_type_boolean)
+            goto done;
+        const char *text = type == json_type_boolean ? (json_object_get_boolean(value) ? "1" : "0") :
+                                                      json_object_get_string(value);
+        if (!text) {
+            result = ERR_CURL;
+            goto done;
+        }
+        if (type == json_type_string && strlen(text) != (size_t)json_object_get_string_len(value))
+            goto done;
+        if (!append_query_filter(&url, name, text)) {
+            result = ERR_CURL;
+            goto done;
+        }
+    }
+    result = transfer_request(REQ_GET, url, NULL, NULL, NULL, true);
+done:
+    curl_free(url);
+    return result;
+}
+
+int get_route_data_table(enum RouteDataTableSource source, const char *filters_json)
+{
+    const char *url = route_table_url(source, ROUTES_V5_URL "/datatable",
+                                     ROUTES_V5_URL "/fallback/datatable");
+    if (!url || str_empty(filters_json))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, url, NULL, "?", filters_json);
 }
 
 int get_schedule_calendar(const struct ScheduleCalendarQuery *query)
