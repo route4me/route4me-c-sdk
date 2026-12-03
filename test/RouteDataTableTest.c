@@ -1,7 +1,9 @@
 #include <curl/curl.h>
+#include <curl/mprintf.h>
 #include <route4me.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define ROUTES "https://wh.route4me.com/modules/api/v5.0/routes"
@@ -13,6 +15,37 @@ static void *writer_data;
 static struct curl_slist *headers;
 static int transfers, mismatch, post;
 static char reply[] = "{\"data\":[{\"route_id\":\"a\"}]}";
+static int building_page;
+static size_t full_formats, formatted_bytes, growths, escapes, fail_growth, fail_escape;
+
+char *__wrap_curl_maprintf(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    char *result = curl_mvaprintf(format, args);
+    va_end(args);
+    if (building_page && result && !strncmp(result, ROUTES "/", sizeof(ROUTES))) {
+        ++full_formats;
+        formatted_bytes += strlen(result);
+    }
+    return result;
+}
+
+void *__real_realloc(void *, size_t);
+void *__wrap_realloc(void *ptr, size_t size)
+{
+    if (building_page && ++growths == fail_growth)
+        return NULL;
+    return __real_realloc(ptr, size);
+}
+
+char *__real_curl_easy_escape(CURL *, const char *, int);
+char *__wrap_curl_easy_escape(CURL *handle, const char *value, int length)
+{
+    if (building_page && ++escapes == fail_escape)
+        return NULL;
+    return __real_curl_easy_escape(handle, value, length);
+}
 
 static void expect(const char *endpoint, const char *payload)
 {
@@ -30,7 +63,10 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
     va_list args;
     va_start(args, option);
     switch (option) {
-        case CURLOPT_URL: url = va_arg(args, const char *); break;
+        case CURLOPT_URL:
+            url = va_arg(args, const char *);
+            building_page = 0;
+            break;
         case CURLOPT_POST: post = va_arg(args, long) != 0; break;
         case CURLOPT_POSTFIELDS: body = va_arg(args, const char *); break;
         case CURLOPT_WRITEFUNCTION: writer = va_arg(args, curl_write_callback); break;
@@ -79,6 +115,62 @@ static int matched(void)
     result = 1; goto done; \
 } } while (0)
 
+static int measured_page(const char *expected, enum RouteDataTableSource source, json_object *query,
+                         size_t reject_growth, size_t reject_escape)
+{
+    expect(expected, NULL);
+    full_formats = formatted_bytes = growths = escapes = 0;
+    fail_growth = reject_growth;
+    fail_escape = reject_escape;
+    building_page = 1;
+    int result = get_route_data_table_page(source, query);
+    building_page = 0;
+    return result;
+}
+
+static int measure_pages(enum RouteDataTableSource source, json_object *query)
+{
+    const char *endpoint = source == ROUTE_DATA_TABLE_DEFAULT ? ROUTES "/paginate" : ROUTES "/fallback/paginate";
+    const char *label = source == ROUTE_DATA_TABLE_DEFAULT ? "regular" : "fallback";
+    const size_t sizes[] = {0, 1, 4, 16, 64, 257};
+    const char *const raw[] = {"", "North & East/%", "42", "caf\xc3\xa9"};
+    const char *const encoded[] = {"", "North%20%26%20East%2F%25", "42", "caf%C3%A9"};
+    char expected[17000];
+    size_t used = strlen(endpoint), count = 0;
+    memcpy(expected, endpoint, used + 1);
+    for (size_t s = 0; s < sizeof(sizes) / sizeof(sizes[0]); ++s) {
+        while (count < sizes[s]) {
+            char name[24];
+            snprintf(name, sizeof(name), "field_%zu", count);
+            size_t pattern = count % 4;
+            json_object *value = json_object_new_string(raw[pattern]);
+            if (!value || json_object_object_add(query, name, value) != 0) {
+                json_object_put(value);
+                return 0;
+            }
+            int len = snprintf(expected + used, sizeof(expected) - used, "%c%s=%s",
+                               count ? '&' : '?', name, encoded[pattern]);
+            if (len < 0 || (size_t)len >= sizeof(expected) - used)
+                return 0;
+            used += (size_t)len;
+            ++count;
+        }
+        int result = measured_page(expected, source, query, 0, 0);
+        if (result || !matched() || escapes != count)
+            return 0;
+        printf("route_page source=%s fields=%zu url_bytes=%zu full_formats=%zu formatted_bytes=%zu "
+               "growths=%zu escapes=%zu\n", label, count, used, full_formats, formatted_bytes, growths, escapes);
+    }
+    size_t successful_growths = growths;
+    for (size_t i = 1; i <= successful_growths; ++i) {
+        if (measured_page(NULL, source, query, i, 0) != ERR_CURL || transfers || growths != i)
+            return 0;
+    }
+    if (measured_page(NULL, source, query, 0, count) != ERR_CURL || transfers || escapes != count)
+        return 0;
+    return measured_page(expected, source, query, 0, 0) == 0 && matched();
+}
+
 int main(void)
 {
     char key[] = "offline";
@@ -86,9 +178,15 @@ int main(void)
     const char query_text[] = "{\"page\":2,\"query\":\"North & West\",\"notes\":false,\"directions\":true}";
     json_object *query = json_tokener_parse(query_text);
     json_object *invalid = NULL;
+    json_object *many = NULL;
     int result = 0;
     init(key, 0);
     CHECK(query);
+    many = json_object_new_object();
+    CHECK(many && measure_pages(ROUTE_DATA_TABLE_DEFAULT, many));
+    json_object_put(many);
+    many = json_object_new_object();
+    CHECK(many && measure_pages(ROUTE_DATA_TABLE_FALLBACK, many));
 
     expect(ROUTES "/datatable/config", NULL);
     CHECK(get_route_data_table_config(ROUTE_DATA_TABLE_DEFAULT) == 0 && matched());
@@ -129,6 +227,7 @@ int main(void)
     CHECK(get_route_data_table_config(ROUTE_DATA_TABLE_DEFAULT) == ERR_PARAM);
     CHECK(transfers == 0 && !mismatch);
 done:
+    json_object_put(many);
     json_object_put(invalid);
     json_object_put(query);
     cleanUp();
