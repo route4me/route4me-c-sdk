@@ -48,7 +48,8 @@ enum ReqType {
     REQ_GET,
     REQ_POST,
     REQ_PUT,
-    REQ_DELETE
+    REQ_DELETE,
+    REQ_PATCH
 };
 
 enum
@@ -606,6 +607,51 @@ int remove_config(const char *key);
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
 int get_vehicles(const struct Limit* pLimit);
+
+/** Optional telematics vendor query fields. Zero-initialize this structure
+ * before assigning filters. NULL strings are omitted. vendor_ids contains
+ * comma-separated vendor IDs. A non-NULL is_integrated points to 0 or 1.
+ * Zero omits a pagination field; supplied page and per_page must be positive.
+ */
+struct VendorQuery {
+    const char *vendor_id;
+    const char *search;
+    const char *feature;
+    const char *size;
+    const char *country;
+    const char *vendor_ids;
+    const int *is_integrated;
+    int page;
+    int per_page;
+};
+
+/** Read the telematics vendor directory. Pass NULL for the unfiltered list. */
+int get_telematics_vendors(const struct VendorQuery *query);
+
+/** Read the OA vendor list. The response is available through the SDK getters. */
+int get_oa_vendors(void);
+
+/** Read telematics connections using a nonempty connection API token. */
+int get_telematics_connections(const char *api_token);
+
+/** List V5 vehicle profiles. Set with_pagination to 0 or 1 and pass positive
+ * page and per_page values. The result is available through the response getters.
+ */
+int list_vehicle_profiles(int with_pagination, int page, int per_page);
+
+/** Create a V5 vehicle profile from the caller's nonempty JSON body. */
+int create_vehicle_profile(const char *json_body);
+
+/** Read a V5 vehicle profile by ID. The ID is encoded as one URL path segment.
+ * Missing, empty, "." and ".." IDs return ERR_PARAM for all profile operations.
+ */
+int get_vehicle_profile(const char *id);
+
+/** Update supplied profile fields using PATCH and the caller's nonempty JSON body. */
+int update_vehicle_profile(const char *id, const char *json_body);
+
+/** Delete a V5 vehicle profile by ID. */
+int delete_vehicle_profile(const char *id);
 
 /** \brief Preview file
  * \param id

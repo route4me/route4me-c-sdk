@@ -2,6 +2,9 @@
 ADD_EXECUTABLE(GetVehicles GetVehicles.c)
 TARGET_LINK_LIBRARIES(GetVehicles route4me)
 
+ADD_EXECUTABLE(VehicleProfiles VehicleProfiles.c)
+TARGET_LINK_LIBRARIES(VehicleProfiles route4me)
+
 ADD_EXECUTABLE(RouteStatus RouteStatus.c)
 TARGET_LINK_LIBRARIES(RouteStatus route4me)
 
@@ -91,6 +94,9 @@ TARGET_LINK_LIBRARIES(AuthenticateUser route4me)
 
 ADD_EXECUTABLE(AssetTracking AssetTracking.c)
 TARGET_LINK_LIBRARIES(AssetTracking route4me)
+
+ADD_EXECUTABLE(TelematicsVendors TelematicsVendors.c)
+TARGET_LINK_LIBRARIES(TelematicsVendors route4me)
 
 ADD_EXECUTABLE(GetStreetAddress GetStreetAddress.c)
 TARGET_LINK_LIBRARIES(GetStreetAddress route4me)

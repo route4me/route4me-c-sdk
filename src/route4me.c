@@ -209,7 +209,8 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
               curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload);
             break;
         case REQ_PUT:
-            curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT");
+        case REQ_PATCH:
+            curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method == REQ_PATCH ? "PATCH" : "PUT");
             if (payload != NULL)
             {
               curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload);
@@ -314,6 +315,11 @@ static int request(enum ReqType method, const char *service_path, json_object *p
                    const char *payload, const char *altUrl)
 {
     return perform_request(method, service_path, props, payload, altUrl, NULL, NULL);
+}
+
+static int valid_path_id(const char *id)
+{
+    return !str_empty(id) && strcmp(id, ".") != 0 && strcmp(id, "..") != 0;
 }
 
 /* The SDK supplies the prefix and separator; escape caller-provided values. */
@@ -988,7 +994,7 @@ int get_oa_activity_feed(int64_t from_ts, int64_t trim_ts)
 
 int get_oa_activity_feed_event(const char *event_id)
 {
-    if (str_empty(event_id) || strcmp(event_id, ".") == 0 || strcmp(event_id, "..") == 0)
+    if (!valid_path_id(event_id))
         return ERR_PARAM;
     return request_with_api_key(REQ_GET, "https://oa.route4me.com/api/v1/feed/event/",
                                 event_id, "?", NULL);
@@ -1145,6 +1151,49 @@ int remove_avoidance_zone(const char *id)
 }
 
 /* VEHICLES */
+#define VEHICLE_PROFILES_URL "https://wh.route4me.com/modules/api/v5.0/vehicle-profiles"
+
+int list_vehicle_profiles(int with_pagination, int page, int per_page)
+{
+    if ((with_pagination != 0 && with_pagination != 1) || page <= 0 || per_page <= 0)
+        return ERR_PARAM;
+    char *prefix = curl_maprintf(VEHICLE_PROFILES_URL "?with_pagination=%d&page=%d&per_page=%d",
+                                 with_pagination, page, per_page);
+    if (!prefix)
+        return ERR_CURL;
+    int result = request_with_api_key(REQ_GET, prefix, NULL, "&", NULL);
+    curl_free(prefix);
+    return result;
+}
+
+int create_vehicle_profile(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, VEHICLE_PROFILES_URL, NULL, "?", json_body);
+}
+
+int get_vehicle_profile(const char *id)
+{
+    if (!valid_path_id(id))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, VEHICLE_PROFILES_URL "/", id, "?", NULL);
+}
+
+int update_vehicle_profile(const char *id, const char *json_body)
+{
+    if (!valid_path_id(id) || str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_PATCH, VEHICLE_PROFILES_URL "/", id, "?", json_body);
+}
+
+int delete_vehicle_profile(const char *id)
+{
+    if (!valid_path_id(id))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_DELETE, VEHICLE_PROFILES_URL "/", id, "?", NULL);
+}
+
 int get_vehicles(const struct Limit* pLimit)
 {
     json_object* props = json_object_new_object();  
@@ -1155,6 +1204,84 @@ int get_vehicles(const struct Limit* pLimit)
        json_object_object_add(props, "limit", json_object_new_int(pLimit->limit));
     }
     return request(REQ_GET, VEHICLES_SERVICE, props, NULL, NULL);
+}
+
+struct vendor_filter {
+    const char *name;
+    const char *value;
+};
+
+static int vendor_get(const char *endpoint, const struct vendor_filter *filters,
+                      size_t count, bool accept_json)
+{
+    char *key = curl_easy_escape(curl, m_key, 0);
+    if (!key)
+        return ERR_CURL;
+    char *url = curl_maprintf("%s?api_key=%s", endpoint, key);
+    curl_free(key);
+    if (!url)
+        return ERR_CURL;
+    struct curl_slist *headers = NULL;
+    int result = ERR_CURL;
+    for (size_t i = 0; i < count; ++i) {
+        if (!filters[i].value)
+            continue;
+        char *value = curl_easy_escape(curl, filters[i].value, 0);
+        if (!value)
+            goto done;
+        char *extended = curl_maprintf("%s&%s=%s", url, filters[i].name, value);
+        curl_free(value);
+        if (!extended)
+            goto done;
+        curl_free(url);
+        url = extended;
+    }
+    if (accept_json) {
+        headers = curl_slist_append(NULL, "Accept: application/json");
+        if (!headers)
+            goto done;
+    }
+    result = transfer_request(REQ_GET, url, NULL, NULL, headers, true);
+    if (headers)
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+done:
+    curl_slist_free_all(headers);
+    curl_free(url);
+    return result;
+}
+
+int get_telematics_vendors(const struct VendorQuery *query)
+{
+    const char *endpoint = "https://telematics.route4me.com/api/vendors.php";
+    if (!query)
+        return vendor_get(endpoint, NULL, 0, false);
+    if (query->page < 0 || query->per_page < 0 ||
+        (query->is_integrated && *query->is_integrated != 0 && *query->is_integrated != 1))
+        return ERR_PARAM;
+
+    char page[sizeof(int) * CHAR_BIT + 1], per_page[sizeof(int) * CHAR_BIT + 1];
+    snprintf(page, sizeof(page), "%d", query->page);
+    snprintf(per_page, sizeof(per_page), "%d", query->per_page);
+    const struct vendor_filter filters[] = {
+        {"vendor_id", query->vendor_id}, {"s", query->search}, {"feature", query->feature},
+        {"size", query->size}, {"country", query->country}, {"vendors", query->vendor_ids},
+        {"is_integrated", query->is_integrated ? (*query->is_integrated ? "1" : "0") : NULL},
+        {"page", query->page ? page : NULL}, {"per_page", query->per_page ? per_page : NULL}
+    };
+    return vendor_get(endpoint, filters, sizeof(filters) / sizeof(filters[0]), false);
+}
+
+int get_oa_vendors(void)
+{
+    return vendor_get("https://oa.route4me.com/api/v1/vendors", NULL, 0, true);
+}
+
+int get_telematics_connections(const char *api_token)
+{
+    if (str_empty(api_token))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, "https://api.route4me.com/api.v4/telematics/connections.php?api_token=",
+                                api_token, "&", NULL);
 }
 
 /* ORDERS */
@@ -1360,14 +1487,9 @@ int create_automatic_territories_job(const char *json_body)
     return request_with_api_key(REQ_POST, AUTOMATIC_TERRITORIES_URL, NULL, "?", json_body);
 }
 
-static int valid_territory_job_id(const char *id)
-{
-    return !str_empty(id) && strcmp(id, ".") != 0 && strcmp(id, "..") != 0;
-}
-
 int get_automatic_territories_job_status(const char *job_id)
 {
-    if (!valid_territory_job_id(job_id))
+    if (!valid_path_id(job_id))
         return ERR_PARAM;
     return request_with_api_key(REQ_GET, AUTOMATIC_TERRITORIES_URL "/job-tracker/status/",
                              job_id, "?", NULL);
@@ -1375,7 +1497,7 @@ int get_automatic_territories_job_status(const char *job_id)
 
 int get_automatic_territories_job_result(const char *job_id)
 {
-    if (!valid_territory_job_id(job_id))
+    if (!valid_path_id(job_id))
         return ERR_PARAM;
     return request_with_api_key(REQ_GET, AUTOMATIC_TERRITORIES_URL "/job-tracker/result/",
                              job_id, "?", NULL);
