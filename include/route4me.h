@@ -248,6 +248,49 @@ int reoptimize(const char *opt_id);
 */
 int get_optimization(const char* optimization_problem_id);
 
+/** Fetches an optimization with wait_for_final_state=1.
+ * The complete result is available through getJSONResponse(). To obtain the
+ * first route ID, read routes[0].route_id after checking that routes is a
+ * nonempty array. The response can contain no routes. Response pointers remain
+ * borrowed from the SDK. Existing get_optimization() does not wait.
+ * Returns ERR_PARAM for a NULL or empty ID; otherwise returns the request status.
+ */
+int get_optimization_final_state(const char *id);
+
+/** Fetches a hybrid optimization for target_date_string (yyyy-MM-dd).
+ * timezone_offset_minutes is the signed local timezone offset in minutes;
+ * zero is sent explicitly. The complete result is available through the
+ * response getters. A NULL or empty date returns ERR_PARAM.
+ */
+int get_hybrid_optimization(const char *target_date_string, int timezone_offset_minutes);
+
+/** Adds order addresses to an optimization.
+ * body is the caller-owned JSON request containing addresses and parameters;
+ * it is sent unchanged with Content-Type application/json. redirect must be
+ * 0 or 1. NULL or empty id/body, or an invalid redirect, returns ERR_PARAM.
+ * The optimization response is available through the response getters.
+ */
+int add_order_to_optimization(const char *id, const char *body, int redirect);
+
+/** Predicts optimization time from a caller-owned JSON request body, normally
+ * containing addresses and parameters. Sends the body unchanged as JSON to
+ * predict-optimization-time.php. Read the time-prediction array from the
+ * response getters. A NULL or empty body returns ERR_PARAM.
+ */
+int predict_optimization_time(const char *body);
+
+/** Alias of predict_optimization_time(), using the same endpoint and result. */
+int get_optimization_prediction(const char *body);
+
+/** Updates a destination in an optimization.
+ * id and destination_id identify the optimization and destination in the URL
+ * query. The caller-owned JSON body supplies the address fields to update and
+ * is sent unchanged with Content-Type application/json. The full optimization
+ * response remains available through the response getters. Any NULL or empty
+ * required string returns ERR_PARAM.
+ */
+int update_optimization_destination(const char *id, const char *destination_id, const char *body);
+
 /** \brief Returns optimization problem.
 * \param states list of addresses for the optimization problem
 * \param offset

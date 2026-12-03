@@ -56,6 +56,9 @@ TARGET_LINK_LIBRARIES(GetOptimization route4me)
 ADD_EXECUTABLE(GetOptimizations GetOptimizations.c)
 TARGET_LINK_LIBRARIES(GetOptimizations route4me)
 
+ADD_EXECUTABLE(OptimizationCapabilities OptimizationCapabilities.c)
+TARGET_LINK_LIBRARIES(OptimizationCapabilities route4me)
+
 ADD_EXECUTABLE(RemoveOptimization RemoveOptimization.c)
 TARGET_LINK_LIBRARIES(RemoveOptimization route4me)
 
