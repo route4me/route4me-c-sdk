@@ -96,6 +96,21 @@ cmake --build build
 
 The archive is written under `build/lib` with single-configuration generators. Projects using `add_subdirectory` can link to the `route4me` target to inherit its include paths and link dependencies. To build the examples, set `-DROUTE4ME_BUILD_EXAMPLES=ON`.
 
+### Smaller executables on Linux
+
+With GCC and GNU ld on Linux, an application using `add_subdirectory` can ask the linker to discard unused SDK functions and data. Apply the compiler options to the SDK target and enable section garbage collection on each executable that needs it.
+
+```cmake
+add_subdirectory(path/to/route4me-c-sdk route4me-build)
+target_compile_options(route4me PRIVATE -ffunction-sections -fdata-sections)
+
+add_executable(my_app main.c)
+target_link_libraries(my_app PRIVATE route4me)
+target_link_options(my_app PRIVATE "LINKER:--gc-sections")
+```
+
+In a Linux Release build with shared libcurl and json-c, this reduced the single-route example from 79,088 to 23,584 bytes and grew the SDK archive from 125,234 to 180,586 bytes. Savings depend on the operations linked and the toolchain. [Consumer measurements](https://github.com/route4me/route4me-c-sdk/issues/121)
+
 ### Tests and toolchain
 
 The test build requires pkg-config and cmocka 2.0.2 or newer. Offline tests exercise string utilities and, on Linux with a linker supporting `--wrap`, verify street URLs and serialized order bodies without contacting the API.

@@ -15,3 +15,9 @@ ctest --test-dir "$build" -L offline --no-tests=error --output-on-failure
 sed -n '/^[a-z]* sorts=[0-9][0-9]* url_bytes=/p' "$build/Testing/Temporary/LastTest.log"
 sed -n '/^route_page source=/p' "$build/Testing/Temporary/LastTest.log"
 sed -n '/^VENDOR_COUNTERS /p' "$build/Testing/Temporary/LastTest.log"
+
+# Exercise request behavior with the downstream executable size configuration.
+cmake -S ci/consumer-footprint -B "$build/consumer" -G Ninja -DCMAKE_C_COMPILER=gcc \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$prefix" -DBUILD_TESTING=OFF
+cmake --build "$build/consumer"
+ctest --test-dir "$build/consumer" --no-tests=error --output-on-failure
