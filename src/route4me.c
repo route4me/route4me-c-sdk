@@ -1002,6 +1002,38 @@ int get_oa_activity_feed_event(const char *event_id)
 }
 
 /* USERS */
+#define TEAM_USERS_URL "https://wh.route4me.com/modules/api/v5.0/team/users"
+
+int get_account_profile(void)
+{
+    if (!*m_key || strpbrk(m_key, "\r\n"))
+        return ERR_PARAM;
+    char authorization[sizeof("Authorization: Bearer ") + sizeof(m_key)];
+    snprintf(authorization, sizeof(authorization), "Authorization: Bearer %s", m_key);
+    struct curl_slist *headers = curl_slist_append(NULL, authorization);
+    if (!headers)
+        return ERR_CURL;
+    int result = transfer_request(REQ_GET, "https://wh.route4me.com/modules/api/v5.0/profile-api",
+                                  NULL, NULL, headers, true);
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+    curl_slist_free_all(headers);
+    return result;
+}
+
+int list_team_users(void)
+{
+    return request_with_api_key(REQ_GET, TEAM_USERS_URL, NULL, "?", NULL);
+}
+
+int get_team_user(int64_t member_id)
+{
+    if (member_id <= 0)
+        return ERR_PARAM;
+    char id[sizeof(int64_t) * CHAR_BIT + 1];
+    snprintf(id, sizeof(id), "%" PRId64, member_id);
+    return request_with_api_key(REQ_GET, TEAM_USERS_URL "/", id, "?", NULL);
+}
+
 int get_all_users(void)
 {
     json_object* props = json_object_new_object();
