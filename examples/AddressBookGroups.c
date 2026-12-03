@@ -1,0 +1,39 @@
+#include <route4me.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int main(int argc, char **argv)
+{
+    char *key = getenv("ROUTE4ME_API_KEY");
+    if (!key || !*key || strlen(key) >= 100) {
+        fputs("Set ROUTE4ME_API_KEY to a nonempty key shorter than 100 bytes.\n", stderr);
+        return EXIT_FAILURE;
+    }
+
+    init(key, 0);
+    int result = ERR_PARAM;
+    if (argc == 2 && !strcmp(argv[1], "contacts"))
+        result = get_all_address_book_contacts(NULL);
+    else if (argc == 2 && !strcmp(argv[1], "list"))
+        result = list_address_book_groups(NULL);
+    else if (argc == 3 && !strcmp(argv[1], "get"))
+        result = get_address_book_group(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "create"))
+        result = create_address_book_group(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "update"))
+        result = update_address_book_group(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "delete"))
+        result = remove_address_book_group(argv[2]);
+
+    if (result == ERR_PARAM)
+        fputs("Usage: AddressBookGroups contacts | list | get GROUP_ID\n"
+              "       AddressBookGroups create GROUP_JSON | update GROUP_JSON | delete GROUP_ID\n"
+              "Include group_id in the JSON object for an update.\n", stderr);
+    else if (result)
+        fprintf(stderr, "Address book request failed (SDK error %d).\n", result);
+    else if (getRawResponse())
+        puts(getRawResponse());
+    cleanUp();
+    return result == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}

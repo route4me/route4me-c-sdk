@@ -167,6 +167,9 @@ TARGET_LINK_LIBRARIES(TerritoryOperations route4me)
 ADD_EXECUTABLE(GetContacts GetContacts.c)
 TARGET_LINK_LIBRARIES(GetContacts route4me)
 
+ADD_EXECUTABLE(AddressBookGroups AddressBookGroups.c)
+TARGET_LINK_LIBRARIES(AddressBookGroups route4me)
+
 ADD_EXECUTABLE(RemoveAddressFromOptimization RemoveAddressFromOptimization.c)
 TARGET_LINK_LIBRARIES(RemoveAddressFromOptimization route4me)
 

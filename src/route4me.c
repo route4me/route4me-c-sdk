@@ -610,8 +610,7 @@ int set_gps(json_object* props)
     return request(REQ_POST, GPS_HOST, props, "{}", NULL);
 }
 
-/* OPTIMIZATIONS */
-static int add_optimization_parameter(json_object *props, const char *name, json_object *value)
+static int add_json_member(json_object *props, const char *name, json_object *value)
 {
     if (!value)
         return 0;
@@ -622,13 +621,14 @@ static int add_optimization_parameter(json_object *props, const char *name, json
     return 1;
 }
 
+/* OPTIMIZATIONS */
 static json_object *optimization_query(const char *id)
 {
     json_object *props = json_object_new_object();
     if (!props)
         return NULL;
-    if (!add_optimization_parameter(props, "api_key", json_object_new_string(m_key)) ||
-        (id && !add_optimization_parameter(props, "optimization_problem_id", json_object_new_string(id)))) {
+    if (!add_json_member(props, "api_key", json_object_new_string(m_key)) ||
+        (id && !add_json_member(props, "optimization_problem_id", json_object_new_string(id)))) {
         json_object_put(props);
         return NULL;
     }
@@ -702,7 +702,7 @@ int get_optimization_final_state(const char *id)
     json_object *props = optimization_query(id);
     if (!props)
         return ERR_CURL;
-    if (!add_optimization_parameter(props, "wait_for_final_state", json_object_new_int(1))) {
+    if (!add_json_member(props, "wait_for_final_state", json_object_new_int(1))) {
         json_object_put(props);
         return ERR_CURL;
     }
@@ -716,8 +716,8 @@ int get_hybrid_optimization(const char *target_date_string, int timezone_offset_
     json_object *props = optimization_query(NULL);
     if (!props)
         return ERR_CURL;
-    if (!add_optimization_parameter(props, "target_date_string", json_object_new_string(target_date_string)) ||
-        !add_optimization_parameter(props, "timezone_offset_minutes", json_object_new_int(timezone_offset_minutes))) {
+    if (!add_json_member(props, "target_date_string", json_object_new_string(target_date_string)) ||
+        !add_json_member(props, "timezone_offset_minutes", json_object_new_int(timezone_offset_minutes))) {
         json_object_put(props);
         return ERR_CURL;
     }
@@ -731,7 +731,7 @@ int add_order_to_optimization(const char *id, const char *body, int redirect)
     json_object *props = optimization_query(id);
     if (!props)
         return ERR_CURL;
-    if (!add_optimization_parameter(props, "redirect", json_object_new_int(redirect))) {
+    if (!add_json_member(props, "redirect", json_object_new_int(redirect))) {
         json_object_put(props);
         return ERR_CURL;
     }
@@ -758,7 +758,7 @@ int update_optimization_destination(const char *id, const char *destination_id, 
     json_object *props = optimization_query(id);
     if (!props)
         return ERR_CURL;
-    if (!add_optimization_parameter(props, "route_destination_id", json_object_new_string(destination_id))) {
+    if (!add_json_member(props, "route_destination_id", json_object_new_string(destination_id))) {
         json_object_put(props);
         return ERR_CURL;
     }
@@ -1462,6 +1462,63 @@ int remove_territory(const char *id)
 }
 
 /* ADDRESS BOOK */
+#define ADDRESS_BOOK_GROUP_URL "https://api.route4me.com/api.v4/address_book_group.php"
+
+int list_address_book_groups(const struct Limit *page)
+{
+    if (!page)
+        return request_with_api_key(REQ_GET, ADDRESS_BOOK_GROUP_URL, NULL, "?", NULL);
+    if (page->offset < 0 || page->limit <= 0)
+        return ERR_PARAM;
+
+    char *prefix = curl_maprintf(ADDRESS_BOOK_GROUP_URL "?offset=%d&limit=%d",
+                                 page->offset, page->limit);
+    if (!prefix)
+        return ERR_CURL;
+    int result = request_with_api_key(REQ_GET, prefix, NULL, "&", NULL);
+    curl_free(prefix);
+    return result;
+}
+
+int get_address_book_group(const char *group_id)
+{
+    if (str_empty(group_id))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, ADDRESS_BOOK_GROUP_URL "?group_id=", group_id, "&", NULL);
+}
+
+int create_address_book_group(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, ADDRESS_BOOK_GROUP_URL, NULL, "?", json_body);
+}
+
+int update_address_book_group(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_PUT, ADDRESS_BOOK_GROUP_URL, NULL, "?", json_body);
+}
+
+int remove_address_book_group(const char *group_id)
+{
+    if (str_empty(group_id))
+        return ERR_PARAM;
+    json_object *body = json_object_new_object();
+    if (!body)
+        return ERR_CURL;
+
+    int result = ERR_CURL;
+    if (add_json_member(body, "group_id", json_object_new_string(group_id))) {
+        const char *payload = json_payload(body);
+        if (payload)
+            result = request_with_api_key(REQ_DELETE, ADDRESS_BOOK_GROUP_URL, NULL, "?", payload);
+    }
+    json_object_put(body);
+    return result;
+}
+
 int add_address_book_contact(const char *json_body)
 {
     json_object* props = json_object_new_object();
@@ -1489,11 +1546,19 @@ int get_address_book_contacts(const char *id)
 
 int get_all_address_book_contacts(const struct Limit *pLimit)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "limit", json_object_new_int(pLimit->limit));
-    json_object_object_add(props, "offset", json_object_new_int(pLimit->offset));
-    return request(REQ_GET, ADDRESS_BOOK_HOST, props, NULL, NULL);
+    json_object *props = json_object_new_object();
+    if (!props)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (!add_json_member(props, "api_key", json_object_new_string(m_key)))
+        goto done;
+    if (pLimit && (!add_json_member(props, "limit", json_object_new_int(pLimit->limit)) ||
+                   !add_json_member(props, "offset", json_object_new_int(pLimit->offset))))
+        goto done;
+    result = request(REQ_GET, ADDRESS_BOOK_HOST, props, NULL, NULL);
+done:
+    json_object_put(props);
+    return result;
 }
 
 int update_address_book_contact(const char *id, const char *json_body)

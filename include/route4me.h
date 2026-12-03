@@ -713,11 +713,8 @@ int get_address_book_contacts(const char* id);
 */
 int get_address_book_by_text(const char* text, const struct Limit* pLimit);
 
-/** \brief Get address book contacts
- * \param text
-* \return \c 0 if the response was successfully received, \c error code if an error occurred.
-*/
-int get_all_address_book_contacts(const struct Limit*);
+/** List address book contacts. Pass NULL to omit limit and offset. */
+int get_all_address_book_contacts(const struct Limit *pLimit);
 
 /** \brief Update address book contact
  * \param id
@@ -731,6 +728,22 @@ int update_address_book_contact(const char* id, const char* json_body);
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
 int remove_address_book_contact(const char* id);
+
+/** List address book groups. Pass NULL to omit pagination, or supply a
+ * nonnegative offset and a positive limit. */
+int list_address_book_groups(const struct Limit *page);
+
+/** Get an address book group by ID. */
+int get_address_book_group(const char *group_id);
+
+/** Create an address book group from a JSON document containing its properties. */
+int create_address_book_group(const char *json_body);
+
+/** Update an address book group. Include group_id in the JSON document. */
+int update_address_book_group(const char *json_body);
+
+/** Remove the specified address book group. */
+int remove_address_book_group(const char *group_id);
 
 /** \brief Deserialize JSON file to string
  * \param input - file
