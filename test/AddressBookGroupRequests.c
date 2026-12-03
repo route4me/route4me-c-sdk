@@ -1,0 +1,153 @@
+#include <curl/curl.h>
+#include <route4me.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#define GROUPS "https://api.route4me.com/api.v4/address_book_group.php"
+#define CONTACTS "https://www.route4me.com/api.v4/address_book.php"
+#define KEY "api_key=offline"
+
+static const char *url, *verb, *body, *reply;
+static const char *expected_url, *alternate_url, *expected_verb, *expected_body;
+static struct curl_slist *headers;
+static curl_write_callback writer;
+static void *writer_data;
+static int transfers, mismatch;
+
+static void expect(const char *first, const char *alternate, const char *method,
+                   const char *payload, const char *response)
+{
+    expected_url = first;
+    alternate_url = alternate;
+    expected_verb = method;
+    expected_body = payload;
+    reply = response;
+    url = body = NULL;
+    verb = "GET";
+    headers = NULL;
+    writer = NULL;
+    writer_data = NULL;
+    transfers = mismatch = 0;
+}
+
+CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
+{
+    (void)handle;
+    va_list args;
+    va_start(args, option);
+    switch (option) {
+        case CURLOPT_URL: url = va_arg(args, const char *); break;
+        case CURLOPT_CUSTOMREQUEST: verb = va_arg(args, const char *); break;
+        case CURLOPT_POST: if (va_arg(args, long)) verb = "POST"; break;
+        case CURLOPT_POSTFIELDS: body = va_arg(args, const char *); break;
+        case CURLOPT_HTTPHEADER: headers = va_arg(args, struct curl_slist *); break;
+        case CURLOPT_WRITEFUNCTION: writer = va_arg(args, curl_write_callback); break;
+        case CURLOPT_WRITEDATA: writer_data = va_arg(args, void *); break;
+        default: break;
+    }
+    va_end(args);
+    return CURLE_OK;
+}
+
+static int matches_delete_body(void)
+{
+    json_object *payload = json_tokener_parse(body);
+    json_object *id = NULL;
+    int matches = json_object_is_type(payload, json_type_object) &&
+                  json_object_object_length(payload) == 1 &&
+                  json_object_object_get_ex(payload, "group_id", &id) &&
+                  json_object_is_type(id, json_type_string) &&
+                  strcmp(json_object_get_string(id), expected_body) == 0;
+    json_object_put(payload);
+    return matches;
+}
+
+CURLcode __wrap_curl_easy_perform(CURL *handle)
+{
+    (void)handle;
+    ++transfers;
+    if (!expected_url || !url || !verb || strcmp(verb, expected_verb) ||
+        (strcmp(url, expected_url) && (!alternate_url || strcmp(url, alternate_url))))
+        mismatch = 1;
+    if (expected_body) {
+        if (!headers || headers->next || !headers->data ||
+            strcmp(headers->data, "Content-Type: application/json") || !body)
+            mismatch = 1;
+        else if (!strcmp(expected_verb, "DELETE") ? !matches_delete_body() : strcmp(body, expected_body) != 0)
+            mismatch = 1;
+    } else if (headers || body) {
+        mismatch = 1;
+    }
+    if (!writer || !reply) {
+        mismatch = 1;
+        return CURLE_OK;
+    }
+    size_t length = strlen(reply);
+    if (writer((char *)reply, 1, length, writer_data) != length)
+        mismatch = 1;
+    return CURLE_OK;
+}
+
+static int matched(void)
+{
+    return transfers == 1 && !mismatch && getRawResponse() && !strcmp(getRawResponse(), reply);
+}
+
+#define CHECK(condition) do { if (!(condition)) { \
+    fprintf(stderr, "Address book check failed at line %d: %s\n", __LINE__, #condition); \
+    result = 1; goto done; \
+} } while (0)
+
+int main(void)
+{
+    char key[] = "offline";
+    const struct Limit page = {.offset = 7, .limit = 12};
+    const char id[] = "a/7 &\"";
+    const char create[] = "{ \"group_name\" : \"Dispatch\" }";
+    const char update[] = "{ \"group_id\" : \"7\", \"group_name\" : \"North\" }\n";
+    const char groups[] = "[{\"group_id\":\"7\"}]";
+    const char group[] = "{\"group_id\":\"7\"}";
+    const char success[] = "{\"status\":true}";
+    const char contacts[] = "{\"results\":[]}";
+    int result = 0;
+    init(key, 0);
+
+    expect(GROUPS "?" KEY, NULL, "GET", NULL, groups);
+    CHECK(list_address_book_groups(NULL) == 0 && matched());
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 1);
+
+    expect(GROUPS "?offset=7&limit=12&" KEY, GROUPS "?" KEY "&offset=7&limit=12", "GET", NULL, groups);
+    CHECK(list_address_book_groups(&page) == 0 && matched());
+    expect(GROUPS "?group_id=a%2F7%20%26%22&" KEY, GROUPS "?" KEY "&group_id=a%2F7%20%26%22", "GET", NULL, group);
+    CHECK(get_address_book_group(id) == 0 && matched());
+
+    expect(GROUPS "?" KEY, NULL, "POST", create, group);
+    CHECK(create_address_book_group(create) == 0 && matched());
+    expect(GROUPS "?" KEY, NULL, "PUT", update, group);
+    CHECK(update_address_book_group(update) == 0 && matched());
+    expect(GROUPS "?" KEY, NULL, "DELETE", id, success);
+    CHECK(remove_address_book_group(id) == 0 && matched());
+
+    expect(CONTACTS "?" KEY, NULL, "GET", NULL, contacts);
+    CHECK(get_all_address_book_contacts(NULL) == 0 && matched());
+    expect(CONTACTS "?" KEY "&limit=12&offset=7", NULL, "GET", NULL, contacts);
+    CHECK(get_all_address_book_contacts(&page) == 0 && matched());
+
+    expect(GROUPS "?" KEY, NULL, "GET", NULL, "[] trailing");
+    CHECK(list_address_book_groups(NULL) == ERR_JSON && matched() && !getJSONResponse());
+
+    expect(NULL, NULL, NULL, NULL, NULL);
+    const struct Limit negative_offset = {.offset = -1, .limit = 1};
+    const struct Limit zero_limit = {.offset = 0, .limit = 0};
+    CHECK(list_address_book_groups(&negative_offset) == ERR_PARAM);
+    CHECK(list_address_book_groups(&zero_limit) == ERR_PARAM);
+    CHECK(get_address_book_group(NULL) == ERR_PARAM && get_address_book_group("") == ERR_PARAM);
+    CHECK(create_address_book_group(NULL) == ERR_PARAM && create_address_book_group("") == ERR_PARAM);
+    CHECK(update_address_book_group(NULL) == ERR_PARAM && update_address_book_group("") == ERR_PARAM);
+    CHECK(remove_address_book_group(NULL) == ERR_PARAM && remove_address_book_group("") == ERR_PARAM);
+    CHECK(transfers == 0);
+done:
+    cleanUp();
+    return result;
+}
