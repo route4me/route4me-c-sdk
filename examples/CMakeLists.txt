@@ -2,6 +2,9 @@
 ADD_EXECUTABLE(GetVehicles GetVehicles.c)
 TARGET_LINK_LIBRARIES(GetVehicles route4me)
 
+ADD_EXECUTABLE(VehicleProfiles VehicleProfiles.c)
+TARGET_LINK_LIBRARIES(VehicleProfiles route4me)
+
 ADD_EXECUTABLE(RouteStatus RouteStatus.c)
 TARGET_LINK_LIBRARIES(RouteStatus route4me)
 
