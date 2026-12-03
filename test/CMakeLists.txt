@@ -32,6 +32,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo,--wrap=curl_slist_free_all")
         add_test(NAME DeviceLicenseRequestTest COMMAND DeviceLicenseRequestTest)
         set_tests_properties(DeviceLicenseRequestTest PROPERTIES LABELS offline)
+        add_executable(VehicleQueryGrowthTest VehicleQueryGrowthTest.c)
+        target_link_libraries(VehicleQueryGrowthTest PRIVATE route4me CURL::libcurl)
+        target_link_options(VehicleQueryGrowthTest PRIVATE
+            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_maprintf,--wrap=realloc")
+        add_test(NAME VehicleQueryGrowthTest COMMAND VehicleQueryGrowthTest --baseline)
+        set_tests_properties(VehicleQueryGrowthTest PROPERTIES LABELS offline)
         add_executable(VehicleProfilesRequestTest VehicleProfilesRequestTest.c)
         target_link_libraries(VehicleProfilesRequestTest PRIVATE route4me CURL::libcurl)
         target_link_options(VehicleProfilesRequestTest PRIVATE
