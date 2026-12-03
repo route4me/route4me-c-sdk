@@ -5,8 +5,7 @@
 #include <string.h>
 
 #define ROUTES "https://wh.route4me.com/modules/api/v5.0/routes"
-#define AUTH "?api_key=off%26line"
-#define QUERY "&page=2&q=North%20%26%20West&enabled=0&active=1"
+#define QUERY "?page=2&query=North%20%26%20West&notes=0&directions=1"
 
 static const char *expected_url, *expected_body, *url, *body;
 static curl_write_callback writer;
@@ -51,11 +50,14 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     ++transfers;
     if (!expected_url || !url || strcmp(url, expected_url) || post != (expected_body != NULL))
         mismatch = 1;
-    if (expected_body) {
-        if (!body || strcmp(body, expected_body) || !headers || !headers->data ||
-            strcmp(headers->data, "Content-Type: application/json") || headers->next)
+    if (!headers || !headers->data || strcmp(headers->data, "Authorization: Bearer offline")) {
+        mismatch = 1;
+    } else if (expected_body) {
+        struct curl_slist *content_type = headers->next;
+        if (!body || strcmp(body, expected_body) || !content_type || !content_type->data ||
+            strcmp(content_type->data, "Content-Type: application/json") || content_type->next)
             mismatch = 1;
-    } else if (headers || body) {
+    } else if (headers->next || body) {
         mismatch = 1;
     }
     if (!writer || writer(reply, 1, sizeof(reply) - 1, writer_data) != sizeof(reply) - 1)
@@ -79,29 +81,29 @@ static int matched(void)
 
 int main(void)
 {
-    char key[] = "off&line";
+    char key[] = "offline";
     const char filters[] = "{ \"filters\" : [] }\n";
-    const char query_text[] = "{\"page\":2,\"q\":\"North & West\",\"enabled\":false,\"active\":true}";
+    const char query_text[] = "{\"page\":2,\"query\":\"North & West\",\"notes\":false,\"directions\":true}";
     json_object *query = json_tokener_parse(query_text);
     json_object *invalid = NULL;
     int result = 0;
     init(key, 0);
     CHECK(query);
 
-    expect(ROUTES "/datatable/config" AUTH, NULL);
+    expect(ROUTES "/datatable/config", NULL);
     CHECK(get_route_data_table_config(ROUTE_DATA_TABLE_DEFAULT) == 0 && matched());
-    expect(ROUTES "/fallback/datatable/config" AUTH, NULL);
+    expect(ROUTES "/fallback/datatable/config", NULL);
     CHECK(get_route_data_table_config(ROUTE_DATA_TABLE_FALLBACK) == 0 && matched());
-    expect(ROUTES "/paginate" AUTH QUERY, NULL);
+    expect(ROUTES "/paginate" QUERY, NULL);
     CHECK(get_route_data_table_page(ROUTE_DATA_TABLE_DEFAULT, query) == 0 && matched());
-    expect(ROUTES "/fallback/paginate" AUTH QUERY, NULL);
+    expect(ROUTES "/fallback/paginate" QUERY, NULL);
     CHECK(get_route_data_table_page(ROUTE_DATA_TABLE_FALLBACK, query) == 0 && matched());
     CHECK(!strcmp(json_object_to_json_string_ext(query, JSON_C_TO_STRING_PLAIN), query_text));
-    expect(ROUTES "/fallback/paginate" AUTH, NULL);
+    expect(ROUTES "/fallback/paginate", NULL);
     CHECK(get_route_data_table_page(ROUTE_DATA_TABLE_FALLBACK, NULL) == 0 && matched());
-    expect(ROUTES "/datatable" AUTH, filters);
+    expect(ROUTES "/datatable", filters);
     CHECK(get_route_data_table(ROUTE_DATA_TABLE_DEFAULT, filters) == 0 && matched());
-    expect(ROUTES "/fallback/datatable" AUTH, filters);
+    expect(ROUTES "/fallback/datatable", filters);
     CHECK(get_route_data_table(ROUTE_DATA_TABLE_FALLBACK, filters) == 0 && matched());
 
     expect(NULL, NULL);
@@ -121,6 +123,10 @@ int main(void)
         json_object_put(invalid);
         invalid = NULL;
     }
+    cleanUp();
+    char invalid_key[] = "line\r\nbreak";
+    init(invalid_key, 0);
+    CHECK(get_route_data_table_config(ROUTE_DATA_TABLE_DEFAULT) == ERR_PARAM);
     CHECK(transfers == 0 && !mismatch);
 done:
     json_object_put(invalid);

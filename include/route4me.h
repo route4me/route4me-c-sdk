@@ -163,7 +163,7 @@ int get_route_data_table_config(enum RouteDataTableSource source);
  * object with string, integer or boolean query values. For example, page and
  * per_page select a page, and query filters the results. Boolean values are
  * encoded as 1 or 0. Use names containing lowercase letters, digits or
- * underscores. The SDK supplies api_key. */
+ * underscores. The SDK sends the configured API key as a bearer token. */
 int get_route_data_table_page(enum RouteDataTableSource source, const json_object *query);
 
 /** Read the route data table with a JSON filter document. Fields may include

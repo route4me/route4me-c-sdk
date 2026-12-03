@@ -434,7 +434,8 @@ static bool append_query_filter(char **url, const char *name, const char *value)
     char *escaped = curl_easy_escape(curl, value, 0);
     if (!escaped)
         return false;
-    char *extended = curl_maprintf("%s&%s=%s", *url, name, escaped);
+    char separator = strchr(*url, '?') ? '&' : '?';
+    char *extended = curl_maprintf("%s%c%s=%s", *url, separator, name, escaped);
     curl_free(escaped);
     if (!extended)
         return false;
@@ -453,13 +454,38 @@ static const char *route_table_url(enum RouteDataTableSource source, const char 
     }
 }
 
+static int route_table_request(enum ReqType method, const char *url, const char *body)
+{
+    if (!*m_key || strpbrk(m_key, "\r\n"))
+        return ERR_PARAM;
+    char *authorization = curl_maprintf("Authorization: Bearer %s", m_key);
+    if (!authorization)
+        return ERR_CURL;
+    struct curl_slist *headers = curl_slist_append(NULL, authorization);
+    curl_free(authorization);
+    if (!headers)
+        return ERR_CURL;
+    if (body) {
+        struct curl_slist *with_json = curl_slist_append(headers, "Content-Type: application/json");
+        if (!with_json) {
+            curl_slist_free_all(headers);
+            return ERR_CURL;
+        }
+        headers = with_json;
+    }
+    int result = transfer_request(method, url, body, NULL, headers, true);
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+    curl_slist_free_all(headers);
+    return result;
+}
+
 int get_route_data_table_config(enum RouteDataTableSource source)
 {
     const char *url = route_table_url(source, ROUTES_V5_URL "/datatable/config",
                                      ROUTES_V5_URL "/fallback/datatable/config");
     if (!url)
         return ERR_PARAM;
-    return request_with_api_key(REQ_GET, url, NULL, "?", NULL);
+    return route_table_request(REQ_GET, url, NULL);
 }
 
 int get_route_data_table_page(enum RouteDataTableSource source, const json_object *query)
@@ -469,9 +495,9 @@ int get_route_data_table_page(enum RouteDataTableSource source, const json_objec
     if (!endpoint || (query && !json_object_is_type(query, json_type_object)))
         return ERR_PARAM;
     if (!query)
-        return request_with_api_key(REQ_GET, endpoint, NULL, "?", NULL);
+        return route_table_request(REQ_GET, endpoint, NULL);
 
-    char *url = url_with_api_key(endpoint, NULL, "?");
+    char *url = curl_maprintf("%s", endpoint);
     if (!url)
         return ERR_CURL;
     int result = ERR_PARAM;
@@ -495,7 +521,7 @@ int get_route_data_table_page(enum RouteDataTableSource source, const json_objec
             goto done;
         }
     }
-    result = transfer_request(REQ_GET, url, NULL, NULL, NULL, true);
+    result = route_table_request(REQ_GET, url, NULL);
 done:
     curl_free(url);
     return result;
@@ -507,7 +533,7 @@ int get_route_data_table(enum RouteDataTableSource source, const char *filters_j
                                      ROUTES_V5_URL "/fallback/datatable");
     if (!url || str_empty(filters_json))
         return ERR_PARAM;
-    return request_with_api_key(REQ_POST, url, NULL, "?", filters_json);
+    return route_table_request(REQ_POST, url, filters_json);
 }
 
 int get_schedule_calendar(const struct ScheduleCalendarQuery *query)
