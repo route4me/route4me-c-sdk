@@ -19,9 +19,11 @@ int main(int argc, char **argv)
         result = search_user_locations(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "asset-route"))
         result = find_asset_route(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "route-history"))
+        result = get_route_tracking_history(argv[2]);
 
     if (result == ERR_PARAM)
-        fputs("Usage: LocationLookup list | search QUERY | asset-route QUERY\n", stderr);
+        fputs("Usage: LocationLookup list | search QUERY | asset-route QUERY | route-history ROUTE_ID\n", stderr);
     else if (result)
         fprintf(stderr, "Location lookup failed (SDK error %d).\n", result);
     else if (getRawResponse())

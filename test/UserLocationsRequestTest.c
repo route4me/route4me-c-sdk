@@ -9,6 +9,7 @@
 #define LEGACY "https://www.route4me.com/api.v4/status.php"
 #define KEY "api_key=off%26line"
 #define QUERY "query=A%26B%20%23%2F"
+#define HISTORY "https://api.route4me.com/api.v4/route.php?device_tracking_history=1&route_id=r%2F7%20%26%23&" KEY
 
 static const char *url, *expected_url, *alternate_url, *reply;
 static curl_write_callback writer;
@@ -104,12 +105,25 @@ int main(void)
     CHECK(json_object_object_get_ex(getJSONResponse(), "route_id", &route_id));
     CHECK(json_object_is_type(route_id, json_type_string) && !strcmp(json_object_get_string(route_id), "r7"));
 
+    const char route[] = "{\"route_id\":\"r/7 &#\",\"tracking_history\":["
+                         "{\"ts\":\"2020-01-01 00:00:00\"},{\"ts\":\"2020-01-01 00:01:00\"}]}";
+    expect(HISTORY, NULL, route);
+    CHECK(get_route_tracking_history("r/7 &#") == 0 && matched());
+    json_object *history = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "route_id", &route_id));
+    CHECK(json_object_is_type(route_id, json_type_string) && !strcmp(json_object_get_string(route_id), "r/7 &#"));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "tracking_history", &history));
+    CHECK(json_object_is_type(history, json_type_array) && json_object_array_length(history) == 2);
+    expect(HISTORY, NULL, "{} trailing");
+    CHECK(get_route_tracking_history("r/7 &#") == ERR_JSON && matched() && !getJSONResponse());
+
     expect(ENDPOINT "?" KEY, NULL, "[] trailing");
     CHECK(get_user_locations() == ERR_JSON && matched() && !getJSONResponse());
 
     expect(NULL, NULL, NULL);
     CHECK(search_user_locations(NULL) == ERR_PARAM && search_user_locations("") == ERR_PARAM);
     CHECK(find_asset_route(NULL) == ERR_PARAM && find_asset_route("") == ERR_PARAM);
+    CHECK(get_route_tracking_history(NULL) == ERR_PARAM && get_route_tracking_history("") == ERR_PARAM);
     CHECK(transfers == 0);
 done:
     cleanUp();

@@ -151,6 +151,9 @@ int get_multiple_routes(void);
 */
 int get_route_by_id(const char *route_id);
 
+/** Retrieve the full V4 route response, including its device tracking history. */
+int get_route_tracking_history(const char *route_id);
+
 /** Select the V5 routes service used for data table reads. */
 enum RouteDataTableSource {
     ROUTE_DATA_TABLE_DEFAULT,
