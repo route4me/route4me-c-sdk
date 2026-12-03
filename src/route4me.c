@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <limits.h>
 #include <string.h>
 
 struct http_resp
@@ -315,6 +316,39 @@ done:
     return result;
 }
 
+static int post_json_form(const char *service_path, json_object *props, json_object *body)
+{
+    int result = ERR_CURL;
+    curl_mime *form = curl_mime_init(curl);
+    if (!form)
+        return result;
+
+    json_object_object_foreach(body, name, value) {
+        curl_mimepart *part = curl_mime_addpart(form);
+        if (!part || curl_mime_name(part, name) != CURLE_OK)
+            goto done;
+        const char *text;
+        size_t length;
+        if (json_object_is_type(value, json_type_string)) {
+            text = json_object_get_string(value);
+            length = (size_t)json_object_get_string_len(value);
+        } else {
+            text = json_object_to_json_string_ext(value, JSON_C_TO_STRING_PLAIN);
+            if (!text)
+                goto done;
+            length = strlen(text);
+        }
+        if (curl_mime_data(part, text, length) != CURLE_OK)
+            goto done;
+    }
+
+    result = perform_request(REQ_POST, service_path, props, NULL, NULL, form, NULL);
+    curl_easy_setopt(curl, CURLOPT_MIMEPOST, (curl_mime *)NULL);
+done:
+    curl_mime_free(form);
+    return result;
+}
+
 /* ROUTES */
 int get_route_q(int offset, int limit)
 {
@@ -429,14 +463,63 @@ int get_address(const char *route_id, const char *destination_id)
 int add_route_notes(const char *route_id, const char *destination_id, const char *notes, const char* device_type,
                     const struct MapPoint* point, const char *data)
 {
-    json_object* props = json_object_new_object();
+    if (!point) {
+        const char message[] = "Route notes require a location point";
+        setCurrentResponse(ERR_PARAM, message, sizeof(message) - 1);
+        return ERR_PARAM;
+    }
+
+    json_object *body = NULL;
+    if (data && *data) {
+        size_t length = strlen(data);
+        struct json_tokener *tokener = json_tokener_new();
+        if (!tokener)
+            return ERR_CURL;
+        json_tokener_set_flags(tokener, JSON_TOKENER_STRICT);
+        if (length < INT_MAX)
+            body = json_tokener_parse_ex(tokener, data, (int)length + 1);
+        enum json_tokener_error error = json_tokener_get_error(tokener);
+        size_t end = json_tokener_get_parse_end(tokener);
+        json_tokener_free(tokener);
+        while (end < length && (data[end] == ' ' || data[end] == '\t' ||
+                               data[end] == '\r' || data[end] == '\n'))
+            ++end;
+        if (length >= INT_MAX || error != json_tokener_success || end < length ||
+            !json_object_is_type(body, json_type_object)) {
+            json_object_put(body);
+            const char message[] = "Route note data must be a JSON object";
+            setCurrentResponse(ERR_PARAM, message, sizeof(message) - 1);
+            return ERR_PARAM;
+        }
+    } else {
+        body = json_object_new_object();
+    }
+    if (!body)
+        return ERR_CURL;
+    if (notes) {
+        json_object *text = json_object_new_string(notes);
+        if (!text) {
+            json_object_put(body);
+            return ERR_CURL;
+        }
+        json_object_object_add(body, "strNoteContents", text);
+    }
+
+    json_object *props = json_object_new_object();
+    if (!props) {
+        json_object_put(body);
+        return ERR_CURL;
+    }
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
     json_object_object_add(props, "address_id", json_object_new_string(destination_id));
-    json_object_object_add(props, "dev_lat", json_object_new_int(point->lat));
-    json_object_object_add(props, "dev_lng", json_object_new_int(point->lng));
+    json_object_object_add(props, "dev_lat", json_object_new_double(point->lat));
+    json_object_object_add(props, "dev_lng", json_object_new_double(point->lng));
     json_object_object_add(props, "device_type", json_object_new_string(device_type));
-    return request(REQ_POST, ADD_ROUTE_NOTES, props, data, NULL);
+    int result = post_json_form(ADD_ROUTE_NOTES, props, body);
+    json_object_put(props);
+    json_object_put(body);
+    return result;
 }
 
 int get_route_notes(const char *route_id, const char *destination_id)
