@@ -84,6 +84,11 @@ enum
     BBCVRP = 7
 };
 
+/* Response pointers are borrowed from the SDK and may be invalidated by the next
+ * request or cleanUp(). Do not free them. Use json_object_get() to retain a JSON
+ * response beyond that lifetime, and json_object_put() to release the retained
+ * reference. getCurrentResponse() copies the structure, not the pointed-to data.
+ */
 struct response_data getCurrentResponse(void);
 int getErrorCode(void);
 char* getErrorMessage(void);
