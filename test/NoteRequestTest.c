@@ -1,0 +1,212 @@
+#include <curl/curl.h>
+#include <route4me.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+struct expected_field {
+    const char *name;
+    const char *value;
+    size_t length;
+    int seen;
+};
+
+static struct expected_field *expected;
+static size_t expected_count;
+static const char *current_name;
+static const char *url;
+static curl_mime *active_form;
+static curl_write_callback write_response;
+static void *response_data;
+static int mismatch, post, transfers, attached, detached, released, options;
+static int fail_mime_data;
+
+CURLcode __real_curl_mime_name(curl_mimepart *, const char *);
+CURLcode __real_curl_mime_data(curl_mimepart *, const char *, size_t);
+void __real_curl_mime_free(curl_mime *);
+
+CURLcode __wrap_curl_mime_name(curl_mimepart *part, const char *name)
+{
+    current_name = name;
+    return __real_curl_mime_name(part, name);
+}
+
+CURLcode __wrap_curl_mime_data(curl_mimepart *part, const char *data, size_t length)
+{
+    if (fail_mime_data)
+        return CURLE_BAD_FUNCTION_ARGUMENT;
+    if (length == CURL_ZERO_TERMINATED)
+        length = strlen(data);
+    int matched = 0;
+    for (size_t i = 0; i < expected_count; ++i) {
+        if (current_name && strcmp(current_name, expected[i].name) == 0) {
+            if (expected[i].seen || length != expected[i].length ||
+                memcmp(data, expected[i].value, length) != 0)
+                mismatch = 1;
+            ++expected[i].seen;
+            matched = 1;
+            break;
+        }
+    }
+    if (!matched)
+        mismatch = 1;
+    return __real_curl_mime_data(part, data, length);
+}
+
+CURLcode __wrap_curl_mime_filedata(curl_mimepart *part, const char *filename)
+{
+    (void)part;
+    (void)filename;
+    mismatch = 1;
+    return CURLE_BAD_FUNCTION_ARGUMENT;
+}
+
+CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
+{
+    (void)handle;
+    ++options;
+    va_list args;
+    va_start(args, option);
+    switch (option) {
+        case CURLOPT_URL: url = va_arg(args, const char *); break;
+        case CURLOPT_POST: post = va_arg(args, long) == 1; break;
+        case CURLOPT_POSTFIELDS: mismatch = 1; break;
+        case CURLOPT_MIMEPOST:
+            active_form = va_arg(args, curl_mime *);
+            if (active_form)
+                ++attached;
+            else
+                ++detached;
+            break;
+        case CURLOPT_WRITEFUNCTION: write_response = va_arg(args, curl_write_callback); break;
+        case CURLOPT_WRITEDATA: response_data = va_arg(args, void *); break;
+        default: break;
+    }
+    va_end(args);
+    return CURLE_OK;
+}
+
+CURLcode __wrap_curl_easy_perform(CURL *handle)
+{
+    (void)handle;
+    ++transfers;
+    const char expected_url[] = "https://www.route4me.com/actions/addRouteNotes.php?"
+        "api_key=offline&route_id=route&address_id=destination&dev_lat=40.25&dev_lng=-73.75&device_type=web";
+    if (!url || strcmp(url, expected_url) != 0 || !post || !active_form || attached != 1)
+        mismatch = 1;
+    char response[] = "{\"ok\":true}\n";
+    if (!write_response || write_response(response, 1, sizeof(response) - 1, response_data) != sizeof(response) - 1)
+        mismatch = 1;
+    return CURLE_OK;
+}
+
+void __wrap_curl_mime_free(curl_mime *form)
+{
+    if (form)
+        ++released;
+    __real_curl_mime_free(form);
+}
+
+static void reset_capture(struct expected_field *fields, size_t count)
+{
+    expected = fields;
+    expected_count = count;
+    for (size_t i = 0; i < count; ++i)
+        fields[i].seen = 0;
+    current_name = NULL;
+    url = NULL;
+    active_form = NULL;
+    write_response = NULL;
+    response_data = NULL;
+    mismatch = post = transfers = attached = detached = released = options = 0;
+    fail_mime_data = 0;
+}
+
+static int sent_expected_fields(void)
+{
+    for (size_t i = 0; i < expected_count; ++i)
+        if (expected[i].seen != 1)
+            return 0;
+    return !mismatch && transfers == 1 && attached == 1 && detached == 1 && released == 1;
+}
+
+#define FIELD(name, value) {name, value, sizeof(value) - 1, 0}
+#define CHECK(condition) do { \
+    if (!(condition)) { \
+        fprintf(stderr, "Route note check failed at line %d: %s\n", __LINE__, #condition); \
+        result = 1; \
+        goto done; \
+    } \
+} while (0)
+
+int main(void)
+{
+    int result = 0;
+    char key[] = "offline";
+    const struct MapPoint point = {40.25, -73.75};
+    const char note[] = "Delivered \"in person\" & signed.\nNext line + 100%";
+    struct expected_field text_fields[] = {FIELD("strNoteContents", note)};
+    init(key, 0);
+
+    reset_capture(text_fields, 1);
+    CHECK(add_route_notes("route", "destination", note, "web", &point, NULL) == 0);
+    CHECK(sent_expected_fields());
+    reset_capture(text_fields, 1);
+    CHECK(add_route_notes("route", "destination", note, "web", &point, "") == 0);
+    CHECK(sent_expected_fields());
+
+    char metadata[] = "{\"strUpdateType\":\"dropoff\",\"custom_note_type[11]\":\"slippery\","
+        "\"strNoteContents\":\"old\",\"quantity\":7,\"confirmed\":true,\"optional\":null,"
+        "\"details\":{\"scan\":1},\"strFilename\":\"keep-as-text.csv\"}";
+    char original[sizeof(metadata)];
+    memcpy(original, metadata, sizeof(metadata));
+    struct expected_field metadata_fields[] = {
+        FIELD("strUpdateType", "dropoff"), FIELD("custom_note_type[11]", "slippery"),
+        FIELD("strNoteContents", note), FIELD("quantity", "7"), FIELD("confirmed", "true"),
+        FIELD("optional", "null"), FIELD("details", "{\"scan\":1}"),
+        FIELD("strFilename", "keep-as-text.csv")
+    };
+    reset_capture(metadata_fields, sizeof(metadata_fields) / sizeof(metadata_fields[0]));
+    CHECK(add_route_notes("route", "destination", note, "web", &point, metadata) == 0);
+    CHECK(sent_expected_fields() && memcmp(metadata, original, sizeof(metadata)) == 0);
+
+    struct expected_field fallback_fields[] = {
+        FIELD("strNoteContents", "from data"), FIELD("strUpdateType", "pickup")
+    };
+    reset_capture(fallback_fields, 2);
+    CHECK(add_route_notes("route", "destination", NULL, "web", &point,
+        "{\"strNoteContents\":\"from data\",\"strUpdateType\":\"pickup\"}") == 0);
+    CHECK(sent_expected_fields());
+
+    struct expected_field empty_fields[] = {FIELD("strNoteContents", "")};
+    reset_capture(empty_fields, 1);
+    CHECK(add_route_notes("route", "destination", "", "web", &point,
+        "{\"strNoteContents\":\"old\"} \r\n\t") == 0);
+    CHECK(sent_expected_fields());
+
+    struct expected_field binary_fields[] = {FIELD("strNoteContents", "a\0b")};
+    reset_capture(binary_fields, 1);
+    CHECK(add_route_notes("route", "destination", NULL, "web", &point,
+        "{\"strNoteContents\":\"a\\u0000b\"}") == 0);
+    CHECK(sent_expected_fields());
+
+    const char *invalid[] = {"[]", "null", "\"text\"", "7", "true", "{broken", "{}garbage", "{} {}", " \t"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        reset_capture(NULL, 0);
+        CHECK(add_route_notes("route", "destination", note, "web", &point, invalid[i]) == ERR_PARAM);
+        CHECK(getErrorCode() == ERR_PARAM && getErrorMessage() != NULL);
+        CHECK(options == 0 && transfers == 0 && released == 0);
+    }
+    reset_capture(NULL, 0);
+    CHECK(add_route_notes("route", "destination", note, "web", NULL, "{}") == ERR_PARAM);
+    CHECK(options == 0 && transfers == 0 && released == 0);
+
+    reset_capture(text_fields, 1);
+    fail_mime_data = 1;
+    CHECK(add_route_notes("route", "destination", note, "web", &point, NULL) == ERR_CURL);
+    CHECK(options == 0 && transfers == 0 && attached == 0 && released == 1);
+
+done:
+    cleanUp();
+    return result;
+}

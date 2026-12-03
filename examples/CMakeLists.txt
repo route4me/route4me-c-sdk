@@ -119,6 +119,9 @@ TARGET_LINK_LIBRARIES(AddConfig route4me)
 ADD_EXECUTABLE(GetConfig GetConfig.c)
 TARGET_LINK_LIBRARIES(GetConfig route4me)
 
+ADD_EXECUTABLE(RemoveConfig RemoveConfig.c)
+TARGET_LINK_LIBRARIES(RemoveConfig route4me)
+
 ADD_EXECUTABLE(PreviewFile PreviewFile.c)
 TARGET_LINK_LIBRARIES(PreviewFile route4me)
 
