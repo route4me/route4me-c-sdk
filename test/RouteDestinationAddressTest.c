@@ -10,6 +10,9 @@
 #define ROUTE_ADDRESS "?route_id=zone%2F4%20%26%3F&address_id=9223372036854775807"
 #define MEMBER "&member_id=4294967301"
 #define AUTH "&api_key=off%26line"
+#define STATUS_BASE "https://wh.route4me.com/modules/api/v5.0/route-status/"
+#define STATUS_ITEM STATUS_BASE "zone%2F4%20%26%3F"
+#define STATUS_AUTH "?api_key=off%26line"
 
 static const char *url, *method, *body, *expected_url, *expected_method, *expected_body, *reply;
 static struct curl_slist *headers;
@@ -127,7 +130,39 @@ int main(void)
     expect(DEPARTED ROUTE_ADDRESS "&is_departed=0" AUTH, "GET", NULL, "{} trailing");
     CHECK(set_route_address_departed(route, INT64_MAX, 0, NULL) == ERR_JSON && matched() && !getJSONResponse());
 
+    const char route_status[] = "{\"route_id\":\"zone/4 &?\",\"status\":\"planned\"}";
+    const char history[] = "{\"data\":[{\"status\":\"planned\"}]}";
+    const char update[] = "{ \"status\":\"started\", \"lat\":12.5, \"lng\":-30.25, \"event_timestamp\":4294967317 }\n";
+    const char planned[] = "{\"route_ids\":[\"one\",\"two\"]}";
+    const int64_t start = 0, end = INT64_C(4294967317);
+    struct RouteStatusHistoryQuery range = {"desc", &start, &end};
+    expect(STATUS_ITEM STATUS_AUTH, "GET", NULL, route_status);
+    CHECK(get_route_status_v5(route) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &status) && !strcmp(json_object_get_string(status), "planned"));
+    expect(STATUS_ITEM "/history" STATUS_AUTH, "GET", NULL, history);
+    CHECK(get_route_status_history_v5(route, NULL) == 0 && matched());
+    expect(STATUS_ITEM "/history" STATUS_AUTH "&order_by=desc&start=0&end=4294967317", "GET", NULL, history);
+    CHECK(get_route_status_history_v5(route, &range) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &status) && json_object_array_length(status) == 1);
+    range.order_by = NULL;
+    range.start = NULL;
+    expect(STATUS_ITEM "/history" STATUS_AUTH "&end=4294967317", "GET", NULL, history);
+    CHECK(get_route_status_history_v5(route, &range) == 0 && matched());
+    expect(STATUS_ITEM "/rollback" STATUS_AUTH, "GET", NULL, route_status);
+    CHECK(rollback_route_status_v5(route) == 0 && matched());
+    expect(STATUS_ITEM STATUS_AUTH, "POST", update, "{} trailing");
+    CHECK(update_route_status_v5(route, update) == ERR_JSON && matched() && !getJSONResponse());
+    expect(STATUS_ITEM STATUS_AUTH, "POST", update, "{\"status\":\"started\"}");
+    CHECK(update_route_status_v5(route, update) == 0 && matched());
+    expect(STATUS_BASE "planned" STATUS_AUTH, "POST", planned, history);
+    CHECK(set_planned_route_status_v5(planned) == 0 && matched());
+
     expect(NULL, NULL, NULL, NULL);
+    range.order_by = "sideways";
+    CHECK(get_route_status_v5("") == ERR_PARAM && get_route_status_history_v5(route, &range) == ERR_PARAM);
+    CHECK(get_route_status_history_v5(NULL, NULL) == ERR_PARAM && rollback_route_status_v5("..") == ERR_PARAM);
+    CHECK(update_route_status_v5(".", update) == ERR_PARAM && update_route_status_v5(route, "") == ERR_PARAM);
+    CHECK(set_planned_route_status_v5(NULL) == ERR_PARAM);
     CHECK(set_route_address_visited(NULL, 1, 1, NULL) == ERR_PARAM);
     CHECK(set_route_address_departed("", 1, 1, NULL) == ERR_PARAM);
     CHECK(set_route_address_visited(route, 0, 1, NULL) == ERR_PARAM);
