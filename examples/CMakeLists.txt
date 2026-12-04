@@ -53,6 +53,9 @@ TARGET_LINK_LIBRARIES(GetAddress route4me)
 ADD_EXECUTABLE(RouteDestinationAddress RouteDestinationAddress.c)
 TARGET_LINK_LIBRARIES(RouteDestinationAddress route4me)
 
+ADD_EXECUTABLE(ReoptimizeRoute ReoptimizeRoute.c)
+TARGET_LINK_LIBRARIES(ReoptimizeRoute route4me)
+
 ADD_EXECUTABLE(RouteStatusV5 RouteStatusV5.c)
 TARGET_LINK_LIBRARIES(RouteStatusV5 route4me)
 

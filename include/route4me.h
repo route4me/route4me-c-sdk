@@ -333,6 +333,17 @@ int remove_optimization_destination_v4(const char *optimization_id, int64_t dest
  * Pass NULL for destination_id to scope the request only by route. */
 int resequence_route_v4(const char *route_id, const int64_t *destination_id, const char *json_body);
 
+/** Reoptimize or resequence a whole route using the V3 action. Pass 0 or 1 for
+ * disable_optimization and a service criterion such as "Distance" or "Time". */
+int reoptimize_route_v3(const char *route_id, int disable_optimization, const char *criterion);
+
+/** Reoptimize a V4 route. Pass 1 for remaining to optimize only unvisited stops,
+ * 0 to include all stops, or NULL for the service default. The JSON body is optional. */
+int reoptimize_route_v4(const char *route_id, const int *remaining, const char *json_body);
+
+/** Optimize a V4 route using a JSON object with disable_optimization and optimize fields. */
+int optimize_route_by_criteria_v4(const char *route_id, const char *json_settings);
+
 /** Set the visited flag (0 or 1) for a route destination. Pass NULL to omit
  * member_id. The response getters expose the service's count of marked addresses.
  */
