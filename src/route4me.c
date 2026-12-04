@@ -2249,7 +2249,7 @@ int batch_update_address_book_contacts_v5(const char *json_body)
     return request_with_api_key(REQ_PUT, V5_ADDRESSES_URL "/batch-update", NULL, "?", json_body);
 }
 
-static int export_address_book(const char *endpoint, const char *json_body)
+static int post_address_book_json(const char *endpoint, const char *json_body)
 {
     if (str_empty(json_body))
         return ERR_PARAM;
@@ -2271,12 +2271,12 @@ static int export_address_book(const char *endpoint, const char *json_body)
 
 int export_address_book_by_area_ids_v5(const char *json_body)
 {
-    return export_address_book(V5_ADDRESSES_URL "/export-by-area-ids", json_body);
+    return post_address_book_json(V5_ADDRESSES_URL "/export-by-area-ids", json_body);
 }
 
 int export_address_book_by_areas_v5(const char *json_body)
 {
-    return export_address_book(V5_ADDRESSES_URL "/export-by-areas", json_body);
+    return post_address_book_json(V5_ADDRESSES_URL "/export-by-areas", json_body);
 }
 
 int get_address_book_depots_v5(void)
@@ -2309,6 +2309,38 @@ int get_address_book_index_v5(const struct AddressBookIndexQuery *query)
         result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
     curl_free(url);
     return result;
+}
+
+int get_address_book_page_v5(const struct AddressBookPageQuery *query)
+{
+    const char *endpoint = V5_ADDRESSES_URL "/index/pagination";
+    if (!query)
+        return get_with_filters(endpoint, NULL, 0, true);
+    char page[sizeof(uint32_t) * CHAR_BIT + 1], per_page[sizeof(uint32_t) * CHAR_BIT + 1];
+    if (query->page)
+        snprintf(page, sizeof(page), "%" PRIu32, *query->page);
+    if (query->per_page)
+        snprintf(per_page, sizeof(per_page), "%" PRIu32, *query->per_page);
+    const struct query_filter filters[] = {
+        {"page", query->page ? page : NULL}, {"per_page", query->per_page ? per_page : NULL},
+        {"display", query->display}, {"fields", query->fields}, {"query", query->query}
+    };
+    return get_with_filters(endpoint, filters, sizeof(filters) / sizeof(filters[0]), true);
+}
+
+int search_address_book_index_v5(const char *json_body)
+{
+    return post_address_book_json(V5_ADDRESSES_URL "/index/all", json_body);
+}
+
+int search_address_book_page_v5(const char *json_body)
+{
+    return post_address_book_json(V5_ADDRESSES_URL "/index/pagination", json_body);
+}
+
+int get_address_book_contacts_by_ids_v5(const char *json_body)
+{
+    return post_address_book_json(V5_ADDRESSES_URL "/show", json_body);
 }
 
 int get_address_custom_fields_v5(void)

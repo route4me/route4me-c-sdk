@@ -24,6 +24,19 @@ int main(int argc, char **argv)
     }
     else if (argc == 2 && !strcmp(argv[1], "depots"))
         result = get_address_book_depots_v5();
+    else if ((argc == 2 || argc == 3) && !strcmp(argv[1], "page")) {
+        const uint32_t first = 1, size = 25;
+        const struct AddressBookPageQuery page = {
+            .page = &first, .per_page = &size, .query = argc == 3 ? argv[2] : NULL
+        };
+        result = get_address_book_page_v5(&page);
+    }
+    else if (argc == 3 && !strcmp(argv[1], "search-index"))
+        result = search_address_book_index_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "search-page"))
+        result = search_address_book_page_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "by-ids"))
+        result = get_address_book_contacts_by_ids_v5(argv[2]);
     else if ((argc == 2 || argc == 3) && !strcmp(argv[1], "index")) {
         const int offset = 0, limit = 25;
         const struct AddressBookIndexQuery page = {
@@ -51,6 +64,7 @@ int main(int argc, char **argv)
         fputs("Usage: AddressBookReads locations-v4 [COMMA_SEPARATED_IDS] (first 25 locations)\n"
               "       AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n"
               "       AddressBookReads depots | index [SEARCH] (first 25 addresses)\n"
+              "       AddressBookReads page [SEARCH] | search-index JSON | search-page JSON | by-ids JSON\n"
               "       AddressBookReads batch-create CREATE_JSON | batch-update UPDATE_JSON\n"
               "       AddressBookReads export-by-area-ids JSON | export-by-areas JSON\n"
               "Use a data array for creation, or address_ids and shared changes for updates.\n", stderr);
