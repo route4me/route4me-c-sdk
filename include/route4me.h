@@ -947,6 +947,25 @@ int get_address_book_by_text(const char* text, const struct Limit* pLimit);
 /** List address book contacts. Pass NULL to omit limit and offset. */
 int get_all_address_book_contacts(const struct Limit *pLimit);
 
+/** V4 address-book list filters. Set a member to NULL to omit it. address_ids
+ * and fields are comma-separated lists. display accepts values such as
+ * "routed" and "unrouted". Offset and limit are nonnegative; a pointer to
+ * zero sends zero. All values are borrowed for the duration of the call. */
+struct AddressBookLocationQuery {
+    const char *address_ids;
+    const int *offset;
+    const int *limit;
+    const char *fields;
+    const char *display;
+    const char *query;
+    const int *start;
+    const int *end;
+};
+
+/** Read one V4 list response, optionally combining address IDs, pagination,
+ * fields, text and range filters. Pass NULL for the unfiltered list. */
+int get_address_book_locations_v4(const struct AddressBookLocationQuery *query);
+
 /** Create V5 address book contacts. Supply a JSON object with a data array
  * containing one object per contact. */
 int batch_create_address_book_contacts_v5(const char *json_body);
