@@ -528,6 +528,15 @@ int list_users_v4(void);
 /** Read one V4 user by positive member ID. The response getters expose the member object. */
 int get_user_v4(int64_t member_id);
 
+/** Create a V4 account user from caller-supplied JSON. The response is the new member object. */
+int create_user_v4(const char *json_body);
+
+/** Update a V4 account user. Include member_id in the JSON body. The response is the updated member. */
+int update_user_v4(const char *json_body);
+
+/** Remove a V4 account user by positive member ID. The response object contains status. */
+int remove_user_v4(int64_t member_id);
+
 /** Read the V5 account profile using the configured API key as a bearer token.
  * The returned object can include root_member_id and preferred_units.
  */
