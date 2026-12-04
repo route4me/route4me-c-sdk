@@ -25,6 +25,7 @@ static struct curl_slist *headers;
 static curl_write_callback writer;
 static void *writer_data;
 static int mismatch, transfers, expect_accept, expect_urlencoded;
+static long reply_status;
 
 static void expect(const char *endpoint, const char *verb, const char *payload, const char *response)
 {
@@ -37,6 +38,14 @@ static void expect(const char *endpoint, const char *verb, const char *payload, 
     writer = NULL;
     writer_data = NULL;
     mismatch = transfers = expect_accept = expect_urlencoded = 0;
+    reply_status = 200;
+}
+
+static void expect_visit(const char *endpoint, const char *payload, const char *response, long status)
+{
+    expect(endpoint, "PUT", payload, response);
+    expect_accept = 1;
+    reply_status = status;
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -53,7 +62,24 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
         case CURLOPT_WRITEFUNCTION: writer = va_arg(args, curl_write_callback); break;
         case CURLOPT_WRITEDATA: writer_data = va_arg(args, void *); break;
         case CURLOPT_MIMEPOST: mismatch = 1; break;
+        case CURLOPT_FOLLOWLOCATION: if (va_arg(args, long) && reply_status == 303) mismatch = 1; break;
         default: break;
+    }
+    va_end(args);
+    return CURLE_OK;
+}
+
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    va_list args;
+    va_start(args, info);
+    switch (info) {
+        case CURLINFO_RESPONSE_CODE: *va_arg(args, long *) = reply_status; break;
+        case CURLINFO_REDIRECT_URL:
+            *va_arg(args, char **) = reply_status == 303 && transfers == 1 ? "https://example.invalid/redirect" : NULL;
+            break;
+        default: va_end(args); return CURLE_UNKNOWN_OPTION;
     }
     va_end(args);
     return CURLE_OK;
@@ -81,6 +107,12 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         } else if (accept) {
             mismatch = 1;
         }
+    } else if (expect_accept) {
+        struct curl_slist *accept = headers;
+        if (accept && !strcmp(accept->data, "Content-Type: application/json"))
+            accept = accept->next;
+        if (!accept || strcmp(accept->data, "Accept: application/json") || accept->next)
+            mismatch = 1;
     } else if (headers) {
         mismatch = 1;
     }
@@ -100,6 +132,70 @@ static int matched(void)
     result = 1; goto done; \
 } } while (0)
 
+static int check_visit_updates(void)
+{
+    int result = 0;
+    const int64_t member = INT64_C(4294967301);
+    const char route[] = "zone/4 &?";
+    const char visited[] = VISITED ROUTE_ADDRESS "&is_visited=1" MEMBER AUTH;
+    const char unvisited[] = VISITED ROUTE_ADDRESS "&is_visited=0" MEMBER AUTH;
+    const char visit_record[] = "{\"route_destination_id\":9223372036854775807,\"route_id\":\"zone/4 &?\","
+                                "\"is_visited\":true,\"is_departed\":false}";
+    const char depart_record[] = "{\"route_destination_id\":9223372036854775807,\"route_id\":\"zone/4 &?\","
+                                 "\"is_visited\":false,\"is_departed\":true}";
+    json_object *field = NULL;
+
+    expect_visit(visited, NULL, "{\"status\":true}", 200);
+    CHECK(update_route_address_visit(route, INT64_MAX, 1, member) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &field) &&
+          json_object_is_type(field, json_type_boolean) && json_object_get_boolean(field));
+    expect_visit(unvisited, NULL, "{\"status\":false,\"message\":\"not updated\"}", 200);
+    CHECK(update_route_address_visit(route, INT64_MAX, 0, member) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &field) &&
+          json_object_is_type(field, json_type_boolean) && !json_object_get_boolean(field));
+    expect_visit(DESTINATION, "{\"is_visited\":true}", visit_record, 200);
+    CHECK(mark_route_destination_detected_visited_v4(route, INT64_MAX, 1) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "route_destination_id", &field) &&
+          json_object_is_type(field, json_type_int) && json_object_get_int64(field) == INT64_MAX);
+    expect_visit(DESTINATION, "{\"is_visited\":false}", depart_record, 200);
+    CHECK(mark_route_destination_detected_visited_v4(route, INT64_MAX, 0) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "is_visited", &field) &&
+          json_object_is_type(field, json_type_boolean) && !json_object_get_boolean(field));
+    expect_visit(DESTINATION, "{\"is_departed\":false}", visit_record, 200);
+    CHECK(mark_route_destination_detected_departed_v4(route, INT64_MAX, 0) == 0 && matched());
+    expect_visit(DESTINATION, "{\"is_departed\":true}", depart_record, 200);
+    CHECK(mark_route_destination_detected_departed_v4(route, INT64_MAX, 1) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "is_departed", &field) &&
+          json_object_is_type(field, json_type_boolean) && json_object_get_boolean(field));
+
+    const char *const invalid_ack[] = {"1", "{}", "{\"status\":1}", "{} trailing"};
+    for (size_t i = 0; i < sizeof(invalid_ack) / sizeof(invalid_ack[0]); ++i) {
+        expect_visit(visited, NULL, invalid_ack[i], 200);
+        CHECK(update_route_address_visit(route, INT64_MAX, 1, member) == ERR_JSON && matched() && !getJSONResponse());
+    }
+    expect_visit(DESTINATION, "{\"is_departed\":true}", "[]", 200);
+    CHECK(mark_route_destination_detected_departed_v4(route, INT64_MAX, 1) == ERR_JSON && matched() && !getJSONResponse());
+    expect_visit(visited, NULL, "{\"status\":true}", 403);
+    CHECK(update_route_address_visit(route, INT64_MAX, 1, member) == ERR_CURL_RESP &&
+          transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    expect_visit(DESTINATION, "{\"is_visited\":true}", "", 303);
+    CHECK(mark_route_destination_detected_visited_v4(route, INT64_MAX, 1) == ERR_CURL_RESP &&
+          transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    expect_visit(DESTINATION, "{\"is_visited\":true}", visit_record, 200);
+    CHECK(mark_route_destination_detected_visited_v4(route, INT64_MAX, 1) == 0 && matched() && !getErrorCode());
+
+    expect(NULL, NULL, NULL, NULL);
+    CHECK(update_route_address_visit(route, INT64_MAX, 1, 0) == ERR_PARAM);
+    CHECK(update_route_address_visit(NULL, INT64_MAX, 1, member) == ERR_PARAM);
+    CHECK(update_route_address_visit(route, 0, 0, member) == ERR_PARAM);
+    CHECK(update_route_address_visit(route, INT64_MAX, 2, member) == ERR_PARAM);
+    CHECK(mark_route_destination_detected_visited_v4(route, 0, 1) == ERR_PARAM);
+    CHECK(mark_route_destination_detected_departed_v4("", INT64_MAX, 1) == ERR_PARAM);
+    CHECK(mark_route_destination_detected_departed_v4(route, INT64_MAX, -1) == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 int main(void)
 {
     char legacy_key[] = "offline", key[] = "off&line";
@@ -118,6 +214,7 @@ int main(void)
     CHECK(remove_address_from_optimization("17", "opt7") == 0 && matched());
     cleanUp();
     init(key, 0);
+    CHECK(check_visit_updates() == 0);
 
     const char collection[] = "[{\"route_id\":\"one\"}]";
     const char envelope[] = "{\"data\":[{\"route_id\":\"one\"}],\"links\":{},\"meta\":{}}";
