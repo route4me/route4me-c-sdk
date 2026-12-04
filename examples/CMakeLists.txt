@@ -161,6 +161,9 @@ TARGET_LINK_LIBRARIES(SystemAlgorithms route4me)
 ADD_EXECUTABLE(RouteAnalysis RouteAnalysis.c)
 TARGET_LINK_LIBRARIES(RouteAnalysis route4me)
 
+ADD_EXECUTABLE(DetectedRoutes DetectedRoutes.c)
+TARGET_LINK_LIBRARIES(DetectedRoutes route4me)
+
 ADD_EXECUTABLE(TelematicsGateway TelematicsGateway.c)
 TARGET_LINK_LIBRARIES(TelematicsGateway route4me)
 

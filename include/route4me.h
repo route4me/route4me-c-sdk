@@ -1251,6 +1251,14 @@ int get_oa_analysis_monitoring(int start, int length, int64_t ts_from, int64_t t
 int download_oa_analysis_report(int64_t member_id, int64_t from_ts, int64_t trim_ts, size_t *size);
 int download_oa_routes_comparison_report(const char *analyzed_route_id, size_t *size);
 
+/** Read the detected routes for a member, or the entries for one internal route
+ * ID. The OA response is a JSON object with a data array. member_id must be
+ * positive and the timestamp range must be ordered, nonnegative Unix seconds.
+ * The single-route request encodes its nonempty ID as one path segment. */
+int get_oa_detected_routes(int64_t member_id, int64_t timestamp_from, int64_t timestamp_to);
+int get_oa_detected_route(int64_t member_id, const char *internal_route_id,
+                          int64_t timestamp_from, int64_t timestamp_to);
+
 /** List V5 connections as a JSON array, optionally filtered by a nonempty connection token.
  * Zero omits page or per_page independently. Supplied page must be positive and per_page 1 to 100.
  */

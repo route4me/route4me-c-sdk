@@ -5,6 +5,7 @@
 #include <string.h>
 
 #define OA "https://oa.route4me.com/api/v1/analysis/"
+#define DETECTED "https://oa.route4me.com/api/v1/audit/members/4294967321/detected-routes"
 #define KEY "api_key=off%26line"
 #define JSON_ACCEPT "Accept: application/json"
 #define XLS_ACCEPT "Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -173,6 +174,22 @@ int main(void)
     expect(OA "report/r", KEY, JSON_ACCEPT, json, sizeof(json) - 1, 200);
     CHECK(get_oa_analysis_report("r", NULL) == 0 && matched() && getJSONResponse());
 
+    const char detected[] = "{\"data\":[{\"internal_route_id\":\"route/x &\",\"stops_count\":3}]}";
+    const char *range = KEY "&timestamp_from=0&timestamp_to=4294967400";
+    json_object *data = NULL, *stops = NULL;
+    expect(DETECTED, range, JSON_ACCEPT, json, sizeof(json) - 1, 200);
+    CHECK(get_oa_detected_routes(member, 0, end) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data) && json_object_array_length(data) == 0);
+    expect(DETECTED "/route%2Fx%20%26", range, JSON_ACCEPT, detected, sizeof(detected) - 1, 200);
+    CHECK(get_oa_detected_route(member, route, 0, end) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data) && json_object_array_length(data) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(data, 0), "stops_count", &stops));
+    CHECK(json_object_get_int(stops) == 3);
+    expect(DETECTED, range, JSON_ACCEPT, json, sizeof(json) - 1, 403);
+    CHECK(get_oa_detected_routes(member, 0, end) == ERR_CURL_RESP && matched());
+    expect(DETECTED "/r", range, JSON_ACCEPT, "{} trailing", 11, 200);
+    CHECK(get_oa_detected_route(member, "r", 0, end) == ERR_JSON && matched());
+
     expect(NULL, NULL, NULL, NULL, 0, 0);
     sections.show_savings = &invalid;
     CHECK(get_oa_analysis_report("r", &sections) == ERR_PARAM);
@@ -184,6 +201,10 @@ int main(void)
     CHECK(get_oa_analysis_monitoring(0, 0, 0, end) == ERR_PARAM);
     CHECK(get_oa_analysis_member_summary(0, 0, end, NULL) == ERR_PARAM);
     CHECK(download_oa_analysis_report(member, end, 0, &length) == ERR_PARAM && length == 0);
+    CHECK(get_oa_detected_routes(0, 0, end) == ERR_PARAM);
+    CHECK(get_oa_detected_routes(member, end, 0) == ERR_PARAM);
+    CHECK(get_oa_detected_route(member, "..", 0, end) == ERR_PARAM);
+    CHECK(get_oa_detected_route(member, NULL, 0, end) == ERR_PARAM);
     CHECK(transfers == 0);
 
 done:

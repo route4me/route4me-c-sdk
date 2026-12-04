@@ -197,13 +197,15 @@ static const char *json_payload(json_object *body)
 enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON, ACCOUNT_REGISTRATION_RESPONSE,
                        WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
-                       ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD };
+                       ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
+                       OA_AUDIT_JSON };
 
 static const char *response_status_error(enum response_format format)
 {
     switch (format) {
         case OA_ANALYSIS_JSON:
         case OA_ANALYSIS_DOWNLOAD: return "Analysis request returned an unsuccessful HTTP status";
+        case OA_AUDIT_JSON: return "Detected routes request returned an unsuccessful HTTP status";
         case DEVICE_LICENSE_RESPONSE: return "Device license request returned an unsuccessful HTTP status";
         case USER_LICENSE_RESPONSE: return "User license request returned an unsuccessful HTTP status";
         case ACCOUNT_REGISTRATION_RESPONSE: return "Account registration returned an unsuccessful HTTP status";
@@ -222,6 +224,7 @@ static bool accepts_http_status(enum response_format format, long code)
         case GROUP_SEARCH_RESPONSE: return code == 200 || code == 201 || code == 202 || code == 204;
         case OA_ANALYSIS_JSON:
         case OA_ANALYSIS_DOWNLOAD:
+        case OA_AUDIT_JSON:
         case BARCODE_RESPONSE: return code >= 200 && code < 300;
         default: return code >= 200 && code < 400;
     }
@@ -288,7 +291,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     if(res != CURLE_OK)
     {
         free(chunk.memory);
-        if (format == OA_ANALYSIS_JSON || format == OA_ANALYSIS_DOWNLOAD) {
+        if (format == OA_ANALYSIS_JSON || format == OA_ANALYSIS_DOWNLOAD || format == OA_AUDIT_JSON) {
             cleanCurrentResponse();
             setCurrentResponse(ERR_CURL_RESP, curl_easy_strerror(res), strlen(curl_easy_strerror(res)));
             return ERR_CURL_RESP;
@@ -348,7 +351,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     }
     const char *status_error = response_status_error(format);
     bool require_json = format == BARCODE_RESPONSE || format == GROUP_SEARCH_RESPONSE ||
-                        format == WEBINAR_JSON_RESPONSE || format == OA_ANALYSIS_JSON;
+                        format == WEBINAR_JSON_RESPONSE || format == OA_ANALYSIS_JSON || format == OA_AUDIT_JSON;
     bool empty_ack = format == BARCODE_RESPONSE && method == REQ_POST;
     if (status_error) {
         long http_code = 0L;
@@ -3114,6 +3117,38 @@ int get_oa_analysis_monitoring(int start, int length, int64_t ts_from, int64_t t
     char *url = url_with_api_key(prefix, NULL, "&");
     curl_free(prefix);
     return oa_analysis_get(url, NULL, NULL);
+}
+
+#define OA_AUDIT_MEMBERS_URL "https://oa.route4me.com/api/v1/audit/members/"
+
+static int oa_detected_routes(int64_t member_id, const char *route_id, int64_t from, int64_t to)
+{
+    if (member_id <= 0 || from < 0 || to < from)
+        return ERR_PARAM;
+    char prefix[sizeof(OA_AUDIT_MEMBERS_URL "/detected-routes/") + sizeof(member_id) * CHAR_BIT];
+    snprintf(prefix, sizeof(prefix), OA_AUDIT_MEMBERS_URL "%" PRId64 "/detected-routes%s",
+             member_id, route_id ? "/" : "");
+    char *base = url_with_api_key(prefix, route_id, "?");
+    if (!base)
+        return ERR_CURL;
+    char *url = curl_maprintf("%s&timestamp_from=%lld&timestamp_to=%lld", base, (long long)from, (long long)to);
+    curl_free(base);
+    int result = request_json_url(REQ_GET, url, NULL, OA_AUDIT_JSON, true);
+    curl_free(url);
+    return result;
+}
+
+int get_oa_detected_routes(int64_t member_id, int64_t timestamp_from, int64_t timestamp_to)
+{
+    return oa_detected_routes(member_id, NULL, timestamp_from, timestamp_to);
+}
+
+int get_oa_detected_route(int64_t member_id, const char *internal_route_id,
+                          int64_t timestamp_from, int64_t timestamp_to)
+{
+    if (!valid_path_id(internal_route_id))
+        return ERR_PARAM;
+    return oa_detected_routes(member_id, internal_route_id, timestamp_from, timestamp_to);
 }
 
 int list_telematics_connections_v5(int page, int per_page, const char *connection_token)
