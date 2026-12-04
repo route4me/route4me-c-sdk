@@ -11,16 +11,19 @@ int main(int argc, char **argv)
     int create = argc == 2 && !strcmp(argv[1], "create");
     int update = argc == 2 && !strcmp(argv[1], "update");
     int remove = argc == 2 && !strcmp(argv[1], "delete");
-    if (!(registration || create || update || remove)) {
-        fputs("TelematicsGateway register-member MEMBER_ID | create | update | delete\n", stderr);
+    int list = argc == 2 && !strcmp(argv[1], "list-v5");
+    int sync = argc == 2 && !strcmp(argv[1], "sync-pending");
+    if (!(registration || create || update || remove || list || sync)) {
+        fputs("TelematicsGateway register-member MEMBER_ID | create | update | delete | list-v5 | sync-pending\n", stderr);
         return EXIT_FAILURE;
     }
 
     char empty_key[] = "";
-    char *key = registration ? getenv("ROUTE4ME_API_KEY") : empty_key;
+    int needs_key = registration || list || sync;
+    char *key = needs_key ? getenv("ROUTE4ME_API_KEY") : empty_key;
     const char *api_token = getenv("ROUTE4ME_API_TOKEN");
     const char *connection_token = getenv("ROUTE4ME_CONNECTION_TOKEN");
-    const char *body = getenv("ROUTE4ME_CONNECTION_JSON");
+    const char *body = getenv(sync ? "ROUTE4ME_VEHICLE_JSON" : "ROUTE4ME_CONNECTION_JSON");
     int64_t member_id = 0;
     if (registration) {
         char *end;
@@ -31,8 +34,14 @@ int main(int argc, char **argv)
             return EXIT_FAILURE;
         }
         member_id = (int64_t)parsed;
+    }
+    if (needs_key) {
         if (!key || !*key || strlen(key) >= 100) {
             fputs("Set ROUTE4ME_API_KEY to a nonempty key shorter than 100 bytes.\n", stderr);
+            return EXIT_FAILURE;
+        }
+        if (sync && (!body || !*body)) {
+            fputs("Set ROUTE4ME_VEHICLE_JSON to the pending vehicle's sync payload.\n", stderr);
             return EXIT_FAILURE;
         }
     } else {
@@ -54,6 +63,10 @@ int main(int argc, char **argv)
     int status;
     if (registration)
         status = register_telematics_member(member_id);
+    else if (list)
+        status = list_telematics_connections_v5(1, 10, connection_token);
+    else if (sync)
+        status = sync_pending_vehicle_v5(body);
     else if (create)
         status = create_telematics_connection(api_token, body);
     else if (update)

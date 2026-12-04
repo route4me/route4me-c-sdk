@@ -768,6 +768,11 @@ int get_vehicles(const struct Limit* pLimit);
 /** Create a V5 vehicle from a JSON object. Read results with the SDK response getters. */
 int create_vehicle_v5(const char *json_body);
 
+/** Sync a pending telematics vehicle using caller-supplied JSON and the configured API key.
+ * The response getters expose the returned vehicle.
+ */
+int sync_pending_vehicle_v5(const char *json_body);
+
 /** Read a V5 vehicle by its ID, encoded as a single URL path segment. */
 int get_vehicle_v5(const char *vehicle_id);
 
@@ -852,6 +857,11 @@ int get_telematics_vendors(const struct VendorQuery *query);
 
 /** Read the OA vendor list. The response is available through the SDK getters. */
 int get_oa_vendors(void);
+
+/** List V5 connections as a JSON array, optionally filtered by a nonempty connection token.
+ * Zero omits page or per_page independently. Supplied page must be positive and per_page 1 to 100.
+ */
+int list_telematics_connections_v5(int page, int per_page, const char *connection_token);
 
 /** Register a V4 telematics member by positive ID with the configured API key. */
 int register_telematics_member(int64_t member_id);
