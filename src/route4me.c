@@ -3344,19 +3344,11 @@ int get_telematics_gateway_vendors(const char *api_token)
                                 api_token, "&", NULL);
 }
 
-static int gateway_get(const char *api_token, const char *connection_token, const char *resource)
+#define TELEMATICS_GATEWAY_URL "https://production-api-telematics.route4me.com/api"
+
+/* Send the gateway request and release the URL allocated by curl_maprintf. */
+static int gateway_get_url(char *url)
 {
-    if (str_empty(api_token) || (resource && !valid_path_id(connection_token)))
-        return ERR_PARAM;
-    char *token = curl_easy_escape(curl, api_token, 0);
-    char *connection = resource ? curl_easy_escape(curl, connection_token, 0) : NULL;
-    char *url = NULL;
-    if (token && (!resource || connection)) {
-        url = curl_maprintf("https://production-api-telematics.route4me.com/api/connections%s%s%s?api_token=%s",
-                            resource ? "/" : "", connection ? connection : "", resource ? resource : "", token);
-    }
-    curl_free(connection);
-    curl_free(token);
     if (!url)
         return ERR_CURL;
     int result = ERR_CURL;
@@ -3368,6 +3360,22 @@ static int gateway_get(const char *api_token, const char *connection_token, cons
     }
     curl_free(url);
     return result;
+}
+
+static int gateway_get(const char *api_token, const char *connection_token, const char *resource)
+{
+    if (str_empty(api_token) || (resource && !valid_path_id(connection_token)))
+        return ERR_PARAM;
+    char *token = curl_easy_escape(curl, api_token, 0);
+    char *connection = resource ? curl_easy_escape(curl, connection_token, 0) : NULL;
+    char *url = NULL;
+    if (token && (!resource || connection)) {
+        url = curl_maprintf(TELEMATICS_GATEWAY_URL "/connections%s%s%s?api_token=%s",
+                            resource ? "/" : "", connection ? connection : "", resource ? resource : "", token);
+    }
+    curl_free(connection);
+    curl_free(token);
+    return gateway_get_url(url);
 }
 
 int list_gateway_connections(const char *api_token)
@@ -3388,6 +3396,24 @@ int get_gateway_vehicle_locations(const char *api_token, const char *connection_
 int resync_gateway_vehicles(const char *api_token, const char *connection_token)
 {
     return gateway_get(api_token, connection_token, "/vehicles/resync");
+}
+
+int list_gateway_errors(const char *api_token, int limit, int page)
+{
+    if (str_empty(api_token) || limit < 0 || page < 0)
+        return ERR_PARAM;
+    char limit_field[sizeof("&limit=") + sizeof(limit) * CHAR_BIT] = "";
+    char page_field[sizeof("&page=") + sizeof(page) * CHAR_BIT] = "";
+    if (limit)
+        snprintf(limit_field, sizeof(limit_field), "&limit=%d", limit);
+    if (page)
+        snprintf(page_field, sizeof(page_field), "&page=%d", page);
+    char *token = curl_easy_escape(curl, api_token, 0);
+    if (!token)
+        return ERR_CURL;
+    char *url = curl_maprintf(TELEMATICS_GATEWAY_URL "/errors?api_token=%s%s%s", token, limit_field, page_field);
+    curl_free(token);
+    return gateway_get_url(url);
 }
 
 /* ORDERS */

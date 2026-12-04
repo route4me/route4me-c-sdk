@@ -14,6 +14,7 @@
 #define CATALOG "https://telematics.route4me.com/api/vendors.php"
 #define GATEWAY "https://production-api-telematics.route4me.com/api/connections"
 #define GATEWAY_VEHICLES GATEWAY "/fleet%20%2F%3F%26/vehicles"
+#define GATEWAY_ERRORS "https://production-api-telematics.route4me.com/api/errors"
 
 static const char *endpoint, *reply;
 static const char *const *parameters;
@@ -97,12 +98,18 @@ static void expect(const char *base, const char *const *query, size_t count,
     transfers = mismatch = releases = 0;
 }
 
+static void expect_gateway_fields(const char *path, const char *const *query, size_t count,
+                                  const char *response, long status)
+{
+    expect(path, query, count, response, 0);
+    want_accept = "Accept: text/html";
+    http_status = status;
+}
+
 static void expect_gateway(const char *path, const char *response, long status)
 {
     static const char *const query[] = {"api_token=sample%20%26%2F%2B"};
-    expect(path, query, 1, response, 0);
-    want_accept = "Accept: text/html";
-    http_status = status;
+    expect_gateway_fields(path, query, 1, response, status);
 }
 
 static int url_matches(void)
@@ -523,6 +530,30 @@ int main(int argc, char **argv)
     CHECK(list_gateway_connections(api_token) == 0 && received(json_type_array));
     CHECK(json_object_array_length(getJSONResponse()) == 0);
 
+    const char *const error_page[] = {"api_token=sample%20%26%2F%2B", "limit=25", "page=2"};
+    const char *const only_page[] = {"api_token=sample%20%26%2F%2B", "page=3"};
+    const char error_result[] = "{\"current_page\":2,\"per_page\":25,\"total\":26,"
+        "\"data\":[{\"id\":4294967301,\"connection_id\":9,\"error\":\"Timeout\",\"http_code\":504}]}";
+    const char empty_page[] = "{\"current_page\":3,\"data\":[],\"total\":26}";
+    expect_gateway_fields(GATEWAY_ERRORS, error_page, COUNT(error_page), error_result, 200);
+    CHECK(list_gateway_errors(api_token, 25, 2) == 0 && received(json_type_object));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "total", &field) && json_object_get_int(field) == 26);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "current_page", &field) && json_object_get_int(field) == 2);
+    json_object *errors = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &errors));
+    CHECK(json_object_is_type(errors, json_type_array) && json_object_array_length(errors) == 1);
+    json_object *entry = json_object_array_get_idx(errors, 0);
+    CHECK(json_object_object_get_ex(entry, "id", &field) && json_object_get_int64(field) == INT64_C(4294967301));
+    CHECK(json_object_object_get_ex(entry, "http_code", &field) && json_object_get_int(field) == 504);
+    CHECK(json_object_object_get_ex(entry, "error", &field) && !strcmp(json_object_get_string(field), "Timeout"));
+    expect_gateway_fields(GATEWAY_ERRORS, error_page, 2, "{\"error\":\"denied\"}", 403);
+    CHECK(list_gateway_errors(api_token, 25, 0) == ERR_CURL_RESP && matched_request() && !getJSONResponse());
+    expect_gateway(GATEWAY_ERRORS, "[] trailing", 200);
+    CHECK(list_gateway_errors(api_token, 0, 0) == ERR_JSON && matched_request() && !getJSONResponse());
+    expect_gateway_fields(GATEWAY_ERRORS, only_page, COUNT(only_page), empty_page, 200);
+    CHECK(list_gateway_errors(api_token, 0, 3) == 0 && received(json_type_object));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &errors) && json_object_array_length(errors) == 0);
+
     expect(catalog, key_only, COUNT(key_only), "{\"vendors\":[]}", 0);
     CHECK(get_telematics_vendors(NULL) == 0 && received(json_type_object));
 
@@ -559,6 +590,8 @@ int main(int argc, char **argv)
     CHECK(update_telematics_connection("api", "", "{}") == ERR_PARAM && update_telematics_connection("api", "connection", NULL) == ERR_PARAM);
     CHECK(delete_telematics_connection("", "connection") == ERR_PARAM && delete_telematics_connection("api", NULL) == ERR_PARAM);
     CHECK(list_gateway_connections(NULL) == ERR_PARAM && list_gateway_connections("") == ERR_PARAM);
+    CHECK(list_gateway_errors(NULL, 0, 0) == ERR_PARAM && list_gateway_errors("", 1, 1) == ERR_PARAM);
+    CHECK(list_gateway_errors(api_token, -1, 0) == ERR_PARAM && list_gateway_errors(api_token, 1, -1) == ERR_PARAM);
     CHECK(list_gateway_vehicles(NULL, connection_token) == ERR_PARAM);
     CHECK(get_gateway_vehicle_locations("", connection_token) == ERR_PARAM);
     CHECK(resync_gateway_vehicles(NULL, connection_token) == ERR_PARAM);

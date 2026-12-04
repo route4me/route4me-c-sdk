@@ -1329,6 +1329,12 @@ int get_gateway_vehicle_locations(const char *api_token, const char *connection_
 /** Request a vehicle resync and read the JSON status object via the response getters. */
 int resync_gateway_vehicles(const char *api_token, const char *connection_token);
 
+/** Read gateway connection errors with an explicit nonempty API token.
+ * Positive limit and page select the result size and page number. Zero omits
+ * either parameter independently. The JSON object contains a data array and
+ * pagination fields including current_page and total. */
+int list_gateway_errors(const char *api_token, int limit, int page);
+
 /** List V5 vehicle profiles. Set with_pagination to 0 or 1 and pass positive
  * page and per_page values. The result is available through the response getters.
  */
