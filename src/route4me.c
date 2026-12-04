@@ -194,8 +194,8 @@ static const char *json_payload(json_object *body)
     return body ? json_object_to_json_string(body) : NULL;
 }
 
-enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON, ACCOUNT_REGISTRATION_RESPONSE,
-                       WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
+enum response_format { LEGACY_JSON, STRICT_JSON, STRICT_2XX_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON,
+                       ACCOUNT_REGISTRATION_RESPONSE, WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON };
@@ -203,6 +203,7 @@ enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVA
 static const char *response_status_error(enum response_format format)
 {
     switch (format) {
+        case STRICT_2XX_JSON: return "Request returned an unsuccessful HTTP status";
         case OA_ANALYSIS_JSON:
         case OA_ANALYSIS_DOWNLOAD: return "Analysis request returned an unsuccessful HTTP status";
         case OA_AUDIT_JSON: return "Detected routes request returned an unsuccessful HTTP status";
@@ -222,6 +223,7 @@ static bool accepts_http_status(enum response_format format, long code)
     switch (format) {
         case WEBINAR_JSON_RESPONSE: return code == 200;
         case GROUP_SEARCH_RESPONSE: return code == 200 || code == 201 || code == 202 || code == 204;
+        case STRICT_2XX_JSON:
         case OA_ANALYSIS_JSON:
         case OA_ANALYSIS_DOWNLOAD:
         case OA_AUDIT_JSON:
@@ -350,8 +352,9 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         }
     }
     const char *status_error = response_status_error(format);
-    bool require_json = format == BARCODE_RESPONSE || format == GROUP_SEARCH_RESPONSE ||
-                        format == WEBINAR_JSON_RESPONSE || format == OA_ANALYSIS_JSON || format == OA_AUDIT_JSON;
+    bool require_json = format == STRICT_2XX_JSON || format == BARCODE_RESPONSE ||
+                        format == GROUP_SEARCH_RESPONSE || format == WEBINAR_JSON_RESPONSE ||
+                        format == OA_ANALYSIS_JSON || format == OA_AUDIT_JSON;
     bool empty_ack = format == BARCODE_RESPONSE && method == REQ_POST;
     if (status_error) {
         long http_code = 0L;
@@ -1652,6 +1655,36 @@ int get_hybrid_optimization(const char *target_date_string, int timezone_offset_
         return ERR_CURL;
     }
     return optimization_request(REQ_GET, NULL, props, NULL, HYBRID_OPTIMIZATION_URL);
+}
+
+int change_hybrid_optimization_depot(const char *optimization_problem_id, const json_object *new_depots,
+                                     int delete_old_depots)
+{
+    if (str_empty(optimization_problem_id) || !json_object_is_type(new_depots, json_type_array) ||
+        (delete_old_depots != 0 && delete_old_depots != 1))
+        return ERR_PARAM;
+    size_t count = json_object_array_length(new_depots);
+    if (!count)
+        return ERR_PARAM;
+    for (size_t i = 0; i < count; ++i) {
+        if (!json_object_is_type(json_object_array_get_idx(new_depots, i), json_type_object))
+            return ERR_PARAM;
+    }
+
+    json_object *body = json_object_new_object();
+    if (!body)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (add_json_member(body, "optimization_problem_id", json_object_new_string(optimization_problem_id)) &&
+        (!delete_old_depots || add_json_member(body, "delete_old_depots", json_object_new_boolean(1))) &&
+        add_json_member(body, "new_depots", json_object_get((json_object *)new_depots))) {
+        const char *payload = json_object_to_json_string_ext(body, JSON_C_TO_STRING_PLAIN);
+        if (payload)
+            result = request_with_api_key_format(REQ_POST,
+                "https://api.route4me.com/api/change_hybrid_optimization_depot.php", NULL, "?", payload, STRICT_2XX_JSON);
+    }
+    json_object_put(body);
+    return result;
 }
 
 int add_order_to_optimization(const char *id, const char *body, int redirect)

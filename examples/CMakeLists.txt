@@ -101,6 +101,9 @@ TARGET_LINK_LIBRARIES(GetOptimizations route4me)
 ADD_EXECUTABLE(OptimizationCapabilities OptimizationCapabilities.c)
 TARGET_LINK_LIBRARIES(OptimizationCapabilities route4me)
 
+ADD_EXECUTABLE(ChangeHybridOptimizationDepot ChangeHybridOptimizationDepot.c)
+TARGET_LINK_LIBRARIES(ChangeHybridOptimizationDepot route4me)
+
 ADD_EXECUTABLE(RemoveOptimization RemoveOptimization.c)
 TARGET_LINK_LIBRARIES(RemoveOptimization route4me)
 

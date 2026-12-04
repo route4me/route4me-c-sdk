@@ -504,6 +504,15 @@ int get_optimization_final_state(const char *id);
  */
 int get_hybrid_optimization(const char *target_date_string, int timezone_offset_minutes);
 
+/** Adds depots to a hybrid optimization. The caller retains ownership of
+ * new_depots, a nonempty array of address objects. Pass 1 to remove existing
+ * depots or 0 to keep them. A missing or empty ID, invalid array or invalid
+ * flag returns ERR_PARAM. After a successful HTTP and JSON response, read its
+ * boolean status member through getJSONResponse() to check the update.
+ */
+int change_hybrid_optimization_depot(const char *optimization_problem_id, const json_object *new_depots,
+                                     int delete_old_depots);
+
 /** Adds order addresses to an optimization.
  * body is the caller-owned JSON request containing addresses and parameters;
  * it is sent unchanged with Content-Type application/json. redirect must be

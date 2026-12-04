@@ -117,7 +117,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(OptimizationCoverageTest OptimizationCoverageTest.c)
         target_link_libraries(OptimizationCoverageTest PRIVATE route4me CURL::libcurl)
         target_link_options(OptimizationCoverageTest PRIVATE
-            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_slist_free_all")
+            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo,--wrap=curl_slist_free_all")
         add_test(NAME OptimizationCoverageTest COMMAND OptimizationCoverageTest)
         set_tests_properties(OptimizationCoverageTest PROPERTIES LABELS offline)
         add_executable(ConfigurationDeleteRequestTest ConfigurationDeleteRequestTest.c)
