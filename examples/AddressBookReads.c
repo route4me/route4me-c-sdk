@@ -77,6 +77,12 @@ int main(int argc, char **argv)
     int64_t id;
     if (argc == 2 && !strcmp(argv[1], "fields"))
         result = get_address_custom_fields_v5();
+    else if (argc == 3 && !strcmp(argv[1], "customers"))
+        result = list_customers_v5(argv[2]);
+    else if ((argc == 2 || argc == 3) && !strcmp(argv[1], "customer-contacts-v4")) {
+        const struct CustomerContactQueryV4 options = {.limit = 25, .query = argc == 3 ? argv[2] : NULL};
+        result = list_customer_contacts_v4(&options);
+    }
     else if (argc == 3 && !strcmp(argv[1], "save-geocoded"))
         result = save_geocoded_addresses(argv[2]);
     else if ((argc == 2 || argc == 3) && !strcmp(argv[1], "locations-v4")) {
@@ -149,6 +155,7 @@ int main(int argc, char **argv)
 
     if (result == ERR_PARAM)
         fputs("Usage: AddressBookReads locations-v4 [COMMA_SEPARATED_IDS] (first 25 locations)\n"
+              "       AddressBookReads customers '{\"page\":1,\"per_page\":20}' | customer-contacts-v4 [SEARCH]\n"
               "       AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n"
               "       AddressBookReads job-status|job-result key|bearer JOB_ID\n"
               "       AddressBookReads save-geocoded TEMPORARY_OPTIMIZATION_ID\n"
