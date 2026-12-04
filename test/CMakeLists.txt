@@ -57,7 +57,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(VehicleProfilesRequestTest VehicleProfilesRequestTest.c)
         target_link_libraries(VehicleProfilesRequestTest PRIVATE route4me CURL::libcurl)
         target_link_options(VehicleProfilesRequestTest PRIVATE
-            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_slist_free_all")
+            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_slist_free_all,--wrap=curl_easy_getinfo")
         add_test(NAME VehicleProfilesRequestTest COMMAND VehicleProfilesRequestTest)
         set_tests_properties(VehicleProfilesRequestTest PROPERTIES LABELS offline)
         target_link_options(TerritoryCoverageTest PRIVATE "LINKER:--wrap=curl_slist_free_all")

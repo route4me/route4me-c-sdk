@@ -15,6 +15,9 @@ static const char *const *fields;
 static size_t num_fields;
 static struct curl_slist *headers, *owned;
 static int transfers, mismatch, released;
+static int expect_bearer, expect_accept;
+static const char *exact_url;
+static long response_code;
 static long post_size;
 static curl_write_callback writer;
 static void *writer_data;
@@ -47,6 +50,21 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
 }
 
 void __real_curl_slist_free_all(struct curl_slist *);
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    va_list args;
+    va_start(args, info);
+    if (info == CURLINFO_RESPONSE_CODE)
+        *va_arg(args, long *) = response_code;
+    else if (info == CURLINFO_REDIRECT_URL)
+        *va_arg(args, char **) = NULL;
+    else
+        mismatch = 1;
+    va_end(args);
+    return CURLE_OK;
+}
+
 void __wrap_curl_slist_free_all(struct curl_slist *list)
 {
     if (list) {
@@ -60,6 +78,8 @@ void __wrap_curl_slist_free_all(struct curl_slist *list)
 /* Compare whole fields, ignoring query order and rejecting duplicates. */
 static int correct_url(void)
 {
+    if (exact_url)
+        return url && !strcmp(url, exact_url);
     const char *p = url ? strchr(url, '?') : NULL;
     if (!p || strlen(expected_endpoint) != (size_t)(p - url) ||
         strncmp(url, expected_endpoint, (size_t)(p - url)))
@@ -84,13 +104,29 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     ++transfers;
     if (!expected_endpoint || !correct_url() || !verb || strcmp(verb, expected_verb))
         mismatch = 1;
-    if (expected_body) {
-        if (!headers || headers->next || strcmp(headers->data, "Content-Type: application/json") ||
-            !body || strcmp(body, expected_body))
+    struct curl_slist *header = headers;
+    if (expect_bearer) {
+        if (!header || strcmp(header->data, "Authorization: Bearer test&demo"))
             mismatch = 1;
-    } else if (body || headers || (expected_verb && !strcmp(expected_verb, "POST") && post_size != 0)) {
+        else
+            header = header->next;
+    }
+    if (expected_body) {
+        if (!header || strcmp(header->data, "Content-Type: application/json") || !body || strcmp(body, expected_body))
+            mismatch = 1;
+        else
+            header = header->next;
+    } else if (body || (expected_verb && !strcmp(expected_verb, "POST") && post_size != 0)) {
         mismatch = 1;
     }
+    if (expect_accept) {
+        if (!header || strcmp(header->data, "Accept: application/json"))
+            mismatch = 1;
+        else
+            header = header->next;
+    }
+    if (header)
+        mismatch = 1;
     if (!reply || !writer) {
         mismatch = 1;
         return CURLE_OK;
@@ -109,6 +145,9 @@ static void expect(const char *endpoint, const char *method, const char *const *
     num_fields = count;
     expected_body = payload;
     reply = response;
+    exact_url = NULL;
+    expect_bearer = expect_accept = 0;
+    response_code = 200;
     transfers = mismatch = released = 0;
     post_size = -1;
     verb = "GET";
@@ -117,11 +156,16 @@ static void expect(const char *endpoint, const char *method, const char *const *
     writer_data = NULL;
 }
 
-static int matched(void)
+static int captured(void)
 {
     return !mismatch && transfers == 1 && !headers && !owned &&
-           released == (expected_body ? 1 : 0) && getJSONResponse() &&
+           released == (expected_body ? 1 : 0) &&
            getRawResponse() && !strcmp(getRawResponse(), reply);
+}
+
+static int matched(void)
+{
+    return captured() && getJSONResponse();
 }
 
 #define CHECK(test) do { if (!(test)) { \
@@ -339,8 +383,40 @@ int main(void)
           !getJSONResponse() && getRawResponse() && !strcmp(getRawResponse(), reply));
     expect(actions[2].endpoint, "POST", selected, 4, NULL, "{}");
     CHECK(bulk_delete_vehicles_v5(ids) == 0 && matched() && json_object_array_length(ids) == 3);
+    expect(VEHICLES "/bulk/activate", "POST", NULL, 0, "{}", "{\"results\":[{\"vehicle_id\":\"A/B\"}]}");
+    expect_bearer = expect_accept = 1;
+    exact_url = VEHICLES "/bulk/activate?vehicle_ids%5B%5D=A%2FB&vehicle_ids%5B%5D=B%20%26&vehicle_ids%5B%5D=A%2FB";
+    CHECK(activate_vehicles_query_v5(ids) == 0 && matched() && json_object_array_length(ids) == 3);
+    reply = "";
+    response_code = 202;
+    transfers = released = 0;
+    CHECK(activate_vehicles_query_v5(ids) == 0 && captured() && !getJSONResponse());
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(activate_vehicles_json_v5(ids) == ERR_PARAM && transfers == 0);
+    json_object_put(ids);
+
+    const char uuid_array[] = "[\"0123456789abcdef0123456789abcdef\",\"FEDCBA9876543210FEDCBA9876543210\"]";
+    const char uuid_body[] = "{\"vehicle_ids\":[\"0123456789abcdef0123456789abcdef\",\"FEDCBA9876543210FEDCBA9876543210\"]}";
+    ids = json_tokener_parse(uuid_array);
+    CHECK(ids);
+    expect(VEHICLES "/bulk/activate", "POST", plain, 1, uuid_body, "");
+    expect_accept = 1; response_code = 202;
+    CHECK(activate_vehicles_json_v5(ids) == 0 && captured() && !getJSONResponse() && !getErrorCode());
+    expect(VEHICLES "/bulk/activate", "POST", plain, 1, uuid_body, "{\"status\":false}");
+    expect_accept = 1; response_code = 406;
+    CHECK(activate_vehicles_json_v5(ids) == ERR_CURL_RESP && captured() && !getJSONResponse());
+    expect(VEHICLES "/bulk/activate", "POST", plain, 1, uuid_body, "{} trailing");
+    expect_accept = 1; response_code = 202;
+    CHECK(activate_vehicles_json_v5(ids) == ERR_JSON && captured() && !getJSONResponse());
+    expect(VEHICLES "/bulk/activate", "POST", plain, 1, uuid_body, "{\"job_id\":\"test\"}");
+    expect_accept = 1; response_code = 202;
+    CHECK(activate_vehicles_json_v5(ids) == 0 && matched() && !getErrorCode());
+    CHECK(json_object_array_length(ids) == 2);
     json_object_put(ids);
     ids = NULL;
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(activate_vehicles_query_v5(NULL) == ERR_PARAM && activate_vehicles_json_v5(NULL) == ERR_PARAM);
+    CHECK(transfers == 0);
     const char *const invalid_selections[] = {"[]", "{}", "[\"ok\",null]", "[\"\"]", "[1]"};
     for (size_t i = 0; i < sizeof(invalid_selections) / sizeof(invalid_selections[0]); ++i) {
         ids = json_tokener_parse(invalid_selections[i]);
@@ -348,9 +424,15 @@ int main(void)
         expect(NULL, NULL, NULL, 0, NULL, NULL);
         for (size_t j = 0; j < sizeof(actions) / sizeof(actions[0]); ++j)
             CHECK(actions[j].submit(ids) == ERR_PARAM && transfers == 0);
+        CHECK(activate_vehicles_query_v5(ids) == ERR_PARAM && activate_vehicles_json_v5(ids) == ERR_PARAM);
+        CHECK(transfers == 0);
         json_object_put(ids);
         ids = NULL;
     }
+    ids = json_tokener_parse("[\"0123456789abcdef0123456789abcdeZ\"]");
+    CHECK(ids && activate_vehicles_json_v5(ids) == ERR_PARAM && transfers == 0);
+    json_object_put(ids);
+    ids = NULL;
 
     expect(VEHICLES "/job-tracker/status/id%2F7%20%26%23", "GET", plain, 1, NULL,
            "{\"status\":\"in_progress\"}");

@@ -1035,6 +1035,17 @@ int bulk_deactivate_vehicles_v5(const json_object *vehicle_ids);
 int bulk_delete_vehicles_v5(const json_object *vehicle_ids);
 int bulk_restore_vehicles_v5(const json_object *vehicle_ids);
 
+/** Activate selected vehicles using bearer authentication, repeated vehicle_ids[] query
+ * fields and an empty JSON object. Supply a nonempty array of nonempty string IDs.
+ */
+int activate_vehicles_query_v5(const json_object *vehicle_ids);
+
+/** Activate selected vehicles with a vehicle_ids JSON body and the configured API key
+ * in the query. Supply a nonempty array of 32-digit hexadecimal IDs. Both selected
+ * activation forms accept an empty HTTP 202 reply (empty raw text and NULL JSON).
+ */
+int activate_vehicles_json_v5(json_object *vehicle_ids);
+
 /** List V5 vehicles in the given state, for example "active", "pending", "deleted" or "all". */
 int get_vehicles_by_state(const char *state);
 
