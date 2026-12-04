@@ -161,6 +161,9 @@ TARGET_LINK_LIBRARIES(TelematicsVendors route4me)
 ADD_EXECUTABLE(SystemAlgorithms SystemAlgorithms.c)
 TARGET_LINK_LIBRARIES(SystemAlgorithms route4me)
 
+ADD_EXECUTABLE(OaDepots OaDepots.c)
+TARGET_LINK_LIBRARIES(OaDepots route4me)
+
 ADD_EXECUTABLE(RouteAnalysis RouteAnalysis.c)
 TARGET_LINK_LIBRARIES(RouteAnalysis route4me)
 

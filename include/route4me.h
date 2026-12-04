@@ -1235,6 +1235,15 @@ int get_oa_vendors(void);
 /** Read the OA system algorithm catalog. The JSON response contains a data array. */
 int get_oa_algorithms(void);
 
+/** List detected OA depots for a nonempty algorithm ID and a positive member
+ * ID. The JSON response contains a data array. */
+int list_oa_depots(const char *algo_id, int64_t member_id);
+
+/** Read one detected OA depot. Its ID is encoded as a single path segment
+ * and must be nonempty and different from "." and "..". The JSON response
+ * contains data and metadata objects. */
+int get_oa_depot(const char *depot_id);
+
 /** Optional sections of OA analysis reports and summaries. NULL omits a flag.
  * Point a field to 0 or 1 to explicitly exclude or include that section. */
 struct OaAnalysisSections {

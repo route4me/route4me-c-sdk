@@ -3032,6 +3032,34 @@ int get_oa_algorithms(void)
     return get_with_filters("https://oa.route4me.com/api/v1/algos/", NULL, 0, true);
 }
 
+#define OA_DEPOTS_URL "https://oa.route4me.com/api/v1/depot/"
+
+int list_oa_depots(const char *algo_id, int64_t member_id)
+{
+    if (str_empty(algo_id) || member_id <= 0)
+        return ERR_PARAM;
+    char *url = url_with_api_key(OA_DEPOTS_URL, NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    char member[sizeof(member_id) * CHAR_BIT + 1];
+    snprintf(member, sizeof(member), "%" PRId64, member_id);
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "algo_id", algo_id) && append_query_filter(&url, "member_id", member))
+        result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    curl_free(url);
+    return result;
+}
+
+int get_oa_depot(const char *depot_id)
+{
+    if (!valid_path_id(depot_id))
+        return ERR_PARAM;
+    char *url = url_with_api_key(OA_DEPOTS_URL, depot_id, "?");
+    int result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    curl_free(url);
+    return result;
+}
+
 #define OA_ANALYSIS_URL "https://oa.route4me.com/api/v1/analysis"
 
 /* Owns the URL allocated by url_with_api_key, including on validation errors. */
