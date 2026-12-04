@@ -145,7 +145,37 @@ int main(void)
     expect(BASE "/route-schedules/north%2F3%20%26/items", "DELETE", key_only, 1, NULL, status);
     CHECK(delete_route_schedule_items(route) == 0 && matched());
 
+    const uint32_t page = 2, per_page = 5, zero = 0;
+    const char *default_page[] = {key_field, "with_pagination=true"};
+    const char *page_args[] = {key_field, "with_pagination=true", "page=2", "per_page=5"};
+    const char *range[] = {key_field, "start=2026-11-01", "end=2026-11-30"};
+    const char copies[] = "{ \"route_id\":\"north/3 &\", \"schedule_id\":\"weekday?2\", \"route_date\":\"2026-11-02\" }\n";
+    const char results[] = "{\"data\":[]}";
+    expect(BASE "/schedules", "GET", key_only, 1, NULL, results);
+    CHECK(list_schedules() == 0 && matched());
+    expect(BASE "/schedules/pagination", "GET", default_page, COUNT(default_page), NULL, results);
+    CHECK(list_schedules_page(NULL, NULL) == 0 && matched());
+    expect(BASE "/schedules/pagination", "GET", page_args, COUNT(page_args), NULL, results);
+    CHECK(list_schedules_page(&page, &per_page) == 0 && matched());
+    expect(BASE "/schedules/weekday%3F2", "GET", key_only, 1, NULL, "{\"data\":{\"name\":\"Weekdays\"}}");
+    CHECK(get_schedule(uid) == 0 && matched());
+    expect(BASE "/route-schedules/north%2F3%20%26", "GET", key_only, 1, NULL, "{\"data\":{}}");
+    CHECK(get_route_schedule(route) == 0 && matched());
+    expect(BASE "/route-schedules/north%2F3%20%26/preview", "GET", range, COUNT(range), NULL, results);
+    CHECK(get_route_schedule_preview(route, "2026-11-01", "2026-11-30") == 0 && matched());
+    expect(BASE "/scheduled-routes/is-copy/north%2F3%20%26", "GET", key_only, 1, NULL, "{\"is_copy\":true}");
+    CHECK(is_scheduled_route_copy(route) == 0 && matched());
+    expect(BASE "/scheduled-routes/get-copies", "POST", key_only, 1, copies, "{} trailing");
+    CHECK(get_scheduled_route_copies(copies) == ERR_JSON && calls == 1 && !failed && !headers && !getJSONResponse());
+    expect(BASE "/scheduled-routes/get-copies", "POST", key_only, 1, copies, results);
+    CHECK(get_scheduled_route_copies(copies) == 0 && matched());
+    json_object *data = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data) && json_object_is_type(data, json_type_array));
+
     expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(list_schedules_page(&zero, NULL) == ERR_PARAM && list_schedules_page(NULL, &zero) == ERR_PARAM);
+    CHECK(get_route_schedule_preview(route, NULL, "2026-11-30") == ERR_PARAM);
+    CHECK(get_route_schedule_preview(route, "2026-11-01", "") == ERR_PARAM && get_scheduled_route_copies("") == ERR_PARAM);
     CHECK(get_schedule_calendar(NULL) == ERR_PARAM);
     q.orders = -1;
     CHECK(get_schedule_calendar(&q) == ERR_PARAM);
@@ -159,6 +189,9 @@ int main(void)
     CHECK(get_schedule_calendar(&q) == ERR_PARAM);
     const char *invalid[] = {NULL, "", ".", ".."};
     for (size_t i = 0; i < COUNT(invalid); ++i) {
+        CHECK(get_schedule(invalid[i]) == ERR_PARAM && get_route_schedule(invalid[i]) == ERR_PARAM);
+        CHECK(is_scheduled_route_copy(invalid[i]) == ERR_PARAM);
+        CHECK(get_route_schedule_preview(invalid[i], "2026-11-01", "2026-11-30") == ERR_PARAM);
         CHECK(update_schedule(invalid[i], schedule) == ERR_PARAM);
         CHECK(update_route_schedule(invalid[i], route_schedule) == ERR_PARAM);
         CHECK(delete_route_schedule(invalid[i]) == ERR_PARAM);

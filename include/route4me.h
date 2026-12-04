@@ -123,6 +123,23 @@ int update_schedule(const char *uid, const char *json_body);
 /** List V5 route schedules. Read the result using the SDK response getters. */
 int get_route_schedules(void);
 
+/** List all recurring schedules, or use the paginated endpoint with optional positive page sizes. */
+int list_schedules(void);
+int list_schedules_page(const uint32_t *page, const uint32_t *per_page);
+
+/** Read one schedule definition by UID or the schedule assigned to one route. */
+int get_schedule(const char *uid);
+int get_route_schedule(const char *route_id);
+
+/** Preview a route's schedule between two YYYY-MM-DD dates. */
+int get_route_schedule_preview(const char *route_id, const char *start, const char *end);
+
+/** Read the service's copy indicator through the response getters. */
+int is_scheduled_route_copy(const char *route_id);
+
+/** Look up generated route copies using the route_id, schedule_id and route_date JSON fields. */
+int get_scheduled_route_copies(const char *json_query);
+
 /** Update the schedule assigned to a route using the caller's nonempty JSON body. */
 int update_route_schedule(const char *route_id, const char *json_body);
 
