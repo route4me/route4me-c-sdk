@@ -840,6 +840,14 @@ int get_vehicle_job_result(const char *job_id);
  */
 int get_vehicle_locations_v5(const json_object *vehicle_ids);
 
+/** Get a V5 vehicle's track. The ID is one path segment. Pass NULL to omit
+ * either date filter. The response object contains a data array of track points.
+ */
+int get_vehicle_track_v5(const char *vehicle_id, const char *start, const char *end);
+
+/** Look up a V5 vehicle and its profile by nonempty license plate. */
+int get_vehicle_profile_by_license_plate_v5(const char *license_plate);
+
 /** Submit a V5 bulk vehicle action. A supplied array must contain one or more
  * nonempty string IDs. The request borrows the array and preserves its order.
  * Activate, deactivate and restore accept NULL to submit an unfiltered action.

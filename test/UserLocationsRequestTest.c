@@ -11,6 +11,8 @@
 #define QUERY "query=A%26B%20%23%2F"
 #define HISTORY "https://api.route4me.com/api.v4/route.php?device_tracking_history=1&route_id=r%2F7%20%26%23&" KEY
 #define VEHICLES "https://wh.route4me.com/modules/api/v5.0/vehicles/location?"
+#define TRACK "https://wh.route4me.com/modules/api/v5.0/vehicles/v%2F7%20%26/track?" KEY
+#define LICENSE "https://wh.route4me.com/modules/api/v5.0/vehicles/license?vehicle_license_plate=A%2BB%20%26%2F&" KEY
 
 static const char *url, *expected_url, *alternate_url, *reply;
 static curl_write_callback writer;
@@ -137,6 +139,31 @@ int main(void)
     expect(VEHICLES "ids%5B0%5D=one&" KEY, NULL, "{\"data\":[]}");
     CHECK(get_vehicle_locations_v5(ids) == 0 && matched() && getJSONResponse());
 
+    const char track[] = "{\"data\":[{\"route_id\":\"r7\",\"member_id\":7,\"lat\":\"40.25\","
+                         "\"lng\":\"-73.75\",\"speed\":0,\"timestamp\":1610000000}]}";
+    const char vehicle_id[] = "v/7 &";
+    expect(TRACK, NULL, track);
+    CHECK(get_vehicle_track_v5(vehicle_id, NULL, NULL) == 0 && matched());
+    json_object *points = NULL, *timestamp = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &points) && json_object_is_type(points, json_type_array));
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(points, 0), "timestamp", &timestamp) &&
+          json_object_get_int64(timestamp) == 1610000000);
+    expect(TRACK "&start=2020-01-01&end=2022-12-31", NULL, track);
+    CHECK(get_vehicle_track_v5(vehicle_id, "2020-01-01", "2022-12-31") == 0 && matched());
+    expect(TRACK "&start=2020-01-01%2B00%3A00", NULL, "{\"data\":[]}");
+    CHECK(get_vehicle_track_v5(vehicle_id, "2020-01-01+00:00", NULL) == 0 && matched());
+    expect(TRACK "&end=", NULL, "{\"data\":[]}");
+    CHECK(get_vehicle_track_v5(vehicle_id, NULL, "") == 0 && matched());
+    const char vehicle_profile[] = "{\"vehicle_id\":\"v1\",\"vehicle_license_plate\":\"A+B &/\","
+                                   "\"profile\":{\"name\":\"Service van\"}}";
+    expect(LICENSE, NULL, vehicle_profile);
+    CHECK(get_vehicle_profile_by_license_plate_v5("A+B &/") == 0 && matched());
+    json_object *profile = NULL, *name = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "profile", &profile));
+    CHECK(json_object_object_get_ex(profile, "name", &name) && !strcmp(json_object_get_string(name), "Service van"));
+    expect(LICENSE, NULL, "{} trailing");
+    CHECK(get_vehicle_profile_by_license_plate_v5("A+B &/") == ERR_JSON && matched() && !getJSONResponse());
+
     const char route[] = "{\"route_id\":\"r/7 &#\",\"tracking_history\":["
                          "{\"ts\":\"2020-01-01 00:00:00\"},{\"ts\":\"2020-01-01 00:01:00\"}]}";
     expect(HISTORY, NULL, route);
@@ -156,6 +183,9 @@ int main(void)
     CHECK(search_user_locations(NULL) == ERR_PARAM && search_user_locations("") == ERR_PARAM);
     CHECK(find_asset_route(NULL) == ERR_PARAM && find_asset_route("") == ERR_PARAM);
     CHECK(get_route_tracking_history(NULL) == ERR_PARAM && get_route_tracking_history("") == ERR_PARAM);
+    CHECK(get_vehicle_track_v5(NULL, NULL, NULL) == ERR_PARAM && get_vehicle_track_v5("", NULL, NULL) == ERR_PARAM);
+    CHECK(get_vehicle_track_v5(".", NULL, NULL) == ERR_PARAM && get_vehicle_track_v5("..", NULL, NULL) == ERR_PARAM);
+    CHECK(get_vehicle_profile_by_license_plate_v5(NULL) == ERR_PARAM && get_vehicle_profile_by_license_plate_v5("") == ERR_PARAM);
     CHECK(transfers == 0);
 done:
     json_object_put(expected);

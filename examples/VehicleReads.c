@@ -35,6 +35,10 @@ int main(int argc, char **argv)
         result = get_vehicle_job_result(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "state"))
         result = get_vehicles_by_state(argv[2]);
+    else if (argc >= 3 && argc <= 5 && !strcmp(argv[1], "track"))
+        result = get_vehicle_track_v5(argv[2], argc >= 4 ? argv[3] : NULL, argc == 5 ? argv[4] : NULL);
+    else if (argc == 3 && !strcmp(argv[1], "profile-by-plate"))
+        result = get_vehicle_profile_by_license_plate_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "locations")) {
         json_object *ids = json_tokener_parse(argv[2]);
         result = get_vehicle_locations_v5(ids);
@@ -48,7 +52,8 @@ int main(int argc, char **argv)
 
     if (result == ERR_PARAM)
         fputs("Usage: VehicleReads status JOB_ID | result JOB_ID | state STATE | page [PAGE PER_PAGE]\n"
-              "       VehicleReads locations '[\"VEHICLE_ID_1\",\"VEHICLE_ID_2\"]'\n", stderr);
+              "       VehicleReads locations '[\"VEHICLE_ID_1\",\"VEHICLE_ID_2\"]'\n"
+              "       VehicleReads track VEHICLE_ID [START [END]] | profile-by-plate LICENSE_PLATE\n", stderr);
     else if (result)
         fprintf(stderr, "Vehicle request failed (SDK error %d).\n", result);
     else if (getRawResponse())
