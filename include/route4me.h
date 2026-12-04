@@ -442,6 +442,23 @@ int add_route_notes(const char *route_id, const char *destination_id, const char
 */
 int get_route_notes(const char* route_id, const char* destination_id);
 
+enum AddressBarcodeAuthentication { BARCODE_QUERY_KEY, BARCODE_BEARER };
+
+struct AddressBarcodeQuery {
+    const char *route_id;
+    const int64_t *route_destination_id;
+    const uint32_t *limit;
+    const char *cursor;
+};
+
+/** Read V5 barcode scans. NULL fields are omitted. The query-key variant also
+ * omits an empty cursor. Read data and next_page_cursor via getJSONResponse(). */
+int get_address_barcodes_v5(enum AddressBarcodeAuthentication auth, const struct AddressBarcodeQuery *query);
+
+/** Save scan records using a JSON object containing route_id, route_destination_id
+ * and barcodes. A successful empty acknowledgement has an empty raw response. */
+int save_address_barcodes_v5(enum AddressBarcodeAuthentication auth, const char *json_body);
+
 /** \brief Set GPS point.
 * \param props api call parameters
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
