@@ -196,7 +196,8 @@ static const char *json_payload(json_object *body)
 
 enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON, ACCOUNT_REGISTRATION_RESPONSE,
                        WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
-                       BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE, ADDRESS_JOB_SUBMISSION };
+                       BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
+                       ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE };
 
 static const char *response_status_error(enum response_format format)
 {
@@ -205,9 +206,20 @@ static const char *response_status_error(enum response_format format)
         case USER_LICENSE_RESPONSE: return "User license request returned an unsuccessful HTTP status";
         case ACCOUNT_REGISTRATION_RESPONSE: return "Account registration returned an unsuccessful HTTP status";
         case BARCODE_RESPONSE: return "Address barcode request returned an unsuccessful HTTP status";
+        case GROUP_SEARCH_RESPONSE: return "Address book group search returned an unsuccessful HTTP status";
         case WEBINAR_FORM_RESPONSE:
         case WEBINAR_JSON_RESPONSE: return "Webinar registration returned an unsuccessful HTTP status";
         default: return NULL;
+    }
+}
+
+static bool accepts_http_status(enum response_format format, long code)
+{
+    switch (format) {
+        case WEBINAR_JSON_RESPONSE: return code == 200;
+        case GROUP_SEARCH_RESPONSE: return code == 200 || code == 201 || code == 202 || code == 204;
+        case BARCODE_RESPONSE: return code >= 200 && code < 300;
+        default: return code >= 200 && code < 400;
     }
 }
 
@@ -325,16 +337,19 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
         }
     }
     const char *status_error = response_status_error(format);
+    bool require_json = format == BARCODE_RESPONSE || format == GROUP_SEARCH_RESPONSE || format == WEBINAR_JSON_RESPONSE;
+    bool empty_ack = format == BARCODE_RESPONSE && method == REQ_POST;
     if (status_error) {
         long http_code = 0L;
         if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code) != CURLE_OK ||
-            (format == WEBINAR_JSON_RESPONSE ? http_code != 200 :
-             (http_code < 200 || http_code >= (format == BARCODE_RESPONSE ? 300 : 400)))) {
+            !accepts_http_status(format, http_code)) {
             free(chunk.memory);
             cleanCurrentResponse();
             setCurrentResponse(ERR_CURL_RESP, status_error, strlen(status_error));
             return ERR_CURL_RESP;
         }
+        if (format == GROUP_SEARCH_RESPONSE && http_code == 204)
+            empty_ack = true;
         if (!chunk.memory) {
             chunk.memory = calloc(1, 1);
             if (!chunk.memory)
@@ -369,9 +384,9 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             json_object_put(object);
         }
         json_tokener_free(tokener);
-        if (format == BARCODE_RESPONSE && method == REQ_POST && chunk.size == 0)
+        if (empty_ack && chunk.size == 0)
             return CURLE_OK;
-        if (status_error && format != WEBINAR_JSON_RESPONSE && format != BARCODE_RESPONSE)
+        if (status_error && !require_json)
             return CURLE_OK;
         setCurrentResponse(ERR_JSON, szParseError, sizeof(szParseError) - 1);
         return ERR_JSON;
@@ -4019,6 +4034,28 @@ int search_address_book_group_contacts(const char *json_body)
         return ERR_PARAM;
     return request_with_api_key(REQ_POST, "https://api.route4me.com/api/address_book/get_search_group_addresses.php",
                                 NULL, "?", json_body);
+}
+
+int search_address_book_groups_v4(const char *json_body, const char *app_version)
+{
+    if (str_empty(json_body) || (app_version && !*app_version))
+        return ERR_PARAM;
+    char *url = url_with_api_key("https://api.route4me.com/api.v4/address_book.php", NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (!app_version)
+        result = transfer_request(REQ_POST, url, json_body, NULL, NULL, GROUP_SEARCH_RESPONSE);
+    else if (append_query_filter(&url, "app_version", app_version))
+        result = request_json_url(REQ_POST, url, json_body, GROUP_SEARCH_RESPONSE, false);
+    curl_free(url);
+    json_object *errors = NULL;
+    if (!result && json_object_object_get_ex(getJSONResponse(), "errors", &errors) && errors) {
+        const char message[] = "Address book group search returned errors";
+        setCurrentResponse(ERR_API, message, sizeof(message) - 1);
+        result = ERR_API;
+    }
+    return result;
 }
 
 int create_address_book_group(const char *json_body)
