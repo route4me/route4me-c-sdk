@@ -1607,6 +1607,47 @@ int get_vehicle_job_result(const char *job_id)
     return request_with_api_key(REQ_GET, VEHICLES_V5_URL "/job-tracker/result/", job_id, "?", NULL);
 }
 
+static bool append_indexed_query_value(struct byte_buffer *url, const char *name, size_t index,
+                                       const char *value, int length)
+{
+    char *escaped = curl_easy_escape(curl, value, length);
+    if (!escaped)
+        return false;
+    char suffix[sizeof("%5B%5D=") + sizeof(index) * CHAR_BIT];
+    snprintf(suffix, sizeof(suffix), "%%5B%zu%%5D=", index);
+    bool added = append_text(url, index ? "&" : "?") && append_text(url, name) &&
+                 append_text(url, suffix) && append_text(url, escaped);
+    curl_free(escaped);
+    return added;
+}
+
+int get_vehicle_locations_v5(const json_object *vehicle_ids)
+{
+    if (!json_object_is_type(vehicle_ids, json_type_array))
+        return ERR_PARAM;
+    size_t count = json_object_array_length(vehicle_ids);
+    if (!count)
+        return ERR_PARAM;
+    struct byte_buffer url = {0};
+    if (!append_text(&url, VEHICLES_V5_URL "/location"))
+        return ERR_CURL;
+    int result = ERR_CURL;
+    for (size_t i = 0; i < count; ++i) {
+        json_object *id = json_object_array_get_idx(vehicle_ids, i);
+        int length = json_object_get_string_len(id);
+        if (length <= 0) {
+            result = ERR_PARAM;
+            goto done;
+        }
+        if (!append_indexed_query_value(&url, "ids", i, json_object_get_string(id), length))
+            goto done;
+    }
+    result = request_with_api_key(REQ_GET, url.memory, NULL, "&", NULL);
+done:
+    free(url.memory);
+    return result;
+}
+
 int get_vehicles_by_state(const char *state)
 {
     if (str_empty(state))

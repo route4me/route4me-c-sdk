@@ -779,6 +779,12 @@ int assign_vehicle_to_member_v5(const char *json_body);
 int get_vehicle_job_status(const char *job_id);
 int get_vehicle_job_result(const char *job_id);
 
+/** Get the latest V5 locations for a borrowed, nonempty array of nonempty string
+ * vehicle IDs. The indexed query preserves order and duplicates. The response
+ * getters expose the service's object with its data array of vehicle locations.
+ */
+int get_vehicle_locations_v5(const json_object *vehicle_ids);
+
 /** List V5 vehicles in the given state, for example "active", "pending", "deleted" or "all". */
 int get_vehicles_by_state(const char *state);
 

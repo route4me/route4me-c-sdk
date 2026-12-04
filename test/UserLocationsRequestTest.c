@@ -10,6 +10,7 @@
 #define KEY "api_key=off%26line"
 #define QUERY "query=A%26B%20%23%2F"
 #define HISTORY "https://api.route4me.com/api.v4/route.php?device_tracking_history=1&route_id=r%2F7%20%26%23&" KEY
+#define VEHICLES "https://wh.route4me.com/modules/api/v5.0/vehicles/location?"
 
 static const char *url, *expected_url, *alternate_url, *reply;
 static curl_write_callback writer;
@@ -36,6 +37,7 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
         case CURLOPT_URL: url = va_arg(args, const char *); break;
         case CURLOPT_WRITEFUNCTION: writer = va_arg(args, curl_write_callback); break;
         case CURLOPT_WRITEDATA: writer_data = va_arg(args, void *); break;
+        case CURLOPT_HTTPHEADER: if (va_arg(args, struct curl_slist *)) mismatch = 1; break;
         case CURLOPT_POST: if (va_arg(args, long)) mismatch = 1; break;
         case CURLOPT_CUSTOMREQUEST: {
             const char *method = va_arg(args, const char *);
@@ -79,6 +81,9 @@ int main(void)
 {
     char key[] = "off&line";
     const char locations[] = "[{\"member_id\":17}]";
+    const char vehicle_locations[] = "{\"data\":[{\"vehicle_id\":\"A/B &\","
+                                     "\"activity_timestamp\":1623456789,\"lat\":40.25,\"lng\":-73.75}]}";
+    json_object *ids = NULL, *expected = NULL;
     int result = 0;
     char legacy_key[] = "offline";
     init(legacy_key, 0);
@@ -105,6 +110,33 @@ int main(void)
     CHECK(json_object_object_get_ex(getJSONResponse(), "route_id", &route_id));
     CHECK(json_object_is_type(route_id, json_type_string) && !strcmp(json_object_get_string(route_id), "r7"));
 
+    ids = json_tokener_parse("[\"A/B &\",\"A/B &\",\"\\u00e9\\u0000X\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\",\"9\",\"10\"]");
+    expected = json_tokener_parse(vehicle_locations);
+    CHECK(ids && expected);
+    expect(VEHICLES "ids%5B0%5D=A%2FB%20%26&ids%5B1%5D=A%2FB%20%26&ids%5B2%5D=%C3%A9%00X"
+           "&ids%5B3%5D=3&ids%5B4%5D=4&ids%5B5%5D=5&ids%5B6%5D=6&ids%5B7%5D=7&ids%5B8%5D=8"
+           "&ids%5B9%5D=9&ids%5B10%5D=10&" KEY, NULL, vehicle_locations);
+    CHECK(get_vehicle_locations_v5(ids) == 0 && matched() && json_object_equal(getJSONResponse(), expected));
+    CHECK(json_object_array_length(ids) == 11 && json_object_get_string_len(json_object_array_get_idx(ids, 2)) == 4);
+    json_object_put(ids);
+    ids = NULL;
+
+    expect(NULL, NULL, NULL);
+    CHECK(get_vehicle_locations_v5(NULL) == ERR_PARAM);
+    const char *invalid_ids[] = {"{}", "[]", "[\"ok\",null]", "[42]", "[\"\"]"};
+    for (size_t i = 0; i < sizeof(invalid_ids) / sizeof(invalid_ids[0]); ++i) {
+        ids = json_tokener_parse(invalid_ids[i]);
+        CHECK(ids && get_vehicle_locations_v5(ids) == ERR_PARAM && transfers == 0);
+        json_object_put(ids);
+        ids = NULL;
+    }
+    ids = json_tokener_parse("[\"one\"]");
+    CHECK(ids);
+    expect(VEHICLES "ids%5B0%5D=one&" KEY, NULL, "{} trailing");
+    CHECK(get_vehicle_locations_v5(ids) == ERR_JSON && matched() && !getJSONResponse());
+    expect(VEHICLES "ids%5B0%5D=one&" KEY, NULL, "{\"data\":[]}");
+    CHECK(get_vehicle_locations_v5(ids) == 0 && matched() && getJSONResponse());
+
     const char route[] = "{\"route_id\":\"r/7 &#\",\"tracking_history\":["
                          "{\"ts\":\"2020-01-01 00:00:00\"},{\"ts\":\"2020-01-01 00:01:00\"}]}";
     expect(HISTORY, NULL, route);
@@ -126,6 +158,8 @@ int main(void)
     CHECK(get_route_tracking_history(NULL) == ERR_PARAM && get_route_tracking_history("") == ERR_PARAM);
     CHECK(transfers == 0);
 done:
+    json_object_put(expected);
+    json_object_put(ids);
     cleanUp();
     return result;
 }
