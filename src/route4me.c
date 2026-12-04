@@ -524,7 +524,7 @@ static const char *route_table_url(enum RouteDataTableSource source, const char 
     }
 }
 
-static int route_table_request(enum ReqType method, const char *url, const char *body)
+static int route_bearer_request(enum ReqType method, const char *url, const char *body, bool accept_json)
 {
     if (!*m_key || strpbrk(m_key, "\r\n"))
         return ERR_PARAM;
@@ -543,10 +543,23 @@ static int route_table_request(enum ReqType method, const char *url, const char 
         }
         headers = with_json;
     }
+    if (accept_json) {
+        struct curl_slist *with_accept = curl_slist_append(headers, "Accept: application/json");
+        if (!with_accept) {
+            curl_slist_free_all(headers);
+            return ERR_CURL;
+        }
+        headers = with_accept;
+    }
     int result = transfer_request(method, url, body, NULL, headers, STRICT_JSON);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
     curl_slist_free_all(headers);
     return result;
+}
+
+static int route_table_request(enum ReqType method, const char *url, const char *body)
+{
+    return route_bearer_request(method, url, body, false);
 }
 
 int get_route_data_table_config(enum RouteDataTableSource source)
@@ -1033,6 +1046,46 @@ int remove_optimization_destination_v4(const char *optimization_id, int64_t dest
 }
 
 #define V4_ROUTE_BY_ID_URL "https://api.route4me.com/api.v4/route.php?route_id="
+
+static int delete_selected_routes(const char *const route_ids[], size_t count, bool v5)
+{
+    if (!route_ids || !count)
+        return ERR_PARAM;
+    struct byte_buffer ids = {0};
+    int result = ERR_CURL;
+    for (size_t i = 0; i < count; ++i) {
+        const char *id = route_ids[i];
+        if (!id || !id[strspn(id, " \t\r\n\v\f")] || strchr(id, ',')) {
+            result = ERR_PARAM;
+            goto done;
+        }
+        if ((i && !append_text(&ids, ",")) || !append_text(&ids, id))
+            goto done;
+    }
+    if (v5) {
+        char *escaped = curl_easy_escape(curl, ids.memory, 0);
+        char *url = escaped ? curl_maprintf(ROUTES_V5_URL "/delete?route_id=%s", escaped) : NULL;
+        curl_free(escaped);
+        if (url)
+            result = route_bearer_request(REQ_DELETE, url, "{}", true);
+        curl_free(url);
+    } else {
+        result = request_with_api_key(REQ_DELETE, V4_ROUTE_BY_ID_URL, ids.memory, "&", NULL);
+    }
+done:
+    free(ids.memory);
+    return result;
+}
+
+int delete_routes_v4(const char *const route_ids[], size_t count)
+{
+    return delete_selected_routes(route_ids, count, false);
+}
+
+int delete_routes_v5(const char *const route_ids[], size_t count)
+{
+    return delete_selected_routes(route_ids, count, true);
+}
 
 int resequence_route_v4(const char *route_id, const int64_t *destination_id, const char *json_body)
 {
