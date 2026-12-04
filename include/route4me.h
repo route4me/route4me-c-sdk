@@ -955,6 +955,14 @@ int batch_create_address_book_contacts_v5(const char *json_body);
  * address_ids and the fields to set on every selected contact. */
 int batch_update_address_book_contacts_v5(const char *json_body);
 
+/** Request an address book export for territory_ids and filename in the supplied
+ * JSON object. Read the JSON operation status with getJSONResponse(). */
+int export_address_book_by_area_ids_v5(const char *json_body);
+
+/** Request an address book export with a JSON filter containing selected_areas
+ * and filename. Read the JSON operation status with getJSONResponse(). */
+int export_address_book_by_areas_v5(const char *json_body);
+
 /** Get V5 address book addresses marked as depots. */
 int get_address_book_depots_v5(void);
 

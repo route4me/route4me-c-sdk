@@ -34,11 +34,16 @@ int main(int argc, char **argv)
         result = batch_create_address_book_contacts_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "batch-update"))
         result = batch_update_address_book_contacts_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "export-by-area-ids"))
+        result = export_address_book_by_area_ids_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "export-by-areas"))
+        result = export_address_book_by_areas_v5(argv[2]);
 
     if (result == ERR_PARAM)
         fputs("Usage: AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n"
               "       AddressBookReads depots | index [SEARCH] (first 25 addresses)\n"
               "       AddressBookReads batch-create CREATE_JSON | batch-update UPDATE_JSON\n"
+              "       AddressBookReads export-by-area-ids JSON | export-by-areas JSON\n"
               "Use a data array for creation, or address_ids and shared changes for updates.\n", stderr);
     else if (result)
         fprintf(stderr, "Address book request failed (SDK error %d).\n", result);

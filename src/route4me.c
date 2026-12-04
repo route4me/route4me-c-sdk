@@ -2208,6 +2208,36 @@ int batch_update_address_book_contacts_v5(const char *json_body)
     return request_with_api_key(REQ_PUT, V5_ADDRESSES_URL "/batch-update", NULL, "?", json_body);
 }
 
+static int export_address_book(const char *endpoint, const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    char *url = url_with_api_key(endpoint, NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    struct curl_slist *headers = curl_slist_append(NULL, "Content-Type: application/json");
+    struct curl_slist *with_accept = headers ? curl_slist_append(headers, "Accept: application/json") : NULL;
+    if (with_accept) {
+        headers = with_accept;
+        result = transfer_request(REQ_POST, url, json_body, NULL, headers, STRICT_JSON);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+    }
+    curl_slist_free_all(headers);
+    curl_free(url);
+    return result;
+}
+
+int export_address_book_by_area_ids_v5(const char *json_body)
+{
+    return export_address_book(V5_ADDRESSES_URL "/export-by-area-ids", json_body);
+}
+
+int export_address_book_by_areas_v5(const char *json_body)
+{
+    return export_address_book(V5_ADDRESSES_URL "/export-by-areas", json_body);
+}
+
 int get_address_book_depots_v5(void)
 {
     return request_with_api_key(REQ_GET, V5_ADDRESSES_URL "/depots", NULL, "?", NULL);
