@@ -9,6 +9,7 @@
 #define KEY "?" KEY_PARAM
 #define USERS_V4 "https://api.route4me.com/api.v4/user.php"
 #define PROFILE BASE "/profile-api"
+#define MEMBER_SETTINGS BASE "/member-configuration-settings" KEY
 #define CAPABILITIES "https://api.route4me.com/api/member/capabilities.php"
 #define TEAM BASE "/team/users"
 #define BEARER "Authorization: Bearer offline+key/"
@@ -127,6 +128,30 @@ int main(void)
     json_object *value = NULL;
     int result = 0;
     init(key, 0);
+
+    const char settings[] = "{ \"result\":\"OK\", \"data\":[{"
+                            "\"member_id\":27,\"config_key\":\"fixture_setting\",\"config_value\":\"\","
+                            "\"is_hidden_value\":true,\"can_unhide_value\":false}] }";
+    expect(MEMBER_SETTINGS, "GET", NULL, 0, settings);
+    CHECK(get_member_configuration_settings_v5() == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "result", &value) && json_object_is_type(value, json_type_string));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &value) && json_object_is_type(value, json_type_array) &&
+          json_object_array_length(value) == 1);
+    json_object *setting = json_object_array_get_idx(value, 0);
+    CHECK(json_object_object_get_ex(setting, "is_hidden_value", &value) && json_object_get_boolean(value));
+    CHECK(json_object_object_get_ex(setting, "can_unhide_value", &value) && !json_object_get_boolean(value));
+
+    expect(MEMBER_SETTINGS, "GET", NULL, 0, "{\"data\":[]}");
+    config_status = 403;
+    CHECK(get_member_configuration_settings_v5() == ERR_CURL_RESP && transfers == 1 && !mismatch &&
+          !headers && !getJSONResponse());
+    config_status = 200;
+    expect(MEMBER_SETTINGS, "GET", NULL, 0, "{} trailing");
+    CHECK(get_member_configuration_settings_v5() == ERR_JSON && matched() && !getJSONResponse());
+    expect(MEMBER_SETTINGS, "GET", NULL, 0, "{\"result\":\"OK\",\"data\":[]}");
+    CHECK(get_member_configuration_settings_v5() == 0 && matched() && !getErrorCode());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &value) &&
+          json_object_is_type(value, json_type_array) && json_object_array_length(value) == 0);
 
     expect(PROFILE, "GET", NULL, 1, "{\"root_member_id\":27,\"preferred_units\":\"mi\"}");
     CHECK(get_account_profile() == 0 && matched());
