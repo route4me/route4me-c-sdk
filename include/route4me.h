@@ -1548,6 +1548,13 @@ int get_address_book_group(const char *group_id);
 /** Search address book contacts with a group_id and optional fields in a JSON body. */
 int search_address_book_group_contacts(const char *json_body);
 
+/** Search the V4 address book using fields, offset, limit and filter in a JSON body.
+ * NULL omits app_version and uses libcurl's default POST content type. A
+ * nonempty version (for example "835") sends an explicit JSON content type.
+ * Read results, total and fields from the response getters. A service errors
+ * member returns ERR_API and leaves the response available for inspection. */
+int search_address_book_groups_v4(const char *json_body, const char *app_version);
+
 /** Create an address book group from a JSON document containing its properties. */
 int create_address_book_group(const char *json_body);
 

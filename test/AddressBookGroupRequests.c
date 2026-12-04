@@ -18,6 +18,7 @@ static curl_write_callback writer;
 static void *writer_data;
 static int transfers, mismatch, expect_json_accept;
 static int expect_bearer;
+static int expect_default_post_type;
 static long reply_status;
 
 static void expect(const char *first, const char *alternate, const char *method,
@@ -35,6 +36,7 @@ static void expect(const char *first, const char *alternate, const char *method,
     writer_data = NULL;
     transfers = mismatch = expect_json_accept = 0;
     expect_bearer = 0;
+    expect_default_post_type = 0;
     reply_status = 200;
 }
 
@@ -98,7 +100,10 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
             mismatch = 1;
         accept = headers ? headers->next : NULL;
     }
-    if (expected_body) {
+    if (expected_body && expect_default_post_type) {
+        if (headers || !body || strcmp(body, expected_body))
+            mismatch = 1;
+    } else if (expected_body) {
         accept = headers ? headers->next : NULL;
         if (!headers || !headers->data || strcmp(headers->data, "Content-Type: application/json") || !body)
             mismatch = 1;
@@ -172,6 +177,40 @@ int main(void)
     CHECK(json_object_is_type(row, json_type_array) && json_object_get_int(json_object_array_get_idx(row, 0)) == 42);
     expect(search_url, NULL, "POST", search, "{} trailing");
     CHECK(search_address_book_group_contacts(search) == ERR_JSON && matched() && !getJSONResponse() && !headers);
+
+    const char group_filter[] = "{ \"fields\":[\"address_id\",\"address_group\"], \"offset\":0,"
+                                " \"limit\":10, \"filter\":{\"query\":\"A & B\",\"display\":\"all\"} }\n";
+    const char projection[] = "{ \"results\":[[42,\"North\"]], \"total\":1, \"fields\":[\"address_id\",\"address_group\"] }";
+    const char filter_url[] = "https://api.route4me.com/api.v4/address_book.php?" KEY;
+    const char version_url[] = "https://api.route4me.com/api.v4/address_book.php?" KEY "&app_version=835";
+    expect(filter_url, NULL, "POST", group_filter, projection);
+    expect_default_post_type = 1;
+    CHECK(search_address_book_groups_v4(group_filter, NULL) == 0 && matched() && !headers);
+    json_object *columns = NULL, *total = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "fields", &columns) && json_object_array_length(columns) == 2);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "total", &total) && json_object_get_int(total) == 1);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "results", &results));
+    row = json_object_array_get_idx(results, 0);
+    CHECK(json_object_array_length(row) == 2 && !strcmp(json_object_get_string(json_object_array_get_idx(row, 1)), "North"));
+    expect(version_url, NULL, "POST", group_filter, projection);
+    CHECK(search_address_book_groups_v4(group_filter, "835") == 0 && matched() && !headers);
+    expect("https://api.route4me.com/api.v4/address_book.php?" KEY "&app_version=a%26b%20c", NULL,
+           "POST", group_filter, "{} invalid");
+    CHECK(search_address_book_groups_v4(group_filter, "a&b c") == ERR_JSON && matched() && !getJSONResponse());
+    expect(filter_url, NULL, "POST", group_filter, "{\"errors\":[\"invalid filter\"]}");
+    expect_default_post_type = 1;
+    CHECK(search_address_book_groups_v4(group_filter, NULL) == ERR_API && matched() && getJSONResponse());
+    expect(filter_url, NULL, "POST", group_filter, "{\"errors\":[\"denied\"]}");
+    expect_default_post_type = 1;
+    reply_status = 403;
+    CHECK(search_address_book_groups_v4(group_filter, NULL) == ERR_CURL_RESP && transfers == 1 && !mismatch);
+    CHECK(!getJSONResponse() && !getRawResponse());
+    expect(version_url, NULL, "POST", group_filter, "");
+    reply_status = 204;
+    CHECK(search_address_book_groups_v4(group_filter, "835") == 0 && matched() && !getErrorCode() && !getJSONResponse());
+    expect(NULL, NULL, NULL, NULL, NULL);
+    CHECK(search_address_book_groups_v4(NULL, NULL) == ERR_PARAM && search_address_book_groups_v4("", "835") == ERR_PARAM);
+    CHECK(search_address_book_groups_v4(group_filter, "") == ERR_PARAM && transfers == 0);
 
     expect(GROUPS "?" KEY, NULL, "POST", create, group);
     CHECK(create_address_book_group(create) == 0 && matched());

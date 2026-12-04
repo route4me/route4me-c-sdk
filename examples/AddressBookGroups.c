@@ -45,6 +45,13 @@ int main(int argc, char **argv)
         result = get_address_book_group(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "search-contacts"))
         result = search_address_book_group_contacts(argv[2]);
+    else if ((argc == 3 || argc == 4) && !strcmp(argv[1], "search-v4")) {
+        char *filters = NULL;
+        result = deserialize(argv[2], &filters);
+        if (!result)
+            result = search_address_book_groups_v4(filters, argc == 4 ? argv[3] : NULL);
+        free(filters);
+    }
     else if (argc == 3 && !strcmp(argv[1], "create"))
         result = create_address_book_group(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "update"))
@@ -55,6 +62,7 @@ int main(int argc, char **argv)
     if (result == ERR_PARAM)
         fputs("Usage: AddressBookGroups contacts | list | get GROUP_ID\n"
               "       AddressBookGroups list-v5 | filter-v5 FILTER_JSON\n"
+              "       AddressBookGroups search-v4 FILTER_JSON_FILE [APP_VERSION]\n"
               "       AddressBookGroups delete-contacts CONTACT_ID [CONTACT_ID ...]\n"
               "       AddressBookGroups search-contacts '{\"group_id\":\"7\",\"fields\":[\"address_id\"]}'\n"
               "       AddressBookGroups create GROUP_JSON | update GROUP_JSON | delete GROUP_ID\n"
