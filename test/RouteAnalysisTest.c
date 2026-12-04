@@ -1,0 +1,192 @@
+#include <curl/curl.h>
+#include <route4me.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#define OA "https://oa.route4me.com/api/v1/analysis/"
+#define KEY "api_key=off%26line"
+#define JSON_ACCEPT "Accept: application/json"
+#define XLS_ACCEPT "Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+static const char *path, *query, *expected_accept, *url;
+static const char *reply;
+static size_t reply_size;
+static long http_status;
+static int transfers, mismatch;
+static struct curl_slist *headers;
+static curl_write_callback writer;
+static void *writer_data;
+
+static void expect(const char *endpoint, const char *fields, const char *header,
+                   const char *data, size_t size, long status)
+{
+    path = endpoint;
+    query = fields;
+    expected_accept = header;
+    reply = data;
+    reply_size = size;
+    http_status = status;
+    url = NULL;
+    writer = NULL;
+    writer_data = NULL;
+    transfers = mismatch = 0;
+}
+
+/* Query order is immaterial. Require exactly the expected unique fields. */
+static int matches_url(void)
+{
+    if (!url || !path)
+        return 0;
+    size_t length = strlen(path);
+    if (strncmp(url, path, length) || url[length] != '?')
+        return 0;
+    const char *actual = url + length + 1;
+    if (strlen(actual) != strlen(query))
+        return 0;
+    for (const char *field = query; *field;) {
+        size_t size = strcspn(field, "&");
+        int found = 0;
+        for (const char *item = actual; *item;) {
+            size_t n = strcspn(item, "&");
+            if (n == size && memcmp(item, field, n) == 0)
+                ++found;
+            item += n;
+            if (*item)
+                ++item;
+        }
+        if (found != 1)
+            return 0;
+        field += size;
+        if (*field)
+            ++field;
+    }
+    return 1;
+}
+
+CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
+{
+    (void)handle;
+    va_list args;
+    va_start(args, option);
+    switch (option) {
+        case CURLOPT_URL: url = va_arg(args, const char *); break;
+        case CURLOPT_HTTPHEADER: headers = va_arg(args, struct curl_slist *); break;
+        case CURLOPT_WRITEFUNCTION: writer = va_arg(args, curl_write_callback); break;
+        case CURLOPT_WRITEDATA: writer_data = va_arg(args, void *); break;
+        case CURLOPT_POST: case CURLOPT_POSTFIELDS: case CURLOPT_MIMEPOST:
+        case CURLOPT_CUSTOMREQUEST: mismatch = 1; break;
+        default: break;
+    }
+    va_end(args);
+    return CURLE_OK;
+}
+
+CURLcode __wrap_curl_easy_perform(CURL *handle)
+{
+    (void)handle;
+    ++transfers;
+    if (!matches_url() || !headers || !headers->data ||
+        strcmp(headers->data, expected_accept) || headers->next || !writer) {
+        mismatch = 1;
+        return CURLE_OK;
+    }
+    size_t half = reply_size / 2;
+    if (writer((char *)reply, 1, half, writer_data) != half ||
+        writer((char *)reply + half, 1, reply_size - half, writer_data) != reply_size - half)
+        mismatch = 1;
+    return CURLE_OK;
+}
+
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    if (info != CURLINFO_RESPONSE_CODE)
+        return CURLE_UNKNOWN_OPTION;
+    va_list args;
+    va_start(args, info);
+    *va_arg(args, long *) = http_status;
+    va_end(args);
+    return CURLE_OK;
+}
+
+static int matched(void)
+{
+    return transfers == 1 && !mismatch && !headers;
+}
+
+#define CHECK(condition) do { if (!(condition)) { \
+    fprintf(stderr, "Route analysis check failed at line %d: %s\n", __LINE__, #condition); \
+    result = 1; goto done; \
+} } while (0)
+
+int main(void)
+{
+    char key[] = "off&line";
+    const char json[] = "{\"data\":[]}";
+    const char binary[] = {'P', 'K', '\0', '\2', (char)0xff, '\0'};
+    const int off = 0, on = 1, invalid = 2;
+    struct OaAnalysisSections sections = {.show_savings = &on, .show_business_summary = &off,
+        .show_location_analysis_summary = &on, .show_location_analysis = &off,
+        .show_detailed_routes_analysis = &on};
+    const char *route = "route/x &";
+    const int64_t member = INT64_C(4294967321), end = INT64_C(4294967400);
+    size_t length = 99;
+    int result = 0;
+    init(key, 0);
+
+    expect(OA "monitoring", KEY "&start=0&length=10&ts_from=0&ts_to=4294967400",
+           JSON_ACCEPT, json, sizeof(json) - 1, 200);
+    CHECK(get_oa_analysis_monitoring(0, 10, 0, end) == 0 && matched() && getJSONResponse());
+    expect(OA "report/route%2Fx%20%26", KEY "&show_savings=1&show_business_summary=0"
+           "&show_location_analysis_summary=1&show_location_analysis=0&show_detailed_routes_analysis=1",
+           JSON_ACCEPT, json, sizeof(json) - 1, 200);
+    CHECK(get_oa_analysis_report(route, &sections) == 0 && matched());
+    expect(OA "summary", KEY "&member_id=4294967321&from_ts=0&trim_ts=4294967400",
+           JSON_ACCEPT, json, sizeof(json) - 1, 200);
+    CHECK(get_oa_analysis_member_summary(member, 0, end, NULL) == 0 && matched());
+    expect(OA "summary/route%2Fx%20%26", KEY, JSON_ACCEPT, json, sizeof(json) - 1, 200);
+    CHECK(get_oa_analysis_original_route_summary(route, NULL) == 0 && matched());
+    expect(OA "route/route%2Fx%20%26", KEY, JSON_ACCEPT, json, sizeof(json) - 1, 200);
+    CHECK(get_oa_analysis_route_summary(route, NULL) == 0 && matched());
+
+    expect(OA "download/report", KEY "&member_id=4294967321&from_ts=0&trim_ts=4294967400&format=xls",
+           XLS_ACCEPT, binary, sizeof(binary), 200);
+    CHECK(download_oa_analysis_report(member, 0, end, &length) == 0 && matched());
+    CHECK(length == sizeof(binary) && getRawResponse() && !memcmp(getRawResponse(), binary, length));
+    CHECK(!getJSONResponse());
+    expect(OA "routes_comparison/route%2Fx%20%26/download/report",
+           KEY "&analyzed_route_id=route%2Fx%20%26&format=xls", XLS_ACCEPT, binary, sizeof(binary), 200);
+    CHECK(download_oa_routes_comparison_report(route, &length) == 0 && matched());
+    CHECK(length == sizeof(binary) && !memcmp(getRawResponse(), binary, length));
+
+    expect(OA "route/r", KEY, JSON_ACCEPT, "{} trailing", 11, 200);
+    CHECK(get_oa_analysis_route_summary("r", NULL) == ERR_JSON && matched() && !getJSONResponse());
+    expect(OA "routes_comparison/r/download/report", KEY "&analyzed_route_id=r&format=xls",
+           XLS_ACCEPT, json, sizeof(json) - 1, 403);
+    CHECK(download_oa_routes_comparison_report("r", &length) == ERR_CURL_RESP && matched() && length == 0);
+    expect(OA "routes_comparison/r/download/report", KEY "&analyzed_route_id=r&format=xls",
+           XLS_ACCEPT, "", 0, 200);
+    CHECK(download_oa_routes_comparison_report("r", &length) == ERR_CURL_EMPTY && matched() && length == 0);
+    expect(OA "report/r", KEY, JSON_ACCEPT, json, sizeof(json) - 1, 404);
+    CHECK(get_oa_analysis_report("r", NULL) == ERR_CURL_RESP && matched());
+    expect(OA "report/r", KEY, JSON_ACCEPT, json, sizeof(json) - 1, 200);
+    CHECK(get_oa_analysis_report("r", NULL) == 0 && matched() && getJSONResponse());
+
+    expect(NULL, NULL, NULL, NULL, 0, 0);
+    sections.show_savings = &invalid;
+    CHECK(get_oa_analysis_report("r", &sections) == ERR_PARAM);
+    CHECK(get_oa_analysis_original_route_summary("..", NULL) == ERR_PARAM);
+    CHECK(get_oa_analysis_route_summary(NULL, NULL) == ERR_PARAM);
+    CHECK(download_oa_analysis_report(member, 0, end, NULL) == ERR_PARAM);
+    CHECK(download_oa_routes_comparison_report("", &length) == ERR_PARAM);
+    CHECK(get_oa_analysis_monitoring(-1, 10, 0, end) == ERR_PARAM);
+    CHECK(get_oa_analysis_monitoring(0, 0, 0, end) == ERR_PARAM);
+    CHECK(get_oa_analysis_member_summary(0, 0, end, NULL) == ERR_PARAM);
+    CHECK(download_oa_analysis_report(member, end, 0, &length) == ERR_PARAM && length == 0);
+    CHECK(transfers == 0);
+
+done:
+    cleanUp();
+    return result;
+}

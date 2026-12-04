@@ -1218,6 +1218,35 @@ int get_oa_vendors(void);
 /** Read the OA system algorithm catalog. The JSON response contains a data array. */
 int get_oa_algorithms(void);
 
+/** Optional sections of OA analysis reports and summaries. NULL omits a flag.
+ * Point a field to 0 or 1 to explicitly exclude or include that section. */
+struct OaAnalysisSections {
+    const int *show_savings;
+    const int *show_business_summary;
+    const int *show_location_analysis_summary;
+    const int *show_location_analysis;
+    const int *show_detailed_routes_analysis;
+};
+
+/** Read OA analysis data as JSON. A NULL sections pointer uses the service defaults.
+ * IDs must be nonempty path segments other than "." or "..". Timestamps are
+ * ordered, nonnegative Unix seconds. member_id must be positive. */
+int get_oa_analysis_report(const char *report_id, const struct OaAnalysisSections *sections);
+int get_oa_analysis_member_summary(int64_t member_id, int64_t from_ts, int64_t trim_ts,
+                                   const struct OaAnalysisSections *sections);
+int get_oa_analysis_original_route_summary(const char *route_id, const struct OaAnalysisSections *sections);
+int get_oa_analysis_route_summary(const char *route_id, const struct OaAnalysisSections *sections);
+
+/** Read the OA monitoring dashboard for an offset, page length and time range.
+ * start is nonnegative, length is positive, and ts_from <= ts_to. */
+int get_oa_analysis_monitoring(int start, int length, int64_t ts_from, int64_t ts_to);
+
+/** Download an OA spreadsheet using the service's xls format. On success read
+ * exactly *size bytes from getRawResponse(), including any embedded zeros,
+ * before the next request or cleanUp(). size is required and is zero on error. */
+int download_oa_analysis_report(int64_t member_id, int64_t from_ts, int64_t trim_ts, size_t *size);
+int download_oa_routes_comparison_report(const char *analyzed_route_id, size_t *size);
+
 /** List V5 connections as a JSON array, optionally filtered by a nonempty connection token.
  * Zero omits page or per_page independently. Supplied page must be positive and per_page 1 to 100.
  */
