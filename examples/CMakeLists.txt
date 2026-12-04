@@ -152,6 +152,9 @@ TARGET_LINK_LIBRARIES(OrderCustomFields route4me)
 ADD_EXECUTABLE(OrderReads OrderReads.c)
 TARGET_LINK_LIBRARIES(OrderReads route4me)
 
+ADD_EXECUTABLE(OrderBatch OrderBatch.c)
+TARGET_LINK_LIBRARIES(OrderBatch route4me)
+
 ADD_EXECUTABLE(GetAllOrders GetAllOrders.c)
 TARGET_LINK_LIBRARIES(GetAllOrders route4me)
 

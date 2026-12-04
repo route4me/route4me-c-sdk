@@ -1968,6 +1968,44 @@ int search_orders_v5(const char *json_query)
     return request_with_api_key(REQ_POST, V5_ORDERS_BASE "/orders-platform", NULL, "?", json_query);
 }
 
+#define ORDER_BATCH_BASE V5_ORDERS_BASE "/orders-platform/batch-"
+
+static int batch_order_request(enum ReqType method, const char *endpoint, const char *body,
+                               const char *organization_api_key)
+{
+    if (str_empty(body) || (organization_api_key && !*organization_api_key))
+        return ERR_PARAM;
+    if (!organization_api_key)
+        return request_with_api_key(method, endpoint, NULL, "?", body);
+
+    char *prefix = curl_maprintf("%s?organization_api_key=", endpoint);
+    if (!prefix)
+        return ERR_CURL;
+    int result = request_with_api_key(method, prefix, organization_api_key, "&", body);
+    curl_free(prefix);
+    return result;
+}
+
+int batch_create_orders_v5(const char *json_body, const char *organization_api_key)
+{
+    return batch_order_request(REQ_POST, ORDER_BATCH_BASE "create", json_body, organization_api_key);
+}
+
+int batch_delete_orders_v5(const char *json_body)
+{
+    return batch_order_request(REQ_POST, ORDER_BATCH_BASE "delete", json_body, NULL);
+}
+
+int batch_update_orders_v5(const char *json_body)
+{
+    return batch_order_request(REQ_POST, ORDER_BATCH_BASE "update", json_body, NULL);
+}
+
+int batch_update_orders_by_filter_v5(const char *json_body, const char *organization_api_key)
+{
+    return batch_order_request(REQ_PUT, ORDER_BATCH_BASE "update/filter", json_body, organization_api_key);
+}
+
 int get_grouped_orders_v5(const char *json_filters)
 {
     if (str_empty(json_filters))
