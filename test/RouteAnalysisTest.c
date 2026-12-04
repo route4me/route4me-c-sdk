@@ -18,6 +18,7 @@
 static const char *path, *query, *expected_accept, *url;
 static const char *method, *expected_method;
 static const char *body, *expected_body;
+static int expect_export_form;
 static const char *reply;
 static size_t reply_size;
 static long http_status;
@@ -32,6 +33,7 @@ static void expect(const char *endpoint, const char *fields, const char *header,
     path = endpoint;
     method = expected_method = "GET";
     body = expected_body = NULL;
+    expect_export_form = 0;
     query = fields;
     expected_accept = header;
     reply = data;
@@ -101,15 +103,20 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     (void)handle;
     ++transfers;
     int content_count = 0, accept_count = 0;
+    const char *content_type = expect_export_form ? "Content-Type: application/x-www-form-urlencoded" :
+                                                    "Content-Type: application/json";
     for (const struct curl_slist *h = headers; h; h = h->next) {
-        if (!strcmp(h->data, "Content-Type: application/json"))
+        if (!strcmp(h->data, content_type))
             ++content_count;
         else if (expected_accept && !strcmp(h->data, expected_accept))
             ++accept_count;
         else
             mismatch = 1;
     }
-    if (!matches_url() || accept_count != (expected_accept != NULL) || content_count != (expected_body != NULL) ||
+    /* libcurl supplies the form media type and wildcard Accept by default on a POST. */
+    int header_counts_match = expect_export_form ? accept_count <= 1 && content_count <= 1 :
+                              accept_count == (expected_accept != NULL) && content_count == (expected_body != NULL);
+    if (!matches_url() || !header_counts_match ||
         !writer || !method || strcmp(method, expected_method) ||
         (expected_body ? !body || strcmp(body, expected_body) : body != NULL)) {
         mismatch = 1;
@@ -357,6 +364,63 @@ done:
     return result;
 }
 
+static void expect_route_export(const char *encoded_form, const char *bytes, size_t size, long code)
+{
+    expect("https://wh.route4me.com/modules/api/v5.0/route-export/route%20%2F%3F%2B%26/export",
+           KEY, "Accept: */*", bytes, size, code);
+    expected_method = "POST";
+    expected_body = encoded_form;
+    expect_export_form = 1;
+}
+
+static int check_route_export(void)
+{
+    int result = 0;
+    size_t length = 88;
+    const char route[] = "route /?+&";
+    const char csv[] = "stop,name\r\n1,Example\r\n";
+    const char binary[] = {'P', 'K', '\0', '\1', (char)0xff, '\0', 'x'};
+    const char defaults[] = "all_custom_fields=True&format=csv";
+    const char custom[] = "all_custom_fields=False&format=custom+%2F%2B"
+                          "&columns=stop+name&columns=id%26%2F%3D&columns=stop+name&columns=";
+    const char *const columns[] = {"stop name", "id&/=", "stop name", ""};
+    const int off = 0, invalid = 2;
+    struct RouteExportOptions options = {.format = "custom /+", .all_custom_fields = &off,
+                                         .columns = columns, .column_count = sizeof(columns) / sizeof(columns[0])};
+
+    expect_route_export(defaults, csv, sizeof(csv) - 1, 200);
+    CHECK(export_route_v5(route, NULL, &length) == 0 && matched() && length == sizeof(csv) - 1);
+    CHECK(getRawResponse() && !memcmp(getRawResponse(), csv, length) && !getJSONResponse());
+    expect_route_export(custom, binary, sizeof(binary), 200);
+    CHECK(export_route_v5(route, &options, &length) == 0 && matched() && length == sizeof(binary));
+    CHECK(getRawResponse() && !memcmp(getRawResponse(), binary, length) && !getJSONResponse());
+    struct RouteExportOptions empty = {0};
+    expect_route_export(defaults, "", 0, 200);
+    CHECK(export_route_v5(route, &empty, &length) == 0 && matched() && !length);
+    CHECK(getRawResponse() && !*getRawResponse() && !getJSONResponse());
+
+    expect_route_export(defaults, "{\"code\":406}", sizeof("{\"code\":406}") - 1, 406);
+    length = 42;
+    CHECK(export_route_v5(route, NULL, &length) == ERR_CURL_RESP && matched() && !length && !getJSONResponse());
+    expect_route_export(defaults, csv, sizeof(csv) - 1, 200);
+    CHECK(export_route_v5(route, NULL, &length) == 0 && matched() && !getErrorCode());
+    CHECK(length == sizeof(csv) - 1 && getRawResponse() && !memcmp(getRawResponse(), csv, length));
+
+    expect(NULL, NULL, NULL, NULL, 0, 0);
+    CHECK(export_route_v5(NULL, NULL, &length) == ERR_PARAM && !length);
+    CHECK(export_route_v5("..", NULL, &length) == ERR_PARAM);
+    CHECK(export_route_v5(route, NULL, NULL) == ERR_PARAM);
+    options.all_custom_fields = &invalid;
+    CHECK(export_route_v5(route, &options, &length) == ERR_PARAM);
+    options = (struct RouteExportOptions){.column_count = 1};
+    CHECK(export_route_v5(route, &options, &length) == ERR_PARAM);
+    const char *const bad_columns[] = {"valid", NULL};
+    options = (struct RouteExportOptions){.columns = bad_columns, .column_count = 2};
+    CHECK(export_route_v5(route, &options, &length) == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 int main(void)
 {
     char key[] = "off&line";
@@ -373,6 +437,7 @@ int main(void)
     char empty_key[] = "";
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL, 0, 0);
+    CHECK(export_route_v5("sample", NULL, &length) == ERR_PARAM && !length && !transfers);
     CHECK(list_depot_jobs() == ERR_PARAM && get_depot_job("job", NULL) == ERR_PARAM &&
           get_depot_routes("job") == ERR_PARAM && delete_depot_job("job") == ERR_PARAM && !transfers);
     CHECK(get_oa_report_settings("u") == ERR_PARAM && delete_oa_report_settings("u") == ERR_PARAM &&
@@ -385,6 +450,7 @@ int main(void)
     CHECK(check_route_data_proxy() == 0);
     CHECK(check_report_settings() == 0);
     CHECK(check_depot_api() == 0);
+    CHECK(check_route_export() == 0);
 
     expect(OA "monitoring", KEY "&start=0&length=10&ts_from=0&ts_to=4294967400",
            JSON_ACCEPT, json, sizeof(json) - 1, 200);
