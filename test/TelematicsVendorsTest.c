@@ -15,6 +15,8 @@
 #define GATEWAY "https://production-api-telematics.route4me.com/api/connections"
 #define GATEWAY_VEHICLES GATEWAY "/fleet%20%2F%3F%26/vehicles"
 #define GATEWAY_ERRORS "https://production-api-telematics.route4me.com/api/errors"
+#define GATEWAY_INFO "https://production-api-telematics.route4me.com/api/info"
+#define GATEWAY_INFO_ITEM GATEWAY_INFO "/vehicle/unit%20%2F%23%3F%2B"
 
 static const char *endpoint, *reply;
 static const char *const *parameters;
@@ -497,6 +499,36 @@ int main(int argc, char **argv)
     const char *api_token = "sample &/+";
     const char *connection_token = "fleet /?&";
     json_object *field = NULL;
+    const char *vehicle_id = "unit /#?+";
+    expect_gateway(GATEWAY_INFO "/vehicles", "[{\"vehicle_id\":\"example\"}]", 200);
+    CHECK(list_gateway_vehicle_info(api_token) == 0 && received(json_type_array));
+    CHECK(json_object_array_length(getJSONResponse()) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(getJSONResponse(), 0), "vehicle_id", &field) &&
+          !strcmp(json_object_get_string(field), "example"));
+    expect_gateway(GATEWAY_INFO_ITEM, "{\"vehicle_id\":\"example\",\"active\":true}", 200);
+    CHECK(get_gateway_vehicle_info(api_token, vehicle_id) == 0 && received(json_type_object));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "active", &field) && json_object_get_boolean(field));
+    expect_gateway(GATEWAY_INFO_ITEM "/track", "[{\"sample\":1}]", 200);
+    CHECK(get_gateway_vehicle_track(api_token, vehicle_id) == 0 && received(json_type_array));
+    CHECK(json_object_array_length(getJSONResponse()) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(getJSONResponse(), 0), "sample", &field) &&
+          json_object_get_int(field) == 1);
+
+    expect_gateway(GATEWAY_INFO_ITEM, "{\"error\":true}", 404);
+    CHECK(get_gateway_vehicle_info(api_token, vehicle_id) == ERR_CURL_RESP && matched_request() && !getJSONResponse());
+    expect_gateway(GATEWAY_INFO "/vehicles", "[] trailing", 200);
+    CHECK(list_gateway_vehicle_info(api_token) == ERR_JSON && matched_request() && !getJSONResponse());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), reply));
+    expect_gateway(GATEWAY_INFO "/vehicles", "{}", 200);
+    CHECK(list_gateway_vehicle_info(api_token) == ERR_JSON && matched_request() && !getJSONResponse());
+    expect_gateway(GATEWAY_INFO_ITEM, "[]", 200);
+    CHECK(get_gateway_vehicle_info(api_token, vehicle_id) == ERR_JSON && matched_request() && !getJSONResponse());
+    expect_gateway(GATEWAY_INFO_ITEM "/track", "{}", 200);
+    CHECK(get_gateway_vehicle_track(api_token, vehicle_id) == ERR_JSON && matched_request() && !getJSONResponse());
+    expect_gateway(GATEWAY_INFO_ITEM "/track", "[]", 200);
+    CHECK(get_gateway_vehicle_track(api_token, vehicle_id) == 0 && received(json_type_array));
+    CHECK(getErrorCode() == 0 && json_object_array_length(getJSONResponse()) == 0);
+
     expect_gateway(GATEWAY, "[{\"id\":3,\"name\":\"Example\"}]", 200);
     CHECK(list_gateway_connections(api_token) == 0 && received(json_type_array));
     CHECK(json_object_array_length(getJSONResponse()) == 1);
@@ -590,6 +622,8 @@ int main(int argc, char **argv)
     CHECK(update_telematics_connection("api", "", "{}") == ERR_PARAM && update_telematics_connection("api", "connection", NULL) == ERR_PARAM);
     CHECK(delete_telematics_connection("", "connection") == ERR_PARAM && delete_telematics_connection("api", NULL) == ERR_PARAM);
     CHECK(list_gateway_connections(NULL) == ERR_PARAM && list_gateway_connections("") == ERR_PARAM);
+    CHECK(list_gateway_vehicle_info(NULL) == ERR_PARAM && list_gateway_vehicle_info("") == ERR_PARAM);
+    CHECK(get_gateway_vehicle_info("", vehicle_id) == ERR_PARAM && get_gateway_vehicle_track(NULL, vehicle_id) == ERR_PARAM);
     CHECK(list_gateway_errors(NULL, 0, 0) == ERR_PARAM && list_gateway_errors("", 1, 1) == ERR_PARAM);
     CHECK(list_gateway_errors(api_token, -1, 0) == ERR_PARAM && list_gateway_errors(api_token, 1, -1) == ERR_PARAM);
     CHECK(list_gateway_vehicles(NULL, connection_token) == ERR_PARAM);
@@ -598,6 +632,8 @@ int main(int argc, char **argv)
     const char *bad_paths[] = {NULL, "", ".", ".."};
     for (size_t i = 0; i < COUNT(bad_paths); ++i) {
         CHECK(list_gateway_vehicles(api_token, bad_paths[i]) == ERR_PARAM);
+        CHECK(get_gateway_vehicle_info(api_token, bad_paths[i]) == ERR_PARAM);
+        CHECK(get_gateway_vehicle_track(api_token, bad_paths[i]) == ERR_PARAM);
         CHECK(get_gateway_vehicle_locations(api_token, bad_paths[i]) == ERR_PARAM);
         CHECK(resync_gateway_vehicles(api_token, bad_paths[i]) == ERR_PARAM);
     }
