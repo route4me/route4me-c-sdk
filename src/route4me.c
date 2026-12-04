@@ -196,6 +196,17 @@ static const char *json_payload(json_object *body)
 
 enum response_format { LEGACY_JSON, STRICT_JSON, JSON_OR_TEXT };
 
+static bool legacy_response_matches(const char *raw, json_object *parsed)
+{
+    if (*raw == ' ' || *raw == '\t' || *raw == '\r' || *raw == '\n') {
+        /* The default rendering of a freshly parsed container starts with its delimiter. */
+        enum json_type type = json_object_get_type(parsed);
+        if (type == json_type_object || type == json_type_array)
+            return false;
+    }
+    return !strcmp(raw, json_object_get_string(parsed));
+}
+
 static int transfer_request(enum ReqType method, const char *url, const char *payload,
                             curl_mime *form, struct curl_slist *headers, enum response_format format)
 {
@@ -330,7 +341,7 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
     }
     current_response.m_json_resp = json_tokener_parse(current_response.m_raw_resp);
     if (json_object_is_type(current_response.m_json_resp, json_type_null) ||
-        !strcmp(current_response.m_raw_resp, json_object_get_string(current_response.m_json_resp)))
+        legacy_response_matches(current_response.m_raw_resp, current_response.m_json_resp))
     {
         setCurrentResponse(ERR_JSON, szParseError, strlen(szParseError));
         return ERR_JSON;
