@@ -195,7 +195,7 @@ static const char *json_payload(json_object *body)
 }
 
 enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON, ACCOUNT_REGISTRATION_RESPONSE,
-                       WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE };
+                       WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, BULK_VEHICLE_ACTION_JSON };
 
 static const char *response_status_error(enum response_format format)
 {
@@ -302,13 +302,14 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             }
         }
     }
-    if (format == ACTIVATION_JSON) {
+    if (format == ACTIVATION_JSON || format == BULK_VEHICLE_ACTION_JSON) {
         long code = 0;
         cleanCurrentResponse();
         if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK || code < 200 || code >= 300) {
             current_response.m_raw_resp = chunk.memory;
-            const char message[] = "Vehicle activation returned an unsuccessful HTTP status";
-            setCurrentResponse(ERR_CURL_RESP, message, sizeof(message) - 1);
+            const char *message = format == ACTIVATION_JSON ? "Vehicle activation returned an unsuccessful HTTP status" :
+                                                            "Bulk vehicle action returned an unsuccessful HTTP status";
+            setCurrentResponse(ERR_CURL_RESP, message, strlen(message));
             return ERR_CURL_RESP;
         }
         if (code == 202 && chunk.size == 0) {
@@ -2473,7 +2474,7 @@ int bulk_activate_vehicles_v5(const json_object *vehicle_ids)
     return request_vehicle_ids(REQ_POST, VEHICLES_V5_URL "/bulk/activate", "vehicle_ids", vehicle_ids, true);
 }
 
-static bool valid_activation_ids(const json_object *ids, bool require_uuid)
+static bool valid_bulk_vehicle_ids(const json_object *ids, bool require_uuid)
 {
     if (!json_object_is_type(ids, json_type_array) || !json_object_array_length(ids))
         return false;
@@ -2492,13 +2493,13 @@ static bool valid_activation_ids(const json_object *ids, bool require_uuid)
     return true;
 }
 
-int activate_vehicles_query_v5(const json_object *vehicle_ids)
+static int bulk_vehicle_query(const char *endpoint, const json_object *vehicle_ids, enum response_format format)
 {
-    if (!valid_activation_ids(vehicle_ids, false))
+    if (!valid_bulk_vehicle_ids(vehicle_ids, false))
         return ERR_PARAM;
     struct byte_buffer url = {0};
     int result = ERR_CURL;
-    if (!append_text(&url, VEHICLES_V5_URL "/bulk/activate"))
+    if (!append_text(&url, endpoint))
         return result;
     size_t count = json_object_array_length(vehicle_ids);
     for (size_t i = 0; i < count; ++i) {
@@ -2510,15 +2511,15 @@ int activate_vehicles_query_v5(const json_object *vehicle_ids)
         if (!added)
             goto done;
     }
-    result = bearer_request_format(REQ_POST, url.memory, "{}", true, ACTIVATION_JSON);
+    result = bearer_request_format(REQ_POST, url.memory, "{}", true, format);
 done:
     free(url.memory);
     return result;
 }
 
-int activate_vehicles_json_v5(json_object *vehicle_ids)
+static int bulk_vehicle_json(const char *endpoint, json_object *vehicle_ids, enum response_format format)
 {
-    if (!valid_activation_ids(vehicle_ids, true))
+    if (!valid_bulk_vehicle_ids(vehicle_ids, true))
         return ERR_PARAM;
     json_object *body = json_object_new_object();
     if (!body)
@@ -2527,13 +2528,53 @@ int activate_vehicles_json_v5(json_object *vehicle_ids)
     if (add_json_member(body, "vehicle_ids", json_object_get(vehicle_ids))) {
         const char *payload = json_object_to_json_string_ext(body, JSON_C_TO_STRING_PLAIN);
         if (payload) {
-            char *url = url_with_api_key(VEHICLES_V5_URL "/bulk/activate", NULL, "?");
-            result = request_json_url(REQ_POST, url, payload, ACTIVATION_JSON, true);
+            char *url = url_with_api_key(endpoint, NULL, "?");
+            result = request_json_url(REQ_POST, url, payload, format, true);
             curl_free(url);
         }
     }
     json_object_put(body);
     return result;
+}
+
+int activate_vehicles_query_v5(const json_object *vehicle_ids)
+{
+    return bulk_vehicle_query(VEHICLES_V5_URL "/bulk/activate", vehicle_ids, ACTIVATION_JSON);
+}
+
+int activate_vehicles_json_v5(json_object *vehicle_ids)
+{
+    return bulk_vehicle_json(VEHICLES_V5_URL "/bulk/activate", vehicle_ids, ACTIVATION_JSON);
+}
+
+int deactivate_vehicles_query_v5(const json_object *vehicle_ids)
+{
+    return bulk_vehicle_query(VEHICLES_V5_URL "/bulk/deactivate", vehicle_ids, BULK_VEHICLE_ACTION_JSON);
+}
+
+int deactivate_vehicles_json_v5(json_object *vehicle_ids)
+{
+    return bulk_vehicle_json(VEHICLES_V5_URL "/bulk/deactivate", vehicle_ids, BULK_VEHICLE_ACTION_JSON);
+}
+
+int delete_vehicles_query_v5(const json_object *vehicle_ids)
+{
+    return bulk_vehicle_query(VEHICLES_V5_URL "/bulk/delete", vehicle_ids, BULK_VEHICLE_ACTION_JSON);
+}
+
+int delete_vehicles_json_v5(json_object *vehicle_ids)
+{
+    return bulk_vehicle_json(VEHICLES_V5_URL "/bulk/delete", vehicle_ids, BULK_VEHICLE_ACTION_JSON);
+}
+
+int restore_vehicles_query_v5(const json_object *vehicle_ids)
+{
+    return bulk_vehicle_query(VEHICLES_V5_URL "/bulk/restore", vehicle_ids, BULK_VEHICLE_ACTION_JSON);
+}
+
+int restore_vehicles_json_v5(json_object *vehicle_ids)
+{
+    return bulk_vehicle_json(VEHICLES_V5_URL "/bulk/restore", vehicle_ids, BULK_VEHICLE_ACTION_JSON);
 }
 
 int bulk_deactivate_vehicles_v5(const json_object *vehicle_ids)

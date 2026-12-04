@@ -1100,6 +1100,21 @@ int activate_vehicles_query_v5(const json_object *vehicle_ids);
  */
 int activate_vehicles_json_v5(json_object *vehicle_ids);
 
+/** Submit selected V5 vehicle actions with bearer authentication, repeated
+ * vehicle_ids[] query fields and a {} JSON body. Supply a borrowed, nonempty
+ * array of nonempty string IDs. Deactivation can return a JSON vehicle array.
+ * An empty HTTP 202 indicates acceptance; getJSONResponse() then returns NULL. */
+int deactivate_vehicles_query_v5(const json_object *vehicle_ids);
+int delete_vehicles_query_v5(const json_object *vehicle_ids);
+int restore_vehicles_query_v5(const json_object *vehicle_ids);
+
+/** Submit selected V5 vehicle actions with a vehicle_ids JSON body and query
+ * API key. IDs are 32 hexadecimal digits, the nonempty array is borrowed, and
+ * an empty HTTP 202 is accepted. A nonempty JSON reply is available as usual. */
+int deactivate_vehicles_json_v5(json_object *vehicle_ids);
+int delete_vehicles_json_v5(json_object *vehicle_ids);
+int restore_vehicles_json_v5(json_object *vehicle_ids);
+
 /** List V5 vehicles in the given state, for example "active", "pending", "deleted" or "all". */
 int get_vehicles_by_state(const char *state);
 

@@ -366,6 +366,20 @@ int main(void)
     };
     const char *const selected[] = {"api_key=test%26demo", "vehicle_ids%5B0%5D=A%2FB",
                                     "vehicle_ids%5B1%5D=B%20%26", "vehicle_ids%5B2%5D=A%2FB"};
+    const struct {
+        const char *endpoint;
+        int (*query)(const json_object *);
+        int (*json)(json_object *);
+        const char *populated;
+        enum json_type type;
+    } selected_actions[] = {
+        {VEHICLES "/bulk/deactivate", deactivate_vehicles_query_v5, deactivate_vehicles_json_v5,
+         "[{\"vehicle_id\":\"A/B\"}]", json_type_array},
+        {VEHICLES "/bulk/delete", delete_vehicles_query_v5, delete_vehicles_json_v5,
+         "{\"job_id\":\"test-delete\"}", json_type_object},
+        {VEHICLES "/bulk/restore", restore_vehicles_query_v5, restore_vehicles_json_v5,
+         "{\"job_id\":\"test-restore\"}", json_type_object}
+    };
     ids = json_tokener_parse("[\"A/B\",\"B &\",\"A/B\"]");
     CHECK(ids);
     for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); ++i) {
@@ -393,6 +407,19 @@ int main(void)
     CHECK(activate_vehicles_query_v5(ids) == 0 && captured() && !getJSONResponse());
     expect(NULL, NULL, NULL, 0, NULL, NULL);
     CHECK(activate_vehicles_json_v5(ids) == ERR_PARAM && transfers == 0);
+    for (size_t i = 0; i < sizeof(selected_actions) / sizeof(selected_actions[0]); ++i) {
+        char ordered_url[240];
+        snprintf(ordered_url, sizeof(ordered_url), "%s?vehicle_ids%%5B%%5D=A%%2FB&"
+                 "vehicle_ids%%5B%%5D=B%%20%%26&vehicle_ids%%5B%%5D=A%%2FB", selected_actions[i].endpoint);
+        expect(selected_actions[i].endpoint, "POST", NULL, 0, "{}", selected_actions[i].populated);
+        exact_url = ordered_url;
+        expect_bearer = expect_accept = 1;
+        CHECK(selected_actions[i].query(ids) == 0 && matched() &&
+              json_object_is_type(getJSONResponse(), selected_actions[i].type));
+        expect(NULL, NULL, NULL, 0, NULL, NULL);
+        CHECK(selected_actions[i].query(NULL) == ERR_PARAM && selected_actions[i].json(NULL) == ERR_PARAM);
+        CHECK(selected_actions[i].json(ids) == ERR_PARAM && transfers == 0);
+    }
     json_object_put(ids);
 
     const char uuid_array[] = "[\"0123456789abcdef0123456789abcdef\",\"FEDCBA9876543210FEDCBA9876543210\"]";
@@ -405,12 +432,24 @@ int main(void)
     expect(VEHICLES "/bulk/activate", "POST", plain, 1, uuid_body, "{\"status\":false}");
     expect_accept = 1; response_code = 406;
     CHECK(activate_vehicles_json_v5(ids) == ERR_CURL_RESP && captured() && !getJSONResponse());
+    CHECK(getErrorMessage() && !strcmp(getErrorMessage(), "Vehicle activation returned an unsuccessful HTTP status"));
     expect(VEHICLES "/bulk/activate", "POST", plain, 1, uuid_body, "{} trailing");
     expect_accept = 1; response_code = 202;
     CHECK(activate_vehicles_json_v5(ids) == ERR_JSON && captured() && !getJSONResponse());
     expect(VEHICLES "/bulk/activate", "POST", plain, 1, uuid_body, "{\"job_id\":\"test\"}");
     expect_accept = 1; response_code = 202;
     CHECK(activate_vehicles_json_v5(ids) == 0 && matched() && !getErrorCode());
+    for (size_t i = 0; i < sizeof(selected_actions) / sizeof(selected_actions[0]); ++i) {
+        expect(selected_actions[i].endpoint, "POST", plain, 1, uuid_body, "{\"status\":false}");
+        expect_accept = 1;
+        response_code = 406;
+        CHECK(selected_actions[i].json(ids) == ERR_CURL_RESP && captured() && !getJSONResponse());
+        CHECK(getErrorMessage() && !strcmp(getErrorMessage(), "Bulk vehicle action returned an unsuccessful HTTP status"));
+        expect(selected_actions[i].endpoint, "POST", plain, 1, uuid_body, "");
+        expect_accept = 1;
+        response_code = 202;
+        CHECK(selected_actions[i].json(ids) == 0 && captured() && !getJSONResponse() && !getErrorCode());
+    }
     CHECK(json_object_array_length(ids) == 2);
     json_object_put(ids);
     ids = NULL;

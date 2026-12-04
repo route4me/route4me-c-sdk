@@ -34,6 +34,18 @@ static int submit_bulk_action(const char *action, int count, char **args)
         result = bulk_delete_vehicles_v5(ids);
     else if (!strcmp(action, "bulk-restore"))
         result = bulk_restore_vehicles_v5(ids);
+    else if (!strcmp(action, "bulk-deactivate-query"))
+        result = deactivate_vehicles_query_v5(ids);
+    else if (!strcmp(action, "bulk-deactivate-json"))
+        result = deactivate_vehicles_json_v5(ids);
+    else if (!strcmp(action, "bulk-delete-query"))
+        result = delete_vehicles_query_v5(ids);
+    else if (!strcmp(action, "bulk-delete-json"))
+        result = delete_vehicles_json_v5(ids);
+    else if (!strcmp(action, "bulk-restore-query"))
+        result = restore_vehicles_query_v5(ids);
+    else if (!strcmp(action, "bulk-restore-json"))
+        result = restore_vehicles_json_v5(ids);
     json_object_put(ids);
     return result;
 }
@@ -85,7 +97,7 @@ int main(int argc, char **argv)
               "       VehicleOperations search JSON | assign-member JSON\n"
               "       VehicleOperations bulk-update VEHICLES_JSON | execute ORDER_JSON\n"
               "       VehicleOperations bulk-activate|bulk-deactivate|bulk-delete|bulk-restore --ids ID [ID ...]\n"
-              "       VehicleOperations bulk-activate-query|bulk-activate-json --ids ID [ID ...]\n"
+              "       VehicleOperations bulk-{activate,deactivate,delete,restore}-{query,json} --ids ID [ID ...]\n"
               "       VehicleOperations bulk-activate|bulk-deactivate|bulk-restore --unfiltered\n", stderr);
     else if (result)
         fprintf(stderr, "Vehicle request failed (SDK error %d).\n", result);
