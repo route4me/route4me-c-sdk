@@ -18,6 +18,7 @@ static const char *current_name;
 static const char *url;
 static const char *note_type_body, *note_type_reply, *post_fields;
 static const char *note_type_url, *note_type_method, *custom_method;
+static int note_bearer, note_exact_body;
 static struct curl_slist *headers;
 static long http_status;
 static curl_mime *active_form;
@@ -114,23 +115,44 @@ CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
     return CURLE_OK;
 }
 
+static int note_headers_match(void)
+{
+    struct curl_slist *p = headers;
+    if (note_bearer) {
+        if (!p || strcmp(p->data, "Authorization: Bearer off+ key"))
+            return 0;
+        p = p->next;
+    }
+    if (note_type_body) {
+        if (!p || strcmp(p->data, "Content-Type: application/json"))
+            return 0;
+        p = p->next;
+    }
+    if (note_bearer) {
+        if (!p || strcmp(p->data, "Accept: application/json"))
+            return 0;
+        p = p->next;
+    }
+    return p == NULL;
+}
+
 CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
     ++transfers;
     if (note_type_reply) {
         const char *method = custom_method ? custom_method : (post ? "POST" : "GET");
-        if (!url || strcmp(url, note_type_url) || strcmp(method, note_type_method) || active_form)
+        if (!url || strcmp(url, note_type_url) || strcmp(method, note_type_method) || active_form || !note_headers_match())
             mismatch = 1;
         if (note_type_body) {
             json_object *payload = post_fields ? json_tokener_parse(post_fields) : NULL;
             json_object *expected_payload = json_tokener_parse(note_type_body);
             if (!payload || !expected_payload || !json_object_equal(payload, expected_payload) ||
-                !headers || strcmp(headers->data, "Content-Type: application/json") || headers->next)
+                (note_exact_body && strcmp(post_fields, note_type_body)))
                 mismatch = 1;
             json_object_put(payload);
             json_object_put(expected_payload);
-        } else if (post_fields || headers) {
+        } else if (post_fields) {
             mismatch = 1;
         }
         size_t size = strlen(note_type_reply);
@@ -164,6 +186,7 @@ static void reset_capture(struct expected_field *fields, size_t count)
     current_name = NULL;
     url = NULL;
     note_type_reply = note_type_body = post_fields = NULL;
+    note_bearer = note_exact_body = 0;
     custom_method = NULL;
     http_status = 200;
     active_form = NULL;
@@ -195,6 +218,16 @@ static int matched_note_type(void)
     return transfers == 1 && !mismatch && !headers && !attached;
 }
 
+static void expect_route_note(const char *url, const char *method, const char *body,
+                              int bearer, const char *reply, long status)
+{
+    expect_note_type(body, reply, status);
+    note_type_url = url;
+    note_type_method = method;
+    note_bearer = bearer;
+    note_exact_body = 1;
+}
+
 static int sent_expected_fields(void)
 {
     for (size_t i = 0; i < expected_count; ++i)
@@ -211,6 +244,90 @@ static int sent_expected_fields(void)
         goto done; \
     } \
 } while (0)
+
+#define NOTES_URL "https://wh.route4me.com/modules/api/v5.0/notes"
+#define NOTE_ITEM NOTES_URL "/n%20%2F%26%3F"
+
+static int received_route_note(void)
+{
+    return matched_note_type() && getRawResponse() && !strcmp(getRawResponse(), note_type_reply);
+}
+
+static int check_route_notes_v5(void)
+{
+    int result = 0;
+    json_object *field = NULL;
+    const char *id = "n /&?";
+    const char create[] = "{ \"route_id\":\"r-1\", \"strNoteContents\":\"Door \\\"B\\\" & stairs\", \"extra\":null }\n";
+    const char item[] = "{\"note_id\":17,\"note_uuid\":\"n-1\"}";
+    const char update[] = "{ \"strNoteContents\" : \"Dock closed / Gate B\" }\n";
+    const char page[] = "{\"data\":[{\"note_id\":17}],\"meta\":{\"current_page\":2}}";
+    const char type[] = "{ \"note_custom_type\":\"Door\", \"note_custom_type_values\":[\"Side A\",\"B & C\"],"
+                        "\"note_custom_field_type\":2 }";
+    const char types[] = "{\"status\":true,\"code\":200,\"data\":[{\"note_custom_type_id\":31}]}";
+    const char bulk[] = "{ \"notes\":[{\"route_id\":\"r-1\",\"strNoteContents\":\"Dock A\"},"
+                        "{\"route_id\":\"r-2\",\"strNoteContents\":\"Dock B\"}] }\n";
+
+    expect_route_note(NOTES_URL, "POST", create, 1, item, 201);
+    CHECK(create_route_note_v5(ROUTE_NOTE_BEARER, create) == 0 && received_route_note());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "note_id", &field) && json_object_get_int(field) == 17);
+    expect_route_note(NOTES_URL "?api_key=off%2B%20key", "POST", create, 0, item, 200);
+    CHECK(create_route_note_v5(ROUTE_NOTE_QUERY_KEY, create) == 0 && received_route_note());
+    expect_route_note(NOTE_ITEM, "GET", NULL, 1, item, 200);
+    CHECK(get_route_note_v5(id) == 0 && received_route_note());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "note_uuid", &field) &&
+          !strcmp(json_object_get_string(field), "n-1"));
+    expect_route_note(NOTE_ITEM, "POST", update, 1, item, 200);
+    CHECK(update_route_note_v5(id, update) == 0 && received_route_note());
+    expect_route_note(NOTE_ITEM, "DELETE", "{}", 1, "{\"status\":false}", 200);
+    CHECK(delete_route_note_v5(id) == 0 && received_route_note());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &field) &&
+          json_object_is_type(field, json_type_boolean) && !json_object_get_boolean(field));
+
+    expect_route_note(NOTES_URL "/route/r%2F1%20%26?page=2&per_page=7", "GET", NULL, 1, page, 200);
+    CHECK(list_route_notes_v5("r/1 &", 2, 7) == 0 && received_route_note());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &field) &&
+          json_object_is_type(field, json_type_array) && json_object_array_length(field) == 1);
+    expect_route_note(NOTES_URL "/destination/d%2F1%20%3F?per_page=1", "GET", NULL, 1, "{\"data\":[]}", 200);
+    CHECK(list_destination_notes_v5("d/1 ?", 0, 1) == 0 && received_route_note());
+    expect_route_note(NOTES_URL "/route/r", "GET", NULL, 1, "{\"data\":[]}", 200);
+    CHECK(list_route_notes_v5("r", 0, 0) == 0 && received_route_note());
+    expect_route_note(NOTES_URL "/custom-types", "GET", NULL, 1, types, 200);
+    CHECK(list_route_note_custom_types_v5() == 0 && received_route_note());
+    expect_route_note(NOTES_URL "/custom-types", "POST", type, 1, types, 201);
+    CHECK(create_route_note_custom_type_v5(type) == 0 && received_route_note());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &field) && json_object_array_length(field) == 1);
+    expect_route_note(NOTES_URL "/bulk-create", "POST", bulk, 1, "{\"status\":true,\"async\":true}", 202);
+    CHECK(bulk_create_route_notes_v5(bulk) == 0 && received_route_note());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "async", &field) && json_object_get_boolean(field));
+
+    expect_route_note(NOTE_ITEM, "GET", NULL, 1, "{\"error\":true}", 403);
+    CHECK(get_route_note_v5(id) == ERR_CURL_RESP && matched_note_type() && !getJSONResponse());
+    expect_route_note(NOTE_ITEM, "POST", update, 1, "{} trailing", 200);
+    CHECK(update_route_note_v5(id, update) == ERR_JSON && received_route_note() && !getJSONResponse());
+    expect_route_note(NOTE_ITEM, "GET", NULL, 1, "[]", 200);
+    CHECK(get_route_note_v5(id) == ERR_JSON && received_route_note() && !getJSONResponse());
+    expect_route_note(NOTES_URL "/custom-types", "GET", NULL, 1, "{\"data\":{}}", 200);
+    CHECK(list_route_note_custom_types_v5() == ERR_JSON && received_route_note() && !getJSONResponse());
+    expect_route_note(NOTE_ITEM, "DELETE", "{}", 1, "", 204);
+    CHECK(delete_route_note_v5(id) == ERR_JSON && received_route_note() && !getJSONResponse());
+    expect_route_note(NOTES_URL "/bulk-create", "POST", bulk, 1, "{\"status\":1}", 200);
+    CHECK(bulk_create_route_notes_v5(bulk) == ERR_JSON && received_route_note() && !getJSONResponse());
+    expect_route_note(NOTE_ITEM, "DELETE", "{}", 1, "{\"status\":true}", 200);
+    CHECK(delete_route_note_v5(id) == 0 && received_route_note() && !getErrorCode());
+
+    reset_capture(NULL, 0);
+    CHECK(create_route_note_v5((enum RouteNoteAuth)99, create) == ERR_PARAM);
+    CHECK(create_route_note_v5(ROUTE_NOTE_QUERY_KEY, "{\"route_id\":\"r\"}") == ERR_PARAM);
+    CHECK(get_route_note_v5("..") == ERR_PARAM && delete_route_note_v5("") == ERR_PARAM);
+    CHECK(update_route_note_v5(id, "[]") == ERR_PARAM && list_route_notes_v5("r", -1, 0) == ERR_PARAM);
+    CHECK(list_destination_notes_v5(NULL, 1, 1) == ERR_PARAM && list_destination_notes_v5("d", 1, -1) == ERR_PARAM);
+    CHECK(create_route_note_custom_type_v5("{\"note_custom_type\":\"Door\",\"note_custom_type_values\":[]}") == ERR_PARAM);
+    CHECK(bulk_create_route_notes_v5("{\"notes\":[{\"route_id\":\"r\"}]}") == ERR_PARAM);
+    CHECK(!transfers && !attached);
+done:
+    return result;
+}
 
 int main(void)
 {
@@ -297,6 +414,7 @@ int main(void)
     cleanUp();
     char note_type_key[] = "off+ key";
     init(note_type_key, 0);
+    CHECK(check_route_notes_v5() == 0);
     const char collection[] = "[{\"note_custom_type_id\":17,\"note_custom_type\":\"Door\",\"note_custom_type_values\":[]}]";
     expect_note_type(NULL, collection, 200);
     CHECK(list_custom_note_types_v5() == 0 && matched_note_type());

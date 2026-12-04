@@ -638,8 +638,9 @@ static const char *route_table_url(enum RouteDataTableSource source, const char 
     }
 }
 
-static int validate_object_body(const char *body, const char *required_string)
+static int parse_object_body(const char *body, json_object **parsed)
 {
+    *parsed = NULL;
     if (str_empty(body))
         return ERR_PARAM;
     size_t length = strlen(body);
@@ -652,14 +653,30 @@ static int validate_object_body(const char *body, const char *required_string)
     json_object *object = json_tokener_parse_ex(tokener, body, (int)length + 1);
     bool valid = json_tokener_get_error(tokener) == json_tokener_success &&
                  json_tokener_get_parse_end(tokener) >= length && json_object_is_type(object, json_type_object);
-    if (valid && required_string) {
-        json_object *field = NULL;
-        valid = json_object_object_get_ex(object, required_string, &field) && json_object_is_type(field, json_type_string) &&
-                strspn(json_object_get_string(field), " \t\r\n\v\f") < (size_t)json_object_get_string_len(field);
-    }
-    json_object_put(object);
     json_tokener_free(tokener);
-    return valid ? 0 : ERR_PARAM;
+    if (!valid) {
+        json_object_put(object);
+        return ERR_PARAM;
+    }
+    *parsed = object;
+    return 0;
+}
+
+static bool has_nonblank_string(const json_object *object, const char *name)
+{
+    json_object *field = NULL;
+    return json_object_object_get_ex(object, name, &field) && json_object_is_type(field, json_type_string) &&
+           strspn(json_object_get_string(field), " \t\r\n\v\f") < (size_t)json_object_get_string_len(field);
+}
+
+static int validate_object_body(const char *body, const char *required_string)
+{
+    json_object *object;
+    int result = parse_object_body(body, &object);
+    if (!result && required_string && !has_nonblank_string(object, required_string))
+        result = ERR_PARAM;
+    json_object_put(object);
+    return result;
 }
 
 static int bearer_request_format(enum ReqType method, const char *url, const char *body, bool accept_json,
@@ -1659,6 +1676,169 @@ int delete_custom_note_type_v4(int64_t id)
     snprintf(body, sizeof(body), "{\"id\":%" PRId64 "}", id);
     int result = request_with_api_key_format(REQ_DELETE, CUSTOM_NOTE_TYPES_V4_URL, NULL, "?", body, STRICT_2XX_JSON);
     return custom_note_type_v4_result(result, json_type_object);
+}
+
+#define ROUTE_NOTES_V5_URL "https://wh.route4me.com/modules/api/v5.0/notes"
+
+enum note_reply { NOTE_OBJECT, NOTE_PAGE, NOTE_TYPES, NOTE_STATUS };
+
+static int check_note_reply(int result, enum note_reply expected)
+{
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse();
+    json_object *status = NULL, *data = NULL;
+    const char *message = NULL;
+    if (!json_object_is_type(reply, json_type_object)) {
+        message = "Expected a note response object";
+    } else if (expected == NOTE_STATUS &&
+               (!json_object_object_get_ex(reply, "status", &status) || !json_object_is_type(status, json_type_boolean))) {
+        message = "Expected a boolean note status";
+    } else if (expected == NOTE_PAGE || expected == NOTE_TYPES) {
+        bool failed = expected == NOTE_TYPES && json_object_object_get_ex(reply, "status", &status) &&
+                      json_object_is_type(status, json_type_boolean) && !json_object_get_boolean(status);
+        if (!failed && (!json_object_object_get_ex(reply, "data", &data) || !json_object_is_type(data, json_type_array)))
+            message = "Expected a note collection with a data array";
+    }
+    if (message) {
+        json_object_put(current_response.m_json_resp);
+        current_response.m_json_resp = NULL;
+        setCurrentResponse(ERR_JSON, message, strlen(message));
+        return ERR_JSON;
+    }
+    return 0;
+}
+
+static int bearer_note_request(enum ReqType method, const char *url, const char *body, enum note_reply expected)
+{
+    int result = bearer_request_format(method, url, body, true, STRICT_2XX_JSON);
+    return check_note_reply(result, expected);
+}
+
+static bool valid_note_contents(const json_object *note)
+{
+    return json_object_is_type(note, json_type_object) && has_nonblank_string(note, "route_id") &&
+           has_nonblank_string(note, "strNoteContents");
+}
+
+int create_route_note_v5(enum RouteNoteAuth auth, const char *json_body)
+{
+    if ((auth != ROUTE_NOTE_QUERY_KEY && auth != ROUTE_NOTE_BEARER) || !*m_key)
+        return ERR_PARAM;
+    json_object *note;
+    int result = parse_object_body(json_body, &note);
+    if (result)
+        return result;
+    bool valid = valid_note_contents(note);
+    json_object_put(note);
+    if (!valid)
+        return ERR_PARAM;
+    if (auth == ROUTE_NOTE_BEARER)
+        return bearer_note_request(REQ_POST, ROUTE_NOTES_V5_URL, json_body, NOTE_OBJECT);
+    result = request_with_api_key_format(REQ_POST, ROUTE_NOTES_V5_URL, NULL, "?", json_body, STRICT_2XX_JSON);
+    return check_note_reply(result, NOTE_OBJECT);
+}
+
+static int note_item_request(enum ReqType method, const char *prefix, const char *id, const char *body,
+                             int page, int per_page, enum note_reply expected)
+{
+    if (!valid_path_id(id) || !id[strspn(id, " \t\r\n\v\f")] || page < 0 || per_page < 0)
+        return ERR_PARAM;
+    char *encoded = curl_easy_escape(curl, id, 0);
+    if (!encoded)
+        return ERR_CURL;
+    char *url = curl_maprintf("%s/%s", prefix, encoded);
+    curl_free(encoded);
+    if (!url)
+        return ERR_CURL;
+    char page_text[sizeof(page) * CHAR_BIT + 1], per_page_text[sizeof(per_page) * CHAR_BIT + 1];
+    if (page)
+        snprintf(page_text, sizeof(page_text), "%d", page);
+    if (per_page)
+        snprintf(per_page_text, sizeof(per_page_text), "%d", per_page);
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "page", page ? page_text : NULL) &&
+        append_query_filter(&url, "per_page", per_page ? per_page_text : NULL))
+        result = bearer_note_request(method, url, body, expected);
+    curl_free(url);
+    return result;
+}
+
+int get_route_note_v5(const char *note_id)
+{
+    return note_item_request(REQ_GET, ROUTE_NOTES_V5_URL, note_id, NULL, 0, 0, NOTE_OBJECT);
+}
+
+int update_route_note_v5(const char *note_id, const char *json_body)
+{
+    int result = validate_object_body(json_body, NULL);
+    if (result)
+        return result;
+    return note_item_request(REQ_POST, ROUTE_NOTES_V5_URL, note_id, json_body, 0, 0, NOTE_OBJECT);
+}
+
+int delete_route_note_v5(const char *note_id)
+{
+    return note_item_request(REQ_DELETE, ROUTE_NOTES_V5_URL, note_id, "{}", 0, 0, NOTE_STATUS);
+}
+
+int list_route_notes_v5(const char *route_id, int page, int per_page)
+{
+    return note_item_request(REQ_GET, ROUTE_NOTES_V5_URL "/route", route_id, NULL, page, per_page, NOTE_PAGE);
+}
+
+int list_destination_notes_v5(const char *destination_id, int page, int per_page)
+{
+    return note_item_request(REQ_GET, ROUTE_NOTES_V5_URL "/destination", destination_id, NULL, page, per_page, NOTE_PAGE);
+}
+
+int list_route_note_custom_types_v5(void)
+{
+    return bearer_note_request(REQ_GET, ROUTE_NOTES_V5_URL "/custom-types", NULL, NOTE_TYPES);
+}
+
+int create_route_note_custom_type_v5(const char *json_body)
+{
+    json_object *object;
+    int result = parse_object_body(json_body, &object);
+    if (result)
+        return result;
+    json_object *values = NULL, *field_type = NULL;
+    bool valid = has_nonblank_string(object, "note_custom_type") &&
+                 json_object_object_get_ex(object, "note_custom_type_values", &values) &&
+                 json_object_is_type(values, json_type_array) && json_object_array_length(values) > 0;
+    if (valid && json_object_object_get_ex(object, "note_custom_field_type", &field_type))
+        valid = json_object_is_type(field_type, json_type_int) &&
+                json_object_get_int64(field_type) >= 1 && json_object_get_int64(field_type) <= 4;
+    if (valid) {
+        size_t count = json_object_array_length(values);
+        for (size_t i = 0; i < count && valid; ++i)
+            valid = json_object_is_type(json_object_array_get_idx(values, i), json_type_string);
+    }
+    json_object_put(object);
+    if (!valid)
+        return ERR_PARAM;
+    return bearer_note_request(REQ_POST, ROUTE_NOTES_V5_URL "/custom-types", json_body, NOTE_TYPES);
+}
+
+int bulk_create_route_notes_v5(const char *json_body)
+{
+    json_object *object;
+    int result = parse_object_body(json_body, &object);
+    if (result)
+        return result;
+    json_object *notes = NULL;
+    bool valid = json_object_object_get_ex(object, "notes", &notes) && json_object_is_type(notes, json_type_array) &&
+                 json_object_array_length(notes) > 0;
+    if (valid) {
+        size_t count = json_object_array_length(notes);
+        for (size_t i = 0; i < count && valid; ++i)
+            valid = valid_note_contents(json_object_array_get_idx(notes, i));
+    }
+    json_object_put(object);
+    if (!valid)
+        return ERR_PARAM;
+    return bearer_note_request(REQ_POST, ROUTE_NOTES_V5_URL "/bulk-create", json_body, NOTE_STATUS);
 }
 
 /* OPTIMIZATIONS */
