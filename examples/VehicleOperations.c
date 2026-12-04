@@ -24,6 +24,10 @@ static int submit_bulk_action(const char *action, int count, char **args)
     int result = ERR_PARAM;
     if (!strcmp(action, "bulk-activate"))
         result = bulk_activate_vehicles_v5(ids);
+    else if (!strcmp(action, "bulk-activate-query"))
+        result = activate_vehicles_query_v5(ids);
+    else if (!strcmp(action, "bulk-activate-json"))
+        result = activate_vehicles_json_v5(ids);
     else if (!strcmp(action, "bulk-deactivate"))
         result = bulk_deactivate_vehicles_v5(ids);
     else if (!strcmp(action, "bulk-delete"))
@@ -81,6 +85,7 @@ int main(int argc, char **argv)
               "       VehicleOperations search JSON | assign-member JSON\n"
               "       VehicleOperations bulk-update VEHICLES_JSON | execute ORDER_JSON\n"
               "       VehicleOperations bulk-activate|bulk-deactivate|bulk-delete|bulk-restore --ids ID [ID ...]\n"
+              "       VehicleOperations bulk-activate-query|bulk-activate-json --ids ID [ID ...]\n"
               "       VehicleOperations bulk-activate|bulk-deactivate|bulk-restore --unfiltered\n", stderr);
     else if (result)
         fprintf(stderr, "Vehicle request failed (SDK error %d).\n", result);
