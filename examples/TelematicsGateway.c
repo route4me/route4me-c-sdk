@@ -5,14 +5,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int gateway_connections(const char *operation)
+static int gateway_command(const char *operation, const char *vehicle_id)
 {
     const char *api_token = getenv("ROUTE4ME_API_TOKEN");
     const char *connection = getenv("ROUTE4ME_CONNECTION_TOKEN");
     int list_accounts = !strcmp(operation, "accounts");
     int list_errors = !strcmp(operation, "errors");
-    if (!api_token || !*api_token || (!list_accounts && !list_errors && (!connection || !*connection))) {
-        fputs("Set ROUTE4ME_API_TOKEN. Vehicle commands also require ROUTE4ME_CONNECTION_TOKEN.\n", stderr);
+    int all_vehicle_info = !strcmp(operation, "info-vehicles");
+    int needs_connection = !list_accounts && !list_errors && !all_vehicle_info && !vehicle_id;
+    if (!api_token || !*api_token || (needs_connection && (!connection || !*connection))) {
+        fputs("Set ROUTE4ME_API_TOKEN. Connection vehicle commands also require ROUTE4ME_CONNECTION_TOKEN.\n", stderr);
         return EXIT_FAILURE;
     }
     char empty_key[] = "";
@@ -22,6 +24,12 @@ static int gateway_connections(const char *operation)
         status = list_gateway_connections(api_token);
     else if (list_errors)
         status = list_gateway_errors(api_token, 25, 1);
+    else if (all_vehicle_info)
+        status = list_gateway_vehicle_info(api_token);
+    else if (!strcmp(operation, "vehicle-info"))
+        status = get_gateway_vehicle_info(api_token, vehicle_id);
+    else if (!strcmp(operation, "vehicle-track"))
+        status = get_gateway_vehicle_track(api_token, vehicle_id);
     else if (!strcmp(operation, "vehicles"))
         status = list_gateway_vehicles(api_token, connection);
     else if (!strcmp(operation, "vehicle-locations"))
@@ -48,9 +56,12 @@ static int gateway_connections(const char *operation)
 
 int main(int argc, char **argv)
 {
-    if (argc == 2 && (!strcmp(argv[1], "accounts") || !strcmp(argv[1], "errors") || !strcmp(argv[1], "vehicles") ||
+    if (argc == 2 && (!strcmp(argv[1], "accounts") || !strcmp(argv[1], "errors") ||
+                      !strcmp(argv[1], "info-vehicles") || !strcmp(argv[1], "vehicles") ||
                       !strcmp(argv[1], "vehicle-locations") || !strcmp(argv[1], "resync-vehicles")))
-        return gateway_connections(argv[1]);
+        return gateway_command(argv[1], NULL);
+    if (argc == 3 && *argv[2] && (!strcmp(argv[1], "vehicle-info") || !strcmp(argv[1], "vehicle-track")))
+        return gateway_command(argv[1], argv[2]);
     int registration = argc == 3 && !strcmp(argv[1], "register-member");
     int create = argc == 2 && !strcmp(argv[1], "create");
     int update = argc == 2 && !strcmp(argv[1], "update");
@@ -59,7 +70,8 @@ int main(int argc, char **argv)
     int sync = argc == 2 && !strcmp(argv[1], "sync-pending");
     if (!(registration || create || update || remove || list || sync)) {
         fputs("TelematicsGateway register-member MEMBER_ID | create | update | delete | list-v5 | sync-pending\n"
-              "                 accounts | errors | vehicles | vehicle-locations | resync-vehicles\n", stderr);
+              "                 accounts | errors | vehicles | vehicle-locations | resync-vehicles\n"
+              "                 info-vehicles | vehicle-info VEHICLE_ID | vehicle-track VEHICLE_ID\n", stderr);
         return EXIT_FAILURE;
     }
 

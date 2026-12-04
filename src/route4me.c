@@ -3529,40 +3529,68 @@ static int gateway_get_url(char *url)
     return result;
 }
 
-static int gateway_get(const char *api_token, const char *connection_token, const char *resource)
+static int gateway_get(const char *api_token, const char *collection, const char *item_id, const char *resource)
 {
-    if (str_empty(api_token) || (resource && !valid_path_id(connection_token)))
+    if (str_empty(api_token) || (resource && !valid_path_id(item_id)))
         return ERR_PARAM;
     char *token = curl_easy_escape(curl, api_token, 0);
-    char *connection = resource ? curl_easy_escape(curl, connection_token, 0) : NULL;
+    char *id = resource ? curl_easy_escape(curl, item_id, 0) : NULL;
     char *url = NULL;
-    if (token && (!resource || connection)) {
-        url = curl_maprintf(TELEMATICS_GATEWAY_URL "/connections%s%s%s?api_token=%s",
-                            resource ? "/" : "", connection ? connection : "", resource ? resource : "", token);
+    if (token && (!resource || id)) {
+        url = curl_maprintf(TELEMATICS_GATEWAY_URL "%s%s%s%s?api_token=%s",
+                            collection, resource ? "/" : "", id ? id : "", resource ? resource : "", token);
     }
-    curl_free(connection);
+    curl_free(id);
     curl_free(token);
     return gateway_get_url(url);
 }
 
 int list_gateway_connections(const char *api_token)
 {
-    return gateway_get(api_token, NULL, NULL);
+    return gateway_get(api_token, "/connections", NULL, NULL);
 }
 
 int list_gateway_vehicles(const char *api_token, const char *connection_token)
 {
-    return gateway_get(api_token, connection_token, "/vehicles");
+    return gateway_get(api_token, "/connections", connection_token, "/vehicles");
 }
 
 int get_gateway_vehicle_locations(const char *api_token, const char *connection_token)
 {
-    return gateway_get(api_token, connection_token, "/vehicles/locations");
+    return gateway_get(api_token, "/connections", connection_token, "/vehicles/locations");
 }
 
 int resync_gateway_vehicles(const char *api_token, const char *connection_token)
 {
-    return gateway_get(api_token, connection_token, "/vehicles/resync");
+    return gateway_get(api_token, "/connections", connection_token, "/vehicles/resync");
+}
+
+static int gateway_vehicle_info(const char *api_token, const char *vehicle_id, const char *resource,
+                                enum json_type expected)
+{
+    int result = gateway_get(api_token, resource ? "/info/vehicle" : "/info/vehicles", vehicle_id, resource);
+    if (result || json_object_is_type(getJSONResponse(), expected))
+        return result;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char *message = expected == json_type_array ? "Expected a gateway vehicle array" : "Expected a gateway vehicle object";
+    setCurrentResponse(ERR_JSON, message, strlen(message));
+    return ERR_JSON;
+}
+
+int list_gateway_vehicle_info(const char *api_token)
+{
+    return gateway_vehicle_info(api_token, NULL, NULL, json_type_array);
+}
+
+int get_gateway_vehicle_info(const char *api_token, const char *vehicle_id)
+{
+    return gateway_vehicle_info(api_token, vehicle_id, "", json_type_object);
+}
+
+int get_gateway_vehicle_track(const char *api_token, const char *vehicle_id)
+{
+    return gateway_vehicle_info(api_token, vehicle_id, "/track", json_type_array);
 }
 
 int list_gateway_errors(const char *api_token, int limit, int page)
