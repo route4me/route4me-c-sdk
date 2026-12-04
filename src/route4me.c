@@ -510,6 +510,21 @@ static int request_with_api_key(enum ReqType method, const char *prefix, const c
     return request_with_api_key_format(method, prefix, id, query_separator, body, STRICT_JSON);
 }
 
+static int get_json_with_api_key_2xx(const char *endpoint, const char *status_error)
+{
+    cleanCurrentResponse();
+    int result = request_with_api_key(REQ_GET, endpoint, NULL, "?", NULL);
+    if (result != 0 && result != ERR_CURL_EMPTY && result != ERR_JSON)
+        return result;
+    long code = 0;
+    if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK || code < 200 || code >= 300) {
+        cleanCurrentResponse();
+        setCurrentResponse(ERR_CURL_RESP, status_error, strlen(status_error));
+        return ERR_CURL_RESP;
+    }
+    return result;
+}
+
 struct form_field {
     const char *name;
     const char *value;
@@ -2343,6 +2358,12 @@ int get_avoidance_zones(void)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     return request(REQ_GET, AVOIDANCE_HOST, props, NULL, NULL);
+}
+
+int list_avoidance_zones_v5(void)
+{
+    return get_json_with_api_key_2xx("https://wh.route4me.com/modules/api/v5.0/avoidance",
+                                    "Avoidance zone list returned an unsuccessful HTTP status");
 }
 
 int update_avoidance_zone(const char *id, json_object *body)

@@ -853,6 +853,10 @@ int get_avoidance_zone(const char* id);
 */
 int get_avoidance_zones(void);
 
+/** Read the V5 avoidance zones using the configured API key. The response
+ * getters expose a JSON object with a results array. */
+int list_avoidance_zones_v5(void);
+
 /** \brief Update avoidance zone
  * \param id
  * \param body

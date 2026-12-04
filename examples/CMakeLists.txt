@@ -185,6 +185,9 @@ TARGET_LINK_LIBRARIES(AddAvoidanceZone route4me)
 ADD_EXECUTABLE(GetAvoidanceZone GetAvoidanceZone.c)
 TARGET_LINK_LIBRARIES(GetAvoidanceZone route4me)
 
+ADD_EXECUTABLE(ListAvoidanceZones ListAvoidanceZones.c)
+TARGET_LINK_LIBRARIES(ListAvoidanceZones route4me)
+
 ADD_EXECUTABLE(GetOrder GetOrder.c)
 TARGET_LINK_LIBRARIES(GetOrder route4me)
 

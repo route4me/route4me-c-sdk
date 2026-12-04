@@ -6,12 +6,14 @@
 
 #define JOBS "https://wh.route4me.com/modules/api/v5.0/automatic-territories"
 #define LIST "https://wh.route4me.com/modules/api/v5.0/territories"
+#define AVOIDANCE "https://wh.route4me.com/modules/api/v5.0/avoidance"
 #define UPDATE "https://api.route4me.com/api.v4/territory.php"
 #define AUTH "api_key=offline%20%26%20key"
 
 static const char *expected_url, *alternate_url, *expected_method, *expected_body, *reply;
 static const char *url, *custom_method, *body;
 static int post, transfers, releases, mismatch;
+static long http_status;
 static struct curl_slist *headers, *owned_headers;
 static curl_write_callback write_response;
 static void *response_data;
@@ -24,6 +26,7 @@ static void expect(const char *first, const char *alternate, const char *method,
     expected_method = method;
     expected_body = payload;
     reply = response;
+    http_status = 200;
     url = custom_method = body = NULL;
     write_response = NULL;
     response_data = NULL;
@@ -58,6 +61,20 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
 }
 
 void __real_curl_slist_free_all(struct curl_slist *);
+
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    va_list args;
+    va_start(args, info);
+    switch (info) {
+        case CURLINFO_RESPONSE_CODE: *va_arg(args, long *) = http_status; break;
+        case CURLINFO_REDIRECT_URL: *va_arg(args, char **) = NULL; break;
+        default: va_end(args); return CURLE_UNKNOWN_OPTION;
+    }
+    va_end(args);
+    return CURLE_OK;
+}
 
 void __wrap_curl_slist_free_all(struct curl_slist *list)
 {
@@ -95,11 +112,15 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     return CURLE_OK;
 }
 
-static int matched(void)
+static int request_matched(void)
 {
     return !mismatch && transfers == 1 && !headers && !owned_headers &&
-           releases == (expected_body != NULL) && getRawResponse() &&
-           strcmp(getRawResponse(), reply) == 0;
+           releases == (expected_body != NULL);
+}
+
+static int matched(void)
+{
+    return request_matched() && getRawResponse() && strcmp(getRawResponse(), reply) == 0;
 }
 
 #define CHECK(condition) do { \
@@ -144,6 +165,30 @@ int main(void)
 
     expect(LIST "?" AUTH "&addresses=1", LIST "?addresses=1&" AUTH, "GET", NULL, "[broken");
     CHECK(get_territories_with_addresses() == ERR_JSON && matched());
+
+    expect(AVOIDANCE "?" AUTH, NULL, "GET", NULL,
+           "{\"results\":[{\"territory_id\":\"z-1\",\"territory_name\":\"School\"}]}");
+    CHECK(list_avoidance_zones_v5() == 0 && matched());
+    json_object *zones = NULL, *id = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "results", &zones));
+    CHECK(json_object_is_type(zones, json_type_array) && json_object_array_length(zones) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(zones, 0), "territory_id", &id));
+    CHECK(json_object_is_type(id, json_type_string) && !strcmp(json_object_get_string(id), "z-1"));
+
+    expect(AVOIDANCE "?" AUTH, NULL, "GET", NULL, "{\"results\":[]}trailing");
+    CHECK(list_avoidance_zones_v5() == ERR_JSON && matched() && !getJSONResponse());
+
+    expect(AVOIDANCE "?" AUTH, NULL, "GET", NULL, "{\"error\":\"denied\"}");
+    http_status = 403;
+    CHECK(list_avoidance_zones_v5() == ERR_CURL_RESP && request_matched() && !getJSONResponse());
+
+    expect(AVOIDANCE "?" AUTH, NULL, "GET", NULL, "");
+    CHECK(list_avoidance_zones_v5() == ERR_CURL_EMPTY && request_matched() && !getJSONResponse());
+
+    expect(AVOIDANCE "?" AUTH, NULL, "GET", NULL, "{\"results\":[]}");
+    CHECK(list_avoidance_zones_v5() == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "results", &zones));
+    CHECK(json_object_is_type(zones, json_type_array) && json_object_array_length(zones) == 0);
 
     expect(NULL, NULL, NULL, NULL, NULL);
     CHECK(update_territory(NULL, updated) == ERR_PARAM && update_territory("", updated) == ERR_PARAM);
