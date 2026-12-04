@@ -454,10 +454,9 @@ static int post_json_form(const char *service_path, json_object *props, json_obj
             text = json_object_get_string(value);
             length = (size_t)json_object_get_string_len(value);
         } else {
-            text = json_object_to_json_string_ext(value, JSON_C_TO_STRING_PLAIN);
+            text = json_object_to_json_string_length(value, JSON_C_TO_STRING_PLAIN, &length);
             if (!text)
                 goto done;
-            length = strlen(text);
         }
         if (curl_mime_data(part, text, length) != CURLE_OK)
             goto done;

@@ -13,6 +13,7 @@ struct expected_field {
 
 static struct expected_field *expected;
 static size_t expected_count;
+static size_t next_field;
 static const char *current_name;
 static const char *url;
 static curl_mime *active_form;
@@ -40,9 +41,10 @@ CURLcode __wrap_curl_mime_data(curl_mimepart *part, const char *data, size_t len
     int matched = 0;
     for (size_t i = 0; i < expected_count; ++i) {
         if (current_name && strcmp(current_name, expected[i].name) == 0) {
-            if (expected[i].seen || length != expected[i].length ||
+            if (i != next_field || expected[i].seen || length != expected[i].length ||
                 memcmp(data, expected[i].value, length) != 0)
                 mismatch = 1;
+            ++next_field;
             ++expected[i].seen;
             matched = 1;
             break;
@@ -111,6 +113,7 @@ static void reset_capture(struct expected_field *fields, size_t count)
 {
     expected = fields;
     expected_count = count;
+    next_field = 0;
     for (size_t i = 0; i < count; ++i)
         fields[i].seen = 0;
     current_name = NULL;
@@ -188,6 +191,16 @@ int main(void)
     reset_capture(binary_fields, 1);
     CHECK(add_route_notes("route", "destination", NULL, "web", &point,
         "{\"strNoteContents\":\"a\\u0000b\"}") == 0);
+    CHECK(sent_expected_fields());
+
+    struct expected_field nested_fields[] = {
+        FIELD("parts", "[null,false,\"x\\u0000y\",{\"label\":\"caf\xc3\xa9\"}]"),
+        FIELD("id", "18446744073709551615"), FIELD("text", "a\0b")
+    };
+    reset_capture(nested_fields, 3);
+    CHECK(add_route_notes("route", "destination", NULL, "web", &point,
+        "{\"parts\":[ null, false, \"x\\u0000y\", { \"label\" : \"caf\\u00e9\" } ],"
+        "\"id\":18446744073709551615,\"text\":\"a\\u0000b\"}") == 0);
     CHECK(sent_expected_fields());
 
     const char *invalid[] = {"[]", "null", "\"text\"", "7", "true", "{broken", "{}garbage", "{} {}", " \t"};
