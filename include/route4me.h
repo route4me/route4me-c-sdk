@@ -1593,6 +1593,41 @@ int list_facility_types_v5(void);
 /** Read one V5 facility type by its positive numeric ID. */
 int get_facility_type_v5(int type_id);
 
+enum PodWorkflowAuth { POD_WORKFLOW_BEARER, POD_WORKFLOW_QUERY_KEY };
+
+/** One indexed order_by pair. direction is "asc" or "desc". */
+struct PodWorkflowSort {
+    const char *field;
+    const char *direction;
+};
+
+/** For V5 proof-of-delivery workflows, 0 omits per_page and NULL omits a
+ * string filter. Sorts are sent in their supplied order. */
+struct PodWorkflowListQuery {
+    int per_page;
+    const char *cursor;
+    const char *search_query;
+    const struct PodWorkflowSort *order_by;
+    size_t order_by_count;
+};
+
+/** Read a collection with a data array and any pagination metadata.
+ * A NULL query selects the default list. All five methods use the configured
+ * API key via the specified authentication method. */
+int list_pod_workflows_v5(enum PodWorkflowAuth auth, const struct PodWorkflowListQuery *query);
+
+/** Read a workflow by its nonempty GUID, encoded as one path segment. */
+int get_pod_workflow_v5(enum PodWorkflowAuth auth, const char *workflow_guid);
+
+/** Send a caller-owned JSON object verbatim. Both operations return a
+ * response containing a data object. */
+int create_pod_workflow_v5(enum PodWorkflowAuth auth, const char *json_body);
+int update_pod_workflow_v5(enum PodWorkflowAuth auth, const char *workflow_guid, const char *json_body);
+
+/** Delete a workflow and retain its JSON acknowledgement when supplied.
+ * An empty successful response yields an empty raw string and NULL JSON. */
+int delete_pod_workflow_v5(enum PodWorkflowAuth auth, const char *workflow_guid);
+
 /** Create a V5 address book location type from a JSON object containing name,
  * and optionally description and parent/child flags. */
 int create_location_type_v5(const char *json_body);

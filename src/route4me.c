@@ -194,7 +194,8 @@ static const char *json_payload(json_object *body)
     return body ? json_object_to_json_string(body) : NULL;
 }
 
-enum response_format { LEGACY_JSON, RAPID_STREET_JSON, STRICT_JSON, STRICT_2XX_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON,
+enum response_format { LEGACY_JSON, RAPID_STREET_JSON, STRICT_JSON, STRICT_2XX_JSON, STRICT_2XX_JSON_OR_EMPTY,
+                       DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON,
                        ACCOUNT_REGISTRATION_RESPONSE, WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
@@ -250,6 +251,9 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
                                       size_t *download_size)
 {
     struct byte_buffer chunk = {0};
+    bool empty_ack = (format == BARCODE_RESPONSE && method == REQ_POST) || format == STRICT_2XX_JSON_OR_EMPTY;
+    if (format == STRICT_2XX_JSON_OR_EMPTY)
+        format = STRICT_2XX_JSON;
     curl_easy_reset(curl);
     if (headers && curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers) != CURLE_OK)
         return ERR_CURL;
@@ -359,7 +363,6 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     bool require_json = format == STRICT_2XX_JSON || format == BARCODE_RESPONSE ||
                         format == GROUP_SEARCH_RESPONSE || format == WEBINAR_JSON_RESPONSE ||
                         format == OA_ANALYSIS_JSON || format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE;
-    bool empty_ack = format == BARCODE_RESPONSE && method == REQ_POST;
     if (status_error) {
         long http_code = 0L;
         if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code) != CURLE_OK ||
@@ -3234,15 +3237,17 @@ int get_vehicles_by_state(const char *state)
     return request_with_api_key(REQ_GET, VEHICLES_V5_URL "?show=", state, "&", NULL);
 }
 
-static bool append_vehicle_sort(struct byte_buffer *url, size_t index, const struct VehicleSort *sort)
+static bool append_order_pair(struct byte_buffer *url, size_t index, char separator,
+                              const char *field_name, const char *direction)
 {
-    char *field = curl_easy_escape(curl, sort->field, 0);
+    char *field = curl_easy_escape(curl, field_name, 0);
     if (!field)
         return false;
     char prefix[sizeof("&order_by%5B%5D%5B") + sizeof(index) * CHAR_BIT];
-    snprintf(prefix, sizeof(prefix), "&order_by%%5B%zu%%5D%%5B", index);
-    bool ok = append_text(url, prefix) && append_text(url, "0%5D=") && append_text(url, field) &&
-              append_text(url, prefix) && append_text(url, "1%5D=") && append_text(url, sort->direction);
+    snprintf(prefix, sizeof(prefix), "%corder_by%%5B%zu%%5D%%5B", separator, index);
+    bool ok = append_text(url, prefix) && append_text(url, "0%5D=") && append_text(url, field);
+    prefix[0] = '&';
+    ok = ok && append_text(url, prefix) && append_text(url, "1%5D=") && append_text(url, direction);
     curl_free(field);
     return ok;
 }
@@ -3287,7 +3292,7 @@ static int get_vehicle_page(const char *endpoint, int page_number, int per_page_
             curl_free(url);
             url = NULL;
         }
-        if (!append_vehicle_sort(&sorted_url, i, sort))
+        if (!append_order_pair(&sorted_url, i, '&', sort->field, sort->direction))
             goto done;
     }
     result = transfer_request(REQ_GET, sorted_url.memory ? sorted_url.memory : url, NULL, NULL, NULL, STRICT_JSON);
@@ -4517,6 +4522,133 @@ int get_facility_type_v5(int type_id)
     char url[sizeof(FACILITIES_V5_URL "/types/") + sizeof(int) * CHAR_BIT];
     snprintf(url, sizeof(url), FACILITIES_V5_URL "/types/%d", type_id);
     return facility_request(REQ_GET, url, NULL);
+}
+
+#define POD_WORKFLOWS_URL "https://wh.route4me.com/modules/api/v5.0/workflows"
+
+static int pod_workflow_url(enum PodWorkflowAuth auth, const char *guid, char **url)
+{
+    if (!*m_key || (auth != POD_WORKFLOW_BEARER && auth != POD_WORKFLOW_QUERY_KEY))
+        return ERR_PARAM;
+    if (auth == POD_WORKFLOW_QUERY_KEY) {
+        *url = url_with_api_key(guid ? POD_WORKFLOWS_URL "/" : POD_WORKFLOWS_URL, guid, "?");
+    } else if (guid) {
+        char *encoded = curl_easy_escape(curl, guid, 0);
+        if (!encoded)
+            return ERR_CURL;
+        *url = curl_maprintf(POD_WORKFLOWS_URL "/%s", encoded);
+        curl_free(encoded);
+    } else {
+        *url = curl_maprintf("%s", POD_WORKFLOWS_URL);
+    }
+    return *url ? 0 : ERR_CURL;
+}
+
+static int pod_workflow_request(enum PodWorkflowAuth auth, enum ReqType method, const char *url,
+                                const char *body, enum json_type data_type)
+{
+    enum response_format format = method == REQ_DELETE ? STRICT_2XX_JSON_OR_EMPTY : STRICT_2XX_JSON;
+    int result = auth == POD_WORKFLOW_BEARER ? bearer_request_format(method, url, body, true, format) :
+                                              request_json_url(method, url, body, format, true);
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse(), *field = NULL;
+    const char *message = NULL;
+    if (method == REQ_DELETE) {
+        if (!reply && !*getRawResponse())
+            return 0;
+        if (!json_object_is_type(reply, json_type_object) ||
+            (json_object_object_get_ex(reply, "status", &field) && !json_object_is_type(field, json_type_boolean)))
+            message = "Expected a workflow deletion acknowledgement";
+    } else if (!json_object_object_get_ex(reply, "data", &field) || !json_object_is_type(field, data_type)) {
+        message = data_type == json_type_array ? "Expected a workflow collection with a data array" :
+                                                "Expected a workflow response with a data object";
+    }
+    if (message) {
+        json_object_put(current_response.m_json_resp);
+        current_response.m_json_resp = NULL;
+        setCurrentResponse(ERR_JSON, message, strlen(message));
+        return ERR_JSON;
+    }
+    return 0;
+}
+
+int list_pod_workflows_v5(enum PodWorkflowAuth auth, const struct PodWorkflowListQuery *query)
+{
+    if (query && (query->per_page < 0 || (query->order_by_count && !query->order_by)))
+        return ERR_PARAM;
+    char *url;
+    int result = pod_workflow_url(auth, NULL, &url);
+    if (result)
+        return result;
+    struct byte_buffer ordered = {0};
+    if (query) {
+        char per_page[sizeof(int) * CHAR_BIT + 1];
+        if (query->per_page)
+            snprintf(per_page, sizeof(per_page), "%d", query->per_page);
+        result = ERR_CURL;
+        if (!append_query_filter(&url, "per_page", query->per_page ? per_page : NULL) ||
+            !append_query_filter(&url, "cursor", query->cursor) ||
+            !append_query_filter(&url, "search_query", query->search_query))
+            goto done;
+        if (query->order_by_count && !append_text(&ordered, url))
+            goto done;
+        char separator = strchr(url, '?') ? '&' : '?';
+        for (size_t i = 0; i < query->order_by_count; ++i) {
+            const struct PodWorkflowSort *sort = &query->order_by[i];
+            if (str_empty(sort->field) || !sort->direction ||
+                (strcmp(sort->direction, "asc") && strcmp(sort->direction, "desc"))) {
+                result = ERR_PARAM;
+                goto done;
+            }
+            if (!append_order_pair(&ordered, i, separator, sort->field, sort->direction))
+                goto done;
+            separator = '&';
+        }
+    }
+    result = pod_workflow_request(auth, REQ_GET, ordered.memory ? ordered.memory : url, NULL, json_type_array);
+done:
+    free(ordered.memory);
+    curl_free(url);
+    return result;
+}
+
+static int pod_workflow_item(enum PodWorkflowAuth auth, enum ReqType method, const char *guid, const char *body)
+{
+    if (method != REQ_POST && (!valid_path_id(guid) || !guid[strspn(guid, " \t\r\n\v\f")]))
+        return ERR_PARAM;
+    if (method == REQ_POST || method == REQ_PUT) {
+        int result = validate_object_body(body, NULL);
+        if (result)
+            return result;
+    }
+    char *url;
+    int result = pod_workflow_url(auth, guid, &url);
+    if (result)
+        return result;
+    result = pod_workflow_request(auth, method, url, body, json_type_object);
+    curl_free(url);
+    return result;
+}
+
+int get_pod_workflow_v5(enum PodWorkflowAuth auth, const char *workflow_guid)
+{
+    return pod_workflow_item(auth, REQ_GET, workflow_guid, NULL);
+}
+
+int create_pod_workflow_v5(enum PodWorkflowAuth auth, const char *json_body)
+{
+    return pod_workflow_item(auth, REQ_POST, NULL, json_body);
+}
+
+int update_pod_workflow_v5(enum PodWorkflowAuth auth, const char *workflow_guid, const char *json_body)
+{
+    return pod_workflow_item(auth, REQ_PUT, workflow_guid, json_body);
+}
+
+int delete_pod_workflow_v5(enum PodWorkflowAuth auth, const char *workflow_guid)
+{
+    return pod_workflow_item(auth, REQ_DELETE, workflow_guid, auth == POD_WORKFLOW_BEARER ? "{}" : NULL);
 }
 
 #define LOCATION_TYPES_V5_URL "https://wh.route4me.com/modules/api/v5.0/address-book/locations/types"
