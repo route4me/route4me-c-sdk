@@ -21,7 +21,7 @@ static const char *url, *method, *body, *expected_url, *expected_method, *expect
 static struct curl_slist *headers;
 static curl_write_callback writer;
 static void *writer_data;
-static int mismatch, transfers, expect_accept;
+static int mismatch, transfers, expect_accept, expect_urlencoded;
 
 static void expect(const char *endpoint, const char *verb, const char *payload, const char *response)
 {
@@ -33,7 +33,7 @@ static void expect(const char *endpoint, const char *verb, const char *payload, 
     method = "GET";
     writer = NULL;
     writer_data = NULL;
-    mismatch = transfers = expect_accept = 0;
+    mismatch = transfers = expect_accept = expect_urlencoded = 0;
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -65,7 +65,10 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         mismatch = 1;
         return CURLE_OK;
     }
-    if (expected_body) {
+    if (expect_urlencoded) {
+        if (headers || strcmp(method, "POST") || !body)
+            mismatch = 1;
+    } else if (expected_body) {
         if (!headers || !headers->data || strcmp(headers->data, "Content-Type: application/json"))
             mismatch = 1;
         struct curl_slist *accept = headers ? headers->next : NULL;
@@ -229,7 +232,23 @@ int main(void)
     expect(REOPT_V4 AUTH, "PUT", criteria, "{\"status\":true}");
     CHECK(optimize_route_by_criteria_v4(route, criteria) == 0 && matched());
 
+    const char move_url[] = "https://api.route4me.com/actions/route/move_route_destination.php?api_key=off%26line";
+    const char move[] = "to_route_id=zone%2F4%20%26%3F&route_destination_id=9223372036854775807";
+    const char positioned[] = "to_route_id=zone%2F4%20%26%3F&route_destination_id=9223372036854775807&after_destination_id=4294967301";
+    expect(move_url, "POST", positioned, "{\"success\":true}");
+    expect_urlencoded = 1;
+    CHECK(move_route_destination(route, INT64_MAX, &member) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "success", &status) && json_object_get_boolean(status));
+    expect(move_url, "POST", move, "{} trailing");
+    expect_urlencoded = 1;
+    CHECK(move_route_destination(route, INT64_MAX, NULL) == ERR_JSON && matched() && !getJSONResponse());
+    expect(move_url, "POST", move, "{\"success\":false,\"error\":\"sample\"}");
+    expect_urlencoded = 1;
+    CHECK(move_route_destination(route, INT64_MAX, NULL) == 0 && matched());
+
     expect(NULL, NULL, NULL, NULL);
+    CHECK(move_route_destination(NULL, 1, NULL) == ERR_PARAM && move_route_destination(route, 0, NULL) == ERR_PARAM);
+    CHECK(move_route_destination(route, 1, &zero) == ERR_PARAM);
     CHECK(reoptimize_route_v3("", 0, "Time") == ERR_PARAM && reoptimize_route_v3(route, 2, "Time") == ERR_PARAM);
     CHECK(reoptimize_route_v3(route, 0, NULL) == ERR_PARAM && reoptimize_route_v4(NULL, NULL, NULL) == ERR_PARAM);
     CHECK(reoptimize_route_v4(route, &bad_flag, NULL) == ERR_PARAM && reoptimize_route_v4(route, NULL, "") == ERR_PARAM);

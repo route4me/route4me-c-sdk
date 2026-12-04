@@ -995,6 +995,32 @@ int resequence_route_v4(const char *route_id, const int64_t *destination_id, con
     return request_with_api_key(REQ_PUT, V4_ROUTE_BY_ID_URL, route_id, suffix, json_body);
 }
 
+int move_route_destination(const char *to_route_id, int64_t destination_id, const int64_t *after_destination_id)
+{
+    if (str_empty(to_route_id) || destination_id <= 0 || (after_destination_id && *after_destination_id <= 0))
+        return ERR_PARAM;
+    char *escaped = curl_easy_escape(curl, to_route_id, 0);
+    if (!escaped)
+        return ERR_CURL;
+    char after[sizeof("&after_destination_id=9223372036854775807")] = "";
+    if (after_destination_id)
+        snprintf(after, sizeof(after), "&after_destination_id=%" PRId64, *after_destination_id);
+    char *body = curl_maprintf("to_route_id=%s&route_destination_id=%" PRId64 "%s", escaped, destination_id, after);
+    curl_free(escaped);
+    if (!body)
+        return ERR_CURL;
+
+    char *url = url_with_api_key("https://api.route4me.com/actions/route/move_route_destination.php", NULL, "?");
+    int result = ERR_CURL;
+    if (url) {
+        /* libcurl sets application/x-www-form-urlencoded for a POSTFIELDS body. */
+        result = transfer_request(REQ_POST, url, body, NULL, NULL, STRICT_JSON);
+        curl_free(url);
+    }
+    curl_free(body);
+    return result;
+}
+
 int reoptimize_route_v3(const char *route_id, int disable_optimization, const char *criterion)
 {
     if (str_empty(route_id) || str_empty(criterion) || (disable_optimization != 0 && disable_optimization != 1))

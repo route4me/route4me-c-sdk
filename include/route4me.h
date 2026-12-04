@@ -333,6 +333,11 @@ int remove_optimization_destination_v4(const char *optimization_id, int64_t dest
  * Pass NULL for destination_id to scope the request only by route. */
 int resequence_route_v4(const char *route_id, const int64_t *destination_id, const char *json_body);
 
+/** Move a destination to another route. Pass NULL to omit the insertion point,
+ * or the positive ID of the destination after which it should be inserted.
+ * Read the service's success and error fields with the response getters. */
+int move_route_destination(const char *to_route_id, int64_t destination_id, const int64_t *after_destination_id);
+
 /** Reoptimize or resequence a whole route using the V3 action. Pass 0 or 1 for
  * disable_optimization and a service criterion such as "Distance" or "Time". */
 int reoptimize_route_v3(const char *route_id, int disable_optimization, const char *criterion);

@@ -29,22 +29,24 @@ int main(int argc, char **argv)
     int v4_departed = argc == 5 && !strcmp(argv[1], "depart-v4");
     int member_departure = argc == 6 && !strcmp(argv[1], "depart-member");
     int remove = argc == 4 && !strcmp(argv[1], "remove-from-optimization");
+    int move = (argc == 4 || argc == 5) && !strcmp(argv[1], "move");
     int resequence = (argc == 4 || argc == 5) && !strcmp(argv[1], "resequence");
-    if (!(remove || resequence || v4_visited || v4_departed || member_departure ||
+    if (!(remove || move || resequence || v4_visited || v4_departed || member_departure ||
           (argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")) ||
           ((set_visited || set_departed) && (argc == 5 || argc == 6)))) {
         fputs("Usage: RouteDestinationAddress get ROUTE_ID DESTINATION_ID\n"
               "       RouteDestinationAddress update ROUTE_ID DESTINATION_ID JSON\n"
               "       RouteDestinationAddress remove-from-optimization OPTIMIZATION_ID DESTINATION_ID\n"
+              "       RouteDestinationAddress move TO_ROUTE_ID DESTINATION_ID [AFTER_DESTINATION_ID]\n"
               "       RouteDestinationAddress resequence ROUTE_ID JSON [DESTINATION_ID]\n"
               "       RouteDestinationAddress visit-v4|depart-v4 ROUTE_ID DESTINATION_ID 0|1\n"
               "       RouteDestinationAddress depart-member ROUTE_ID ADDRESS_ID 0|1 MEMBER_ID\n"
               "       RouteDestinationAddress set-visited|set-departed ROUTE_ID DESTINATION_ID 0|1 [MEMBER_ID]\n", stderr);
         return EXIT_FAILURE;
     }
-    int64_t id, member;
+    int64_t id, member, after;
     if ((!resequence && !positive_id(argv[3], &id)) || (resequence && argc == 5 && !positive_id(argv[4], &id)) ||
-        (argc == 6 && !positive_id(argv[5], &member))) {
+        (argc == 6 && !positive_id(argv[5], &member)) || (move && argc == 5 && !positive_id(argv[4], &after))) {
         fputs("Destination and member IDs must be positive 64-bit integers.\n", stderr);
         return EXIT_FAILURE;
     }
@@ -58,6 +60,8 @@ int main(int argc, char **argv)
     int result;
     if (remove)
         result = remove_optimization_destination_v4(argv[2], id);
+    else if (move)
+        result = move_route_destination(argv[2], id, argc == 5 ? &after : NULL);
     else if (resequence)
         result = resequence_route_v4(argv[2], argc == 5 ? &id : NULL, argv[3]);
     else if (v4_visited)
