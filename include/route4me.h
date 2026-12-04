@@ -268,6 +268,16 @@ int get_route_destination_address(const char *route_id, int64_t destination_id);
  */
 int update_route_destination_address(const char *route_id, int64_t destination_id, const char *json_body);
 
+/** Set the visited flag (0 or 1) for a route destination. Pass NULL to omit
+ * member_id. The response getters expose the service's count of marked addresses.
+ */
+int set_route_address_visited(const char *route_id, int64_t address_id, int visited, const int64_t *member_id);
+
+/** Set the departed flag (0 or 1) for a route destination. Pass NULL to omit
+ * member_id. The response getters expose the service's full status object.
+ */
+int set_route_address_departed(const char *route_id, int64_t address_id, int departed, const int64_t *member_id);
+
 /** \brief Add a route note using multipart form fields.
 * \param route_id route ID
 * \param destination_id route destination ID

@@ -5,6 +5,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+static int positive_id(const char *text, int64_t *out)
+{
+    char *end;
+    errno = 0;
+    intmax_t value = strtoimax(text, &end, 10);
+    if (end == text || *end || errno == ERANGE || value <= 0 || value > INT64_MAX)
+        return 0;
+    *out = (int64_t)value;
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     char *key = getenv("ROUTE4ME_API_KEY");
@@ -12,21 +23,35 @@ int main(int argc, char **argv)
         fputs("Set ROUTE4ME_API_KEY to a nonempty key shorter than 100 bytes.\n", stderr);
         return EXIT_FAILURE;
     }
-    if (!((argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")))) {
+    int set_visited = argc > 1 && !strcmp(argv[1], "set-visited");
+    int set_departed = argc > 1 && !strcmp(argv[1], "set-departed");
+    if (!((argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")) ||
+          ((set_visited || set_departed) && (argc == 5 || argc == 6)))) {
         fputs("Usage: RouteDestinationAddress get ROUTE_ID DESTINATION_ID\n"
-              "       RouteDestinationAddress update ROUTE_ID DESTINATION_ID JSON\n", stderr);
+              "       RouteDestinationAddress update ROUTE_ID DESTINATION_ID JSON\n"
+              "       RouteDestinationAddress set-visited|set-departed ROUTE_ID DESTINATION_ID 0|1 [MEMBER_ID]\n", stderr);
         return EXIT_FAILURE;
     }
-    errno = 0;
-    char *end;
-    intmax_t id = strtoimax(argv[3], &end, 10);
-    if (end == argv[3] || *end || errno == ERANGE || id <= 0 || id > INT64_MAX) {
-        fputs("DESTINATION_ID must be a positive 64-bit integer.\n", stderr);
+    int64_t id, member;
+    if (!positive_id(argv[3], &id) || (argc == 6 && !positive_id(argv[5], &member))) {
+        fputs("Destination and member IDs must be positive 64-bit integers.\n", stderr);
+        return EXIT_FAILURE;
+    }
+    if ((set_visited || set_departed) && strcmp(argv[4], "0") && strcmp(argv[4], "1")) {
+        fputs("Supply 0 to clear the flag or 1 to set it.\n", stderr);
         return EXIT_FAILURE;
     }
     init(key, 0);
-    int result = argc == 4 ? get_route_destination_address(argv[2], (int64_t)id) :
-                             update_route_destination_address(argv[2], (int64_t)id, argv[4]);
+    const int64_t *member_id = argc == 6 ? &member : NULL;
+    int result;
+    if (set_visited)
+        result = set_route_address_visited(argv[2], id, argv[4][0] == '1', member_id);
+    else if (set_departed)
+        result = set_route_address_departed(argv[2], id, argv[4][0] == '1', member_id);
+    else if (argc == 4)
+        result = get_route_destination_address(argv[2], id);
+    else
+        result = update_route_destination_address(argv[2], id, argv[4]);
     if (result)
         fprintf(stderr, "Destination request failed (SDK error %d).\n", result);
     else if (getRawResponse())

@@ -785,6 +785,32 @@ int update_route_destination_address(const char *route_id, int64_t destination_i
     return destination_address_request(REQ_PUT, route_id, destination_id, json_body);
 }
 
+static int set_route_address_flag(const char *endpoint, const char *flag, const char *route_id,
+                                  int64_t address_id, int value, const int64_t *member_id)
+{
+    if (str_empty(route_id) || address_id <= 0 || (value != 0 && value != 1) || (member_id && *member_id <= 0))
+        return ERR_PARAM;
+
+    char member[sizeof("member_id=9223372036854775807&")] = "";
+    if (member_id)
+        snprintf(member, sizeof(member), "member_id=%" PRId64 "&", *member_id);
+    char query[sizeof("&address_id=9223372036854775807&is_departed=1&") + sizeof(member)];
+    snprintf(query, sizeof(query), "&address_id=%" PRId64 "&%s=%d&%s", address_id, flag, value, member);
+    return request_with_api_key(REQ_GET, endpoint, route_id, query, NULL);
+}
+
+int set_route_address_visited(const char *route_id, int64_t address_id, int visited, const int64_t *member_id)
+{
+    return set_route_address_flag("https://api.route4me.com/actions/address/update_address_visited.php?route_id=",
+                                  "is_visited", route_id, address_id, visited, member_id);
+}
+
+int set_route_address_departed(const char *route_id, int64_t address_id, int departed, const int64_t *member_id)
+{
+    return set_route_address_flag("https://api.route4me.com/api/route/mark_address_departed.php?route_id=",
+                                  "is_departed", route_id, address_id, departed, member_id);
+}
+
 int get_address(const char *route_id, const char *destination_id)
 {
     json_object* props = json_object_new_object();

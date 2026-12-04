@@ -5,6 +5,11 @@
 #include <string.h>
 
 #define DESTINATION "https://api.route4me.com/api.v4/address.php?route_destination_id=9223372036854775807&route_id=zone%2F4%20%26%3F&api_key=off%26line"
+#define VISITED "https://api.route4me.com/actions/address/update_address_visited.php"
+#define DEPARTED "https://api.route4me.com/api/route/mark_address_departed.php"
+#define ROUTE_ADDRESS "?route_id=zone%2F4%20%26%3F&address_id=9223372036854775807"
+#define MEMBER "&member_id=4294967301"
+#define AUTH "&api_key=off%26line"
 
 static const char *url, *method, *body, *expected_url, *expected_method, *expected_body, *reply;
 static struct curl_slist *headers;
@@ -103,7 +108,31 @@ int main(void)
     expect(DESTINATION, "GET", NULL, "{} trailing");
     CHECK(get_route_destination_address(route, INT64_MAX) == ERR_JSON && matched() && !getJSONResponse());
 
+    const int64_t member = INT64_C(4294967301), invalid_member = 0;
+    expect(VISITED ROUTE_ADDRESS "&is_visited=1" AUTH, "GET", NULL, "1");
+    CHECK(set_route_address_visited(route, INT64_MAX, 1, NULL) == 0 && matched());
+    CHECK(json_object_is_type(getJSONResponse(), json_type_int) && json_object_get_int(getJSONResponse()) == 1);
+    expect(VISITED ROUTE_ADDRESS "&is_visited=0" MEMBER AUTH, "GET", NULL, "\"0\"");
+    CHECK(set_route_address_visited(route, INT64_MAX, 0, &member) == 0 && matched());
+    CHECK(json_object_is_type(getJSONResponse(), json_type_string) && !strcmp(json_object_get_string(getJSONResponse()), "0"));
+    expect(DEPARTED ROUTE_ADDRESS "&is_departed=1" MEMBER AUTH, "GET", NULL, "{\"status\":true}");
+    CHECK(set_route_address_departed(route, INT64_MAX, 1, &member) == 0 && matched());
+    json_object *status = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &status) && json_object_get_boolean(status));
+    expect(DEPARTED ROUTE_ADDRESS "&is_departed=0" AUTH, "GET", NULL, "{\"status\":false,\"error\":\"sample\"}");
+    CHECK(set_route_address_departed(route, INT64_MAX, 0, NULL) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &status) && !json_object_get_boolean(status));
+    expect(DEPARTED ROUTE_ADDRESS "&is_departed=0" AUTH, "GET", NULL, "{} trailing");
+    CHECK(set_route_address_departed(route, INT64_MAX, 0, NULL) == ERR_JSON && matched() && !getJSONResponse());
+
     expect(NULL, NULL, NULL, NULL);
+    CHECK(set_route_address_visited(NULL, 1, 1, NULL) == ERR_PARAM);
+    CHECK(set_route_address_departed("", 1, 1, NULL) == ERR_PARAM);
+    CHECK(set_route_address_visited(route, 0, 1, NULL) == ERR_PARAM);
+    CHECK(set_route_address_departed(route, -1, 1, NULL) == ERR_PARAM);
+    CHECK(set_route_address_visited(route, 1, 2, NULL) == ERR_PARAM);
+    CHECK(set_route_address_departed(route, 1, -1, NULL) == ERR_PARAM);
+    CHECK(set_route_address_visited(route, 1, 1, &invalid_member) == ERR_PARAM);
     CHECK(get_route_destination_address(NULL, 17) == ERR_PARAM && get_route_destination_address("", 17) == ERR_PARAM);
     CHECK(get_route_destination_address(route, 0) == ERR_PARAM && get_route_destination_address(route, -1) == ERR_PARAM);
     CHECK(update_route_destination_address("", 17, payload) == ERR_PARAM);
