@@ -5,6 +5,9 @@ TARGET_LINK_LIBRARIES(GetVehicles route4me)
 ADD_EXECUTABLE(VehicleProfiles VehicleProfiles.c)
 TARGET_LINK_LIBRARIES(VehicleProfiles route4me)
 
+ADD_EXECUTABLE(AccountRegistration AccountRegistration.c)
+TARGET_LINK_LIBRARIES(AccountRegistration route4me)
+
 ADD_EXECUTABLE(VehicleReads VehicleReads.c)
 TARGET_LINK_LIBRARIES(VehicleReads route4me)
 

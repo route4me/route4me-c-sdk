@@ -659,6 +659,22 @@ int bulk_create_team_users(const char *json_body, const char *conflicts);
 */
 int authenticate_user(const struct Member*);
 
+enum AccountRegistrationEncoding {
+    REGISTRATION_MULTIPART,
+    REGISTRATION_URLENCODED
+};
+
+/** Register an account with a plan and a caller-owned object of string form fields.
+ * Supply wire names such as strFirstName, strLastName, strEmail, strIndustry,
+ * device_type, format, strPassword_1 and strPassword_2. Pass accept_terms as
+ * 0 or 1. The SDK supplies chkTerms from that choice.
+ * The multipart request sends only plan in the query. The URL-encoded variant
+ * accepts an optional member_type and includes the configured API key when present.
+ * Read the registration result with getRawResponse() and, for JSON, getJSONResponse().
+ */
+int register_account(enum AccountRegistrationEncoding encoding, const char *plan,
+                     const int *member_type, int accept_terms, const json_object *fields);
+
 /** \brief Modify user
  * \param member data
  * \param type of http request

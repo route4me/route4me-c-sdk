@@ -194,7 +194,9 @@ static const char *json_payload(json_object *body)
     return body ? json_object_to_json_string(body) : NULL;
 }
 
-enum response_format { LEGACY_JSON, STRICT_JSON, JSON_OR_TEXT, ACTIVATION_JSON };
+enum response_format {
+    LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON, ACCOUNT_REGISTRATION_RESPONSE
+};
 
 static bool legacy_response_matches(const char *raw, json_object *parsed)
 {
@@ -305,14 +307,17 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             return current_response.m_raw_resp ? CURLE_OK : ERR_CURL;
         }
     }
-    if (format == JSON_OR_TEXT) {
+    bool allow_text = format == DEVICE_LICENSE_RESPONSE || format == ACCOUNT_REGISTRATION_RESPONSE;
+    if (allow_text) {
         long http_code = 0L;
         if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code) != CURLE_OK ||
             http_code < 200 || http_code >= 400) {
             free(chunk.memory);
             cleanCurrentResponse();
-            const char message[] = "Device license request returned an unsuccessful HTTP status";
-            setCurrentResponse(ERR_CURL_RESP, message, sizeof(message) - 1);
+            const char *message = format == DEVICE_LICENSE_RESPONSE ?
+                "Device license request returned an unsuccessful HTTP status" :
+                "Account registration returned an unsuccessful HTTP status";
+            setCurrentResponse(ERR_CURL_RESP, message, strlen(message));
             return ERR_CURL_RESP;
         }
         if (!chunk.memory) {
@@ -349,7 +354,7 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             json_object_put(object);
         }
         json_tokener_free(tokener);
-        if (format == JSON_OR_TEXT)
+        if (allow_text)
             return CURLE_OK;
         setCurrentResponse(ERR_JSON, szParseError, sizeof(szParseError) - 1);
         return ERR_JSON;
@@ -1843,6 +1848,83 @@ int authenticate_user(const struct Member *pMember)
     return result;
 }
 
+static bool add_registration_field(curl_mime *form, struct byte_buffer *body,
+                                   const char *name, const char *value)
+{
+    if (form) {
+        curl_mimepart *part = curl_mime_addpart(form);
+        return part && curl_mime_name(part, name) == CURLE_OK &&
+               curl_mime_data(part, value, CURL_ZERO_TERMINATED) == CURLE_OK;
+    }
+
+    char *escaped = curl_easy_escape(curl, value, 0);
+    if (!escaped)
+        return false;
+    /* Form encoders represent spaces with '+' and literal plus signs with "%2B". */
+    char *dst = escaped;
+    for (const char *src = escaped; *src; ++src) {
+        if (strncmp(src, "%20", 3) == 0) {
+            *dst++ = '+';
+            src += 2;
+        } else {
+            *dst++ = *src;
+        }
+    }
+    *dst = '\0';
+    bool added = (!body->size || append_text(body, "&")) && append_text(body, name) &&
+                 append_text(body, "=") && append_text(body, escaped);
+    curl_free(escaped);
+    return added;
+}
+
+int register_account(enum AccountRegistrationEncoding encoding, const char *plan,
+                     const int *member_type, int accept_terms, const json_object *fields)
+{
+    static const char endpoint[] = "https://api.route4me.com/actions/register_action.php";
+    bool multipart = encoding == REGISTRATION_MULTIPART;
+    if ((!multipart && encoding != REGISTRATION_URLENCODED) || str_empty(plan) ||
+        (multipart && member_type) || (accept_terms != 0 && accept_terms != 1) ||
+        !json_object_is_type(fields, json_type_object) || !json_object_object_length(fields))
+        return ERR_PARAM;
+
+    char *url = curl_maprintf("%s", endpoint);
+    char selector[32];
+    if (member_type)
+        snprintf(selector, sizeof(selector), "%d", *member_type);
+    curl_mime *form = NULL;
+    struct byte_buffer body = {0};
+    int result = ERR_CURL;
+    if (!url || !append_query_filter(&url, "plan", plan) ||
+        !append_query_filter(&url, "member_type", member_type ? selector : NULL) ||
+        (!multipart && *m_key && !append_query_filter(&url, "api_key", m_key)))
+        goto done;
+    if (multipart && !(form = curl_mime_init(curl)))
+        goto done;
+    if (!add_registration_field(form, &body, "chkTerms", accept_terms ? "1" : "0"))
+        goto done;
+
+    json_object_object_foreach(fields, name, value) {
+        if (!*name || !strcmp(name, "chkTerms") ||
+            name[strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")] ||
+            !json_object_is_type(value, json_type_string) ||
+            strlen(json_object_get_string(value)) != (size_t)json_object_get_string_len(value)) {
+            result = ERR_PARAM;
+            goto done;
+        }
+        if (!add_registration_field(form, &body, name, json_object_get_string(value)))
+            goto done;
+    }
+    /* libcurl sets the URL-encoded content type for POSTFIELDS and the boundary for MIMEPOST. */
+    result = transfer_request(REQ_POST, url, body.memory, form, NULL, ACCOUNT_REGISTRATION_RESPONSE);
+    if (form)
+        curl_easy_setopt(curl, CURLOPT_MIMEPOST, (curl_mime *)NULL);
+done:
+    curl_mime_free(form);
+    free(body.memory);
+    curl_free(url);
+    return result;
+}
+
 int modify_user(const char *data, enum ReqType req)
 {
     json_object* props = json_object_new_object();
@@ -1892,7 +1974,7 @@ int verify_device_license(const char *device_id, const char *device_type, const 
         const char *payload = json_payload(body);
         if (payload)
             result = request_with_api_key_format(REQ_POST, "https://api.route4me.com/api/device/verify_device_license.php",
-                                                 NULL, "?", payload, JSON_OR_TEXT);
+                                                 NULL, "?", payload, DEVICE_LICENSE_RESPONSE);
     }
     json_object_put(body);
     return result;

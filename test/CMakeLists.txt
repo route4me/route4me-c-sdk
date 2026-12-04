@@ -15,7 +15,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_libraries(SdkRequestBenchmark PRIVATE route4me CURL::libcurl)
         target_link_options(SdkRequestBenchmark PRIVATE
             "LINKER:--wrap=curl_easy_reset,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_mime_name,--wrap=curl_mime_data")
-        foreach(name IN ITEMS AddressBookGroupRequests StreetRequestTest RequestBodyTest OptimizationRequestTest MimeRequestTest QueryArgumentTest TerritoryCoverageTest ActivityFeedReadsTest RouteSchedulesTest
+        foreach(name IN ITEMS AccountRegistrationTest AddressBookGroupRequests StreetRequestTest RequestBodyTest OptimizationRequestTest MimeRequestTest QueryArgumentTest TerritoryCoverageTest ActivityFeedReadsTest RouteSchedulesTest
                               UserLocationsRequestTest OrderCustomFieldsTest OrderReadsTest RouteDataTableTest RouteDestinationAddressTest
                               BulkDeleteRoutesTest)
             add_executable(${name} "${name}.c")
@@ -91,6 +91,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             set_tests_properties("ActivityUploadRequestTest.${scenario}" PROPERTIES LABELS offline)
         endforeach()
         target_link_options(MimeRequestTest PRIVATE "LINKER:--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_mime_free")
+        target_link_options(AccountRegistrationTest PRIVATE "LINKER:--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_easy_getinfo")
         add_executable(MixedSessionTest MixedSessionTest.c)
         target_link_libraries(MixedSessionTest PRIVATE route4me CURL::libcurl)
         target_link_options(MixedSessionTest PRIVATE
