@@ -154,6 +154,27 @@ int get_route_by_id(const char *route_id);
 /** Retrieve the full V4 route response, including its device tracking history. */
 int get_route_tracking_history(const char *route_id);
 
+/** Read the current V5 status of a route. */
+int get_route_status_v5(const char *route_id);
+
+/** Optional V5 history filters. Use "asc" or "desc" for order_by and Unix
+ * seconds for start and end. NULL fields use the service defaults. */
+struct RouteStatusHistoryQuery {
+    const char *order_by;
+    const int64_t *start;
+    const int64_t *end;
+};
+int get_route_status_history_v5(const char *route_id, const struct RouteStatusHistoryQuery *query);
+
+/** Revert the route to its previous V5 status. */
+int rollback_route_status_v5(const char *route_id);
+
+/** Submit a V5 status update. The JSON body supplies status, position and optional timestamp. */
+int update_route_status_v5(const char *route_id, const char *json_body);
+
+/** Set routes to planned using a JSON object with a route_ids array. */
+int set_planned_route_status_v5(const char *json_body);
+
 /** Select the V5 routes service used for data table reads. */
 enum RouteDataTableSource {
     ROUTE_DATA_TABLE_DEFAULT,

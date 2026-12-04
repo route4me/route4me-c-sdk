@@ -695,6 +695,61 @@ int get_route_by_id(const char *route_id)
     return request(REQ_GET, ROUTE_HOST, props, NULL, NULL);
 }
 
+#define ROUTE_STATUS_URL "https://wh.route4me.com/modules/api/v5.0/route-status/"
+
+int get_route_status_v5(const char *route_id)
+{
+    if (!valid_path_id(route_id))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, ROUTE_STATUS_URL, route_id, "?", NULL);
+}
+
+int get_route_status_history_v5(const char *route_id, const struct RouteStatusHistoryQuery *query)
+{
+    if (!valid_path_id(route_id) ||
+        (query && query->order_by && strcmp(query->order_by, "asc") && strcmp(query->order_by, "desc")))
+        return ERR_PARAM;
+    if (!query)
+        return request_with_api_key(REQ_GET, ROUTE_STATUS_URL, route_id, "/history?", NULL);
+
+    char *url = url_with_api_key(ROUTE_STATUS_URL, route_id, "/history?");
+    if (!url)
+        return ERR_CURL;
+    char start[32], end[32];
+    if (query->start)
+        snprintf(start, sizeof(start), "%" PRId64, *query->start);
+    if (query->end)
+        snprintf(end, sizeof(end), "%" PRId64, *query->end);
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "order_by", query->order_by) &&
+        append_query_filter(&url, "start", query->start ? start : NULL) &&
+        append_query_filter(&url, "end", query->end ? end : NULL))
+        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
+    curl_free(url);
+    return result;
+}
+
+int rollback_route_status_v5(const char *route_id)
+{
+    if (!valid_path_id(route_id))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, ROUTE_STATUS_URL, route_id, "/rollback?", NULL);
+}
+
+int update_route_status_v5(const char *route_id, const char *json_body)
+{
+    if (!valid_path_id(route_id) || str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, ROUTE_STATUS_URL, route_id, "?", json_body);
+}
+
+int set_planned_route_status_v5(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, ROUTE_STATUS_URL "planned", NULL, "?", json_body);
+}
+
 int get_route_tracking_history(const char *route_id)
 {
     if (str_empty(route_id))
