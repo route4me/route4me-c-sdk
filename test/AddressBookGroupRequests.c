@@ -129,15 +129,18 @@ int main(void)
     expect(GROUPS "?" KEY, NULL, "DELETE", "{\"group_id\":\"a/7 &\\\"\"}", success);
     CHECK(remove_address_book_group(id) == 0 && matched());
 
-    ids = json_tokener_parse("[\"north\",\"A\\\"7\",\"north\"]");
+    ids = json_tokener_parse("[\"north\",\"A\\\"7\",\"north\",\"A\\u0000B\",\"M\\u00fcnchen\"]");
     CHECK(ids);
     expect("https://api.route4me.com/api.v4/address_book.php?" KEY, NULL, "DELETE",
-           "{\"address_ids\":[\"north\",\"A\\\"7\",\"north\"]}", success);
+           "{\"address_ids\":[\"north\",\"A\\\"7\",\"north\",\"A\\u0000B\",\"M\\u00fcnchen\"]}", success);
     CHECK(remove_address_book_contacts_v4(ids) == 0 && matched() && !headers);
-    CHECK(json_object_array_length(ids) == 3);
+    CHECK(json_object_array_length(ids) == 5);
     CHECK(!strcmp(json_object_get_string(json_object_array_get_idx(ids, 0)), "north"));
     CHECK(!strcmp(json_object_get_string(json_object_array_get_idx(ids, 1)), "A\"7"));
     CHECK(!strcmp(json_object_get_string(json_object_array_get_idx(ids, 2)), "north"));
+    json_object *binary_id = json_object_array_get_idx(ids, 3);
+    CHECK(json_object_get_string_len(binary_id) == 3 && !memcmp(json_object_get_string(binary_id), "A\0B", 3));
+    CHECK(!strcmp(json_object_get_string(json_object_array_get_idx(ids, 4)), "M\xc3\xbcnchen"));
 
     expect(CONTACTS "?" KEY, NULL, "GET", NULL, contacts);
     CHECK(get_all_address_book_contacts(NULL) == 0 && matched());
@@ -187,7 +190,8 @@ int main(void)
 
     expect(NULL, NULL, NULL, NULL, NULL);
     CHECK(remove_address_book_contacts_v4(NULL) == ERR_PARAM);
-    const char *bad_ids[] = {"{}", "\"one\"", "[]", "[\"\"]", "[\"valid\",17]", "[null]", "[{}]"};
+    const char *bad_ids[] = {"{}", "\"one\"", "[]", "[\"\"]", "[\"valid\",17]", "[null]", "[{}]",
+                             "[true,\"first\"]", "[\"first\",[],\"last\"]", "[\"last\",null]"};
     for (size_t i = 0; i < sizeof(bad_ids) / sizeof(bad_ids[0]); ++i) {
         invalid = json_tokener_parse(bad_ids[i]);
         CHECK(invalid && remove_address_book_contacts_v4(invalid) == ERR_PARAM);
