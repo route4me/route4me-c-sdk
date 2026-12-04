@@ -212,6 +212,26 @@ int set_planned_route_status_v5(const char *json_body);
  * or "Empty". Read the complete reply with the standard response accessors. */
 int update_route_stop_status_v5(const char *json_body);
 
+/** Route list query objects are optional and caller-owned. Fields may contain
+ * strings, integers or booleans; the SDK supplies api_key. */
+int get_route_list_v4(const json_object *query);
+
+/** Read V5 routes using optional scalar query fields and an optional JSON filter body. */
+int get_routes_v5(const json_object *query, const char *json_filters);
+
+/** Read routes through the V5 fallback service using optional query fields. */
+int get_fallback_routes_v5(const json_object *query);
+
+/** Read the V5 /routes/list resource. Supply filters.route_id in the JSON body
+ * when selecting a route by ID, and access the complete response via the getters. */
+int get_route_list_v5(const json_object *query, const char *json_filters);
+
+/** Read the add-on routes collection with optional limit and offset. */
+int get_addon_routes_v5(const json_object *query);
+
+/** Read V5.1 routes using JSON filters, ordering, pagination and timezone. */
+int filter_routes_v51(const char *json_filters);
+
 /** Select the V5 routes service used for data table reads. */
 enum RouteDataTableSource {
     ROUTE_DATA_TABLE_DEFAULT,
