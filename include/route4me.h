@@ -692,6 +692,18 @@ int list_archived_orders_v5(const char *json_query);
 /** Search V5 orders using the supplied JSON criteria. */
 int search_orders_v5(const char *json_query);
 
+/** Batch-create V5 orders from a JSON object with a data array. NULL omits the organization key. */
+int batch_create_orders_v5(const char *json_body, const char *organization_api_key);
+
+/** Delete the V5 orders named by the order_ids array in the JSON body. */
+int batch_delete_orders_v5(const char *json_body);
+
+/** Update the V5 orders named by order_ids with the data object in the JSON body. */
+int batch_update_orders_v5(const char *json_body);
+
+/** Update V5 orders by search or filters using a JSON body. NULL omits the organization key. */
+int batch_update_orders_by_filter_v5(const char *json_body, const char *organization_api_key);
+
 /** Retrieve grouped V5 orders using a JSON filters object with a scheduled date range and statuses. */
 int get_grouped_orders_v5(const char *json_filters);
 

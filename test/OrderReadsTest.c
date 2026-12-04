@@ -75,7 +75,7 @@ static int matched(void)
 }
 
 #define CHECK(condition) do { if (!(condition)) { \
-    fprintf(stderr, "Order read check failed at line %d: %s\n", __LINE__, #condition); \
+    fprintf(stderr, "Order request check failed at line %d: %s\n", __LINE__, #condition); \
     result = 1; goto done; \
 } } while (0)
 
@@ -143,7 +143,32 @@ int main(void)
     expect(V5_BASE "/orders-platform?" AUTH, "POST", search, "{} trailing");
     CHECK(search_orders_v5(search) == ERR_JSON && matched() && !getJSONResponse());
 
+    const char create[] = "{ \"data\": [{\"address_alias\":\"A & B\"}] }\n";
+    const char remove[] = "{\"order_ids\":[\"1A\",\"2B\"]}";
+    const char patch[] = "{\"order_ids\":[\"2B\",\"1A\"],\"data\":{\"address_alias\":\"updated\"}}";
+    const char by_filter[] = "{\"filters\":{\"statuses\":[1]}, \"data\":{\"address_alias\":\"updated\"}}";
+    const char accepted[] = "{\"success\":true}";
+    const char changed[] = "[{\"order_id\":\"1A\"}]";
+    expect(V5_BASE "/orders-platform/batch-create?" AUTH, "POST", create, accepted);
+    CHECK(batch_create_orders_v5(create, NULL) == 0 && matched());
+    expect(V5_BASE "/orders-platform/batch-create?organization_api_key=org%2F%26&" AUTH, "POST", create, accepted);
+    CHECK(batch_create_orders_v5(create, "org/&") == 0 && matched());
+    expect(V5_BASE "/orders-platform/batch-delete?" AUTH, "POST", remove, accepted);
+    CHECK(batch_delete_orders_v5(remove) == 0 && matched());
+    expect(V5_BASE "/orders-platform/batch-update?" AUTH, "POST", patch, changed);
+    CHECK(batch_update_orders_v5(patch) == 0 && matched() && json_object_array_length(getJSONResponse()) == 1);
+    expect(V5_BASE "/orders-platform/batch-update/filter?" AUTH, "PUT", by_filter, accepted);
+    CHECK(batch_update_orders_by_filter_v5(by_filter, NULL) == 0 && matched());
+    expect(V5_BASE "/orders-platform/batch-update/filter?organization_api_key=org%2F%26&" AUTH,
+           "PUT", by_filter, "{} trailing");
+    CHECK(batch_update_orders_by_filter_v5(by_filter, "org/&") == ERR_JSON && matched() && !getJSONResponse());
+    expect(V5_BASE "/orders-platform/batch-delete?" AUTH, "POST", remove, accepted);
+    CHECK(batch_delete_orders_v5(remove) == 0 && matched() && json_object_object_get_ex(getJSONResponse(), "success", &items));
+
     expect(NULL, NULL, NULL, NULL);
+    CHECK(batch_create_orders_v5(NULL, NULL) == ERR_PARAM && batch_create_orders_v5(create, "") == ERR_PARAM);
+    CHECK(batch_delete_orders_v5("") == ERR_PARAM && batch_update_orders_v5(NULL) == ERR_PARAM);
+    CHECK(batch_update_orders_by_filter_v5("", NULL) == ERR_PARAM && batch_update_orders_by_filter_v5(by_filter, "") == ERR_PARAM);
     CHECK(list_archived_orders_v5("") == ERR_PARAM && get_grouped_orders_v5(NULL) == ERR_PARAM);
     CHECK(search_orders_v5(NULL) == ERR_PARAM && search_orders_v5("") == ERR_PARAM);
     CHECK(get_order_history_v5(&invalid_id, NULL) == ERR_PARAM && get_order_history_v5(NULL, "") == ERR_PARAM);
