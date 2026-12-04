@@ -1,0 +1,31 @@
+name: Explicit batching and byte alignment study
+
+on:
+  push:
+    branches: [study/batch-alignment-110]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Fixed-work comparison ${{ matrix.sample }}
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2]
+    steps:
+      - name: Install build tools
+        run: dnf -y install gcc git tar gzip xz ninja-build pkgconf-pkg-config openssl-devel libpsl-devel perl-core binutils
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Release dependencies
+        shell: bash
+        run: bash ci/install-build-deps.sh "$RUNNER_TEMP/native"
+      - name: Compare explicit batches and byte controls
+        shell: bash
+        run: bash ci/study-batch-alignment.sh "$RUNNER_TEMP/native"
