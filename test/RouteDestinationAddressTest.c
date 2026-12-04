@@ -9,6 +9,7 @@
 #define DEPARTED "https://api.route4me.com/api/route/mark_address_departed.php"
 #define ROUTE_ADDRESS "?route_id=zone%2F4%20%26%3F&address_id=9223372036854775807"
 #define MEMBER "&member_id=4294967301"
+#define FLAG_QUERY "https://api.route4me.com/api.v4/address.php?route_id=zone%2F4%20%26%3F&route_destination_id=9223372036854775807"
 #define AUTH "&api_key=off%26line"
 #define STATUS_BASE "https://wh.route4me.com/modules/api/v5.0/route-status/"
 #define STATUS_ITEM STATUS_BASE "zone%2F4%20%26%3F"
@@ -137,6 +138,17 @@ int main(void)
     expect(DEPARTED ROUTE_ADDRESS "&is_departed=0" AUTH, "GET", NULL, "{} trailing");
     CHECK(set_route_address_departed(route, INT64_MAX, 0, NULL) == ERR_JSON && matched() && !getJSONResponse());
 
+    const char updated_address[] = "{\"route_destination_id\":9223372036854775807,\"is_visited\":true}";
+    expect(FLAG_QUERY "&is_visited=1" AUTH, "PUT", NULL, updated_address);
+    CHECK(set_route_destination_visited_v4(route, INT64_MAX, 1) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "is_visited", &status) && json_object_get_boolean(status));
+    expect(FLAG_QUERY "&is_departed=0" AUTH, "PUT", NULL, "{\"is_departed\":false}");
+    CHECK(set_route_destination_departed_v4(route, INT64_MAX, 0) == 0 && matched());
+    expect(DEPARTED ROUTE_ADDRESS "&is_departed=0" MEMBER AUTH, "PUT", NULL, "{\"status\":true}");
+    CHECK(update_route_address_departure(route, INT64_MAX, 0, member) == 0 && matched());
+    expect(DEPARTED ROUTE_ADDRESS "&is_departed=1" MEMBER AUTH, "PUT", NULL, "{} trailing");
+    CHECK(update_route_address_departure(route, INT64_MAX, 1, member) == ERR_JSON && matched() && !getJSONResponse());
+
     const char route_status[] = "{\"route_id\":\"zone/4 &?\",\"status\":\"planned\"}";
     const char history[] = "{\"data\":[{\"status\":\"planned\"}]}";
     const char update[] = "{ \"status\":\"started\", \"lat\":12.5, \"lng\":-30.25, \"event_timestamp\":4294967317 }\n";
@@ -195,6 +207,9 @@ int main(void)
     CHECK(resequence_route_v4(route, &destination, sequence) == 0 && matched());
 
     expect(NULL, NULL, NULL, NULL);
+    CHECK(set_route_destination_visited_v4(NULL, 1, 0) == ERR_PARAM && set_route_destination_visited_v4(route, 1, -1) == ERR_PARAM);
+    CHECK(set_route_destination_departed_v4(route, 0, 1) == ERR_PARAM && set_route_destination_departed_v4(route, 1, 2) == ERR_PARAM);
+    CHECK(update_route_address_departure(route, 1, 0, 0) == ERR_PARAM);
     CHECK(remove_optimization_destination_v4(NULL, destination) == ERR_PARAM && remove_optimization_destination_v4(route, 0) == ERR_PARAM);
     CHECK(resequence_route_v4("", NULL, sequence) == ERR_PARAM && resequence_route_v4(route, &zero, sequence) == ERR_PARAM);
     CHECK(resequence_route_v4(route, NULL, NULL) == ERR_PARAM && resequence_route_v4(route, NULL, "") == ERR_PARAM);
