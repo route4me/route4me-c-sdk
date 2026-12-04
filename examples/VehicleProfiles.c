@@ -41,6 +41,14 @@ int main(int argc, char **argv)
         result = update_vehicle_profile(argv[2], argv[3]);
     else if (argc == 3 && !strcmp(argv[1], "delete"))
         result = delete_vehicle_profile(argv[2]);
+    else if (argc == 2 && !strcmp(argv[1], "capacity-list"))
+        result = list_vehicle_capacity_profiles_v5(NULL);
+    else if (argc == 4 && !strcmp(argv[1], "capacity-list") &&
+             nonnegative(argv[2], &page) && nonnegative(argv[3], &per_page) && page && per_page) {
+        struct VehicleCapacityProfileQuery query = {.page = page, .per_page = per_page};
+        result = list_vehicle_capacity_profiles_v5(&query);
+    } else if (argc == 4 && !strcmp(argv[1], "capacity-update"))
+        result = update_vehicle_capacity_profile_v5(argv[2], argv[3]);
 
     if (result == ERR_PARAM)
         fputs("Usage: VehicleProfiles list PAGINATE PAGE PER_PAGE\n"
@@ -48,6 +56,8 @@ int main(int argc, char **argv)
               "       VehicleProfiles get PROFILE_ID\n"
               "       VehicleProfiles update PROFILE_ID PARTIAL_PROFILE_JSON\n"
               "       VehicleProfiles delete PROFILE_ID\n"
+              "       VehicleProfiles capacity-list [PAGE PER_PAGE]\n"
+              "       VehicleProfiles capacity-update CAPACITY_PROFILE_ID PARTIAL_PROFILE_JSON\n"
               "PAGINATE is 0 or 1. PAGE and PER_PAGE start at 1.\n"
               "Example JSON: {\"name\":\"Delivery van\"}\n", stderr);
     else if (result)

@@ -1513,6 +1513,7 @@ int remove_avoidance_zone(const char *id)
 
 /* VEHICLES */
 #define VEHICLE_PROFILES_URL "https://wh.route4me.com/modules/api/v5.0/vehicle-profiles"
+#define VEHICLE_CAPACITY_PROFILES_URL "https://wh.route4me.com/modules/api/v5.0/vehicle-capacity-profiles"
 
 int list_vehicle_profiles(int with_pagination, int page, int per_page)
 {
@@ -1703,28 +1704,35 @@ static bool append_vehicle_sort(struct byte_buffer *url, size_t index, const str
     return ok;
 }
 
-int get_paginated_vehicles(const struct VehiclePageQuery *query)
+struct query_filter {
+    const char *name;
+    const char *value;
+};
+
+static int get_vehicle_page(const char *endpoint, int page_number, int per_page_number,
+                            const struct query_filter *filters, size_t filter_count,
+                            const struct VehicleSort *sorts, size_t sort_count)
 {
-    if (!query)
-        return request_with_api_key(REQ_GET, VEHICLES_V5_URL "/paginate", NULL, "?", NULL);
-    if (query->page < 0 || query->per_page < 0 || (query->sort_count && !query->sort))
+    if (page_number < 0 || per_page_number < 0 || (sort_count && !sorts))
         return ERR_PARAM;
 
     char page[sizeof(int) * CHAR_BIT + 1], per_page[sizeof(int) * CHAR_BIT + 1];
-    snprintf(page, sizeof(page), "%d", query->page);
-    snprintf(per_page, sizeof(per_page), "%d", query->per_page);
-    char *url = url_with_api_key(VEHICLES_V5_URL "/paginate", NULL, "?");
+    snprintf(page, sizeof(page), "%d", page_number);
+    snprintf(per_page, sizeof(per_page), "%d", per_page_number);
+    char *url = url_with_api_key(endpoint, NULL, "?");
     if (!url)
         return ERR_CURL;
     struct byte_buffer sorted_url = {0};
     int result = ERR_CURL;
-    if (!append_query_filter(&url, "page", query->page ? page : NULL) ||
-        !append_query_filter(&url, "per_page", query->per_page ? per_page : NULL) ||
-        !append_query_filter(&url, "show", query->show) ||
-        !append_query_filter(&url, "search_query", query->search_query))
+    if (!append_query_filter(&url, "page", page_number ? page : NULL) ||
+        !append_query_filter(&url, "per_page", per_page_number ? per_page : NULL))
         goto done;
-    for (size_t i = 0; i < query->sort_count; ++i) {
-        const struct VehicleSort *sort = &query->sort[i];
+    for (size_t i = 0; i < filter_count; ++i) {
+        if (!append_query_filter(&url, filters[i].name, filters[i].value))
+            goto done;
+    }
+    for (size_t i = 0; i < sort_count; ++i) {
+        const struct VehicleSort *sort = &sorts[i];
         if (str_empty(sort->field) || !sort->direction ||
             (strcmp(sort->direction, "asc") && strcmp(sort->direction, "desc"))) {
             result = ERR_PARAM;
@@ -1746,6 +1754,43 @@ done:
     return result;
 }
 
+int get_paginated_vehicles(const struct VehiclePageQuery *query)
+{
+    if (!query)
+        return request_with_api_key(REQ_GET, VEHICLES_V5_URL "/paginate", NULL, "?", NULL);
+    const struct query_filter filters[] = {{"show", query->show}, {"search_query", query->search_query}};
+    return get_vehicle_page(VEHICLES_V5_URL "/paginate", query->page, query->per_page,
+                            filters, sizeof(filters) / sizeof(filters[0]), query->sort, query->sort_count);
+}
+
+int list_vehicle_capacity_profiles_v5(const struct VehicleCapacityProfileQuery *query)
+{
+    if (!query)
+        return request_with_api_key(REQ_GET, VEHICLE_CAPACITY_PROFILES_URL, NULL, "?", NULL);
+    if (query->id < 0)
+        return ERR_PARAM;
+    char id[sizeof(int64_t) * CHAR_BIT + 1];
+    if (query->id)
+        snprintf(id, sizeof(id), "%" PRId64, query->id);
+    const char *merge = NULL;
+    if (query->merge_pages) {
+        if (*query->merge_pages != 0 && *query->merge_pages != 1)
+            return ERR_PARAM;
+        merge = *query->merge_pages ? "true" : "false";
+    }
+    const struct query_filter filters[] = {{"merge_pages", merge}, {"filters", query->filters_json},
+                                           {"id", query->id ? id : NULL}};
+    return get_vehicle_page(VEHICLE_CAPACITY_PROFILES_URL, query->page, query->per_page,
+                            filters, sizeof(filters) / sizeof(filters[0]), query->sort, query->sort_count);
+}
+
+int update_vehicle_capacity_profile_v5(const char *id, const char *json_body)
+{
+    if (!valid_path_id(id) || str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_PATCH, VEHICLE_CAPACITY_PROFILES_URL "/", id, "?", json_body);
+}
+
 int get_vehicles(const struct Limit* pLimit)
 {
     json_object* props = json_object_new_object();  
@@ -1757,11 +1802,6 @@ int get_vehicles(const struct Limit* pLimit)
     }
     return request(REQ_GET, VEHICLES_SERVICE, props, NULL, NULL);
 }
-
-struct query_filter {
-    const char *name;
-    const char *value;
-};
 
 static int get_with_filters(const char *endpoint, const struct query_filter *filters,
                       size_t count, bool accept_json)
