@@ -129,6 +129,8 @@ The Linux CI job uses Fedora 45, GCC 16.2 and the pinned CMake, libcurl, json-c 
 
 Call `init(api_key, 0)` before the first request in a series that uses the same API key, and call `cleanUp()` after the last response. Keeping the SDK initialized lets successive requests reuse its libcurl handle.
 
+After a successful request that returns a JSON object or array, traverse the parsed result from `getJSONResponse()` with json-c. Use `getRawResponse()` when you need the original response text. `getCurrentResponse()` returns both pointers and the error fields together in a shallow copy.
+
 Read borrowed response data before making another request or calling `cleanUp()`. To keep a JSON response longer, take a reference with `json_object_get(getJSONResponse())` and release it later with `json_object_put()`. A later session can start with a new `init()` call after the previous session has finished.
 
 ## Creating a Simple Route
