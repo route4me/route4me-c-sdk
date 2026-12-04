@@ -194,8 +194,8 @@ static const char *json_payload(json_object *body)
     return body ? json_object_to_json_string(body) : NULL;
 }
 
-enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON, ACCOUNT_REGISTRATION_RESPONSE,
-                       WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
+enum response_format { LEGACY_JSON, STRICT_JSON, STRICT_2XX_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON,
+                       ACCOUNT_REGISTRATION_RESPONSE, WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON };
@@ -203,6 +203,7 @@ enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVA
 static const char *response_status_error(enum response_format format)
 {
     switch (format) {
+        case STRICT_2XX_JSON: return "Request returned an unsuccessful HTTP status";
         case OA_ANALYSIS_JSON:
         case OA_ANALYSIS_DOWNLOAD: return "Analysis request returned an unsuccessful HTTP status";
         case OA_AUDIT_JSON: return "Detected routes request returned an unsuccessful HTTP status";
@@ -222,6 +223,7 @@ static bool accepts_http_status(enum response_format format, long code)
     switch (format) {
         case WEBINAR_JSON_RESPONSE: return code == 200;
         case GROUP_SEARCH_RESPONSE: return code == 200 || code == 201 || code == 202 || code == 204;
+        case STRICT_2XX_JSON:
         case OA_ANALYSIS_JSON:
         case OA_ANALYSIS_DOWNLOAD:
         case OA_AUDIT_JSON:
@@ -291,7 +293,8 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     if(res != CURLE_OK)
     {
         free(chunk.memory);
-        if (format == OA_ANALYSIS_JSON || format == OA_ANALYSIS_DOWNLOAD || format == OA_AUDIT_JSON) {
+        if (format == STRICT_2XX_JSON || format == OA_ANALYSIS_JSON ||
+            format == OA_ANALYSIS_DOWNLOAD || format == OA_AUDIT_JSON) {
             cleanCurrentResponse();
             setCurrentResponse(ERR_CURL_RESP, curl_easy_strerror(res), strlen(curl_easy_strerror(res)));
             return ERR_CURL_RESP;
@@ -350,8 +353,9 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         }
     }
     const char *status_error = response_status_error(format);
-    bool require_json = format == BARCODE_RESPONSE || format == GROUP_SEARCH_RESPONSE ||
-                        format == WEBINAR_JSON_RESPONSE || format == OA_ANALYSIS_JSON || format == OA_AUDIT_JSON;
+    bool require_json = format == STRICT_2XX_JSON || format == BARCODE_RESPONSE ||
+                        format == GROUP_SEARCH_RESPONSE || format == WEBINAR_JSON_RESPONSE ||
+                        format == OA_ANALYSIS_JSON || format == OA_AUDIT_JSON;
     bool empty_ack = format == BARCODE_RESPONSE && method == REQ_POST;
     if (status_error) {
         long http_code = 0L;
@@ -3239,6 +3243,52 @@ int get_telematics_gateway_vendors(const char *api_token)
         return ERR_PARAM;
     return request_with_api_key(REQ_GET, "https://api.route4me.com/api.v4/telematics/vendors.php?api_token=",
                                 api_token, "&", NULL);
+}
+
+static int gateway_get(const char *api_token, const char *connection_token, const char *resource)
+{
+    if (str_empty(api_token) || (resource && !valid_path_id(connection_token)))
+        return ERR_PARAM;
+    char *token = curl_easy_escape(curl, api_token, 0);
+    char *connection = resource ? curl_easy_escape(curl, connection_token, 0) : NULL;
+    char *url = NULL;
+    if (token && (!resource || connection)) {
+        url = curl_maprintf("https://production-api-telematics.route4me.com/api/connections%s%s%s?api_token=%s",
+                            resource ? "/" : "", connection ? connection : "", resource ? resource : "", token);
+    }
+    curl_free(connection);
+    curl_free(token);
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    struct curl_slist *headers = curl_slist_append(NULL, "Accept: text/html");
+    if (headers) {
+        result = transfer_request(REQ_GET, url, NULL, NULL, headers, STRICT_2XX_JSON);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+        curl_slist_free_all(headers);
+    }
+    curl_free(url);
+    return result;
+}
+
+int list_gateway_connections(const char *api_token)
+{
+    return gateway_get(api_token, NULL, NULL);
+}
+
+int list_gateway_vehicles(const char *api_token, const char *connection_token)
+{
+    return gateway_get(api_token, connection_token, "/vehicles");
+}
+
+int get_gateway_vehicle_locations(const char *api_token, const char *connection_token)
+{
+    return gateway_get(api_token, connection_token, "/vehicles/locations");
+}
+
+int resync_gateway_vehicles(const char *api_token, const char *connection_token)
+{
+    return gateway_get(api_token, connection_token, "/vehicles/resync");
 }
 
 /* ORDERS */

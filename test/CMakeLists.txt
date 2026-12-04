@@ -130,7 +130,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_libraries(TelematicsVendorsTest PRIVATE route4me CURL::libcurl)
         target_compile_definitions(TelematicsVendorsTest PRIVATE VENDOR_COUNTERS=1)
         target_link_options(TelematicsVendorsTest PRIVATE
-            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_slist_free_all,--wrap=curl_maprintf,--wrap=curl_easy_escape,--wrap=realloc,--wrap=snprintf")
+            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo,--wrap=curl_slist_free_all,--wrap=curl_maprintf,--wrap=curl_easy_escape,--wrap=realloc,--wrap=snprintf")
         add_test(NAME TelematicsVendorsTest COMMAND TelematicsVendorsTest)
         set_tests_properties(TelematicsVendorsTest PROPERTIES LABELS offline)
     endif()
