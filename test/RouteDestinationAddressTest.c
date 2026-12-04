@@ -107,6 +107,8 @@ int main(void)
     CHECK(update_route_destination_address(route, INT64_MAX, payload) == 0 && matched());
     expect(DESTINATION, "GET", NULL, "{} trailing");
     CHECK(get_route_destination_address(route, INT64_MAX) == ERR_JSON && matched() && !getJSONResponse());
+    CHECK(getErrorCode() == ERR_JSON && getErrorMessage() &&
+          strcmp(getErrorMessage(), "json parse error(s)\n") == 0);
 
     const int64_t member = INT64_C(4294967301), invalid_member = 0;
     expect(VISITED ROUTE_ADDRESS "&is_visited=1" AUTH, "GET", NULL, "1");

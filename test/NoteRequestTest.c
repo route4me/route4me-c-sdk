@@ -207,11 +207,15 @@ int main(void)
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
         reset_capture(NULL, 0);
         CHECK(add_route_notes("route", "destination", note, "web", &point, invalid[i]) == ERR_PARAM);
-        CHECK(getErrorCode() == ERR_PARAM && getErrorMessage() != NULL);
+        CHECK(getErrorCode() == ERR_PARAM && getErrorMessage() &&
+              strcmp(getErrorMessage(), "Route note data must be a JSON object") == 0);
         CHECK(options == 0 && transfers == 0 && released == 0);
     }
     reset_capture(NULL, 0);
     CHECK(add_route_notes("route", "destination", note, "web", NULL, "{}") == ERR_PARAM);
+    CHECK(add_route_notes("route", "destination", note, "web", NULL, "{broken") == ERR_PARAM);
+    CHECK(getErrorCode() == ERR_PARAM && getErrorMessage() &&
+          strcmp(getErrorMessage(), "Route notes require a location point") == 0);
     CHECK(options == 0 && transfers == 0 && released == 0);
 
     reset_capture(text_fields, 1);
