@@ -450,6 +450,18 @@ int list_custom_note_types_v5(void);
  * Read the service reply through getJSONResponse() or getRawResponse(). */
 int create_custom_note_type_v5(const char *type, const json_object *values);
 
+/** Read the V4 custom note type definitions as a JSON array. */
+int list_custom_note_types_v4(void);
+
+/** Create a V4 custom note type. NULL independently omits type or values.
+ * A supplied array of strings remains caller-owned. Inspect the result and
+ * affected fields of the service's JSON response for the outcome. */
+int create_custom_note_type_v4(const char *type, const json_object *values);
+
+/** Delete a V4 custom note type by positive ID. The JSON response exposes
+ * the result and affected count. */
+int delete_custom_note_type_v4(int64_t id);
+
 enum AddressBarcodeAuthentication { BARCODE_QUERY_KEY, BARCODE_BEARER };
 
 struct AddressBarcodeQuery {
