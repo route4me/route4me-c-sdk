@@ -1358,6 +1358,20 @@ int get_oa_vendors(void);
 /** Read the OA system algorithm catalog. The JSON response contains a data array. */
 int get_oa_algorithms(void);
 
+/** Retrieve one user's OA report settings. The nonblank user ID is encoded
+ * as a query value. The JSON response contains a settings object. */
+int get_oa_report_settings(const char *user_id);
+
+/** Delete the report settings for a nonblank user ID. The JSON response
+ * contains the service's message string. */
+int delete_oa_report_settings(const char *user_id);
+
+/** Create OA report settings from a caller-owned JSON object containing a
+ * nonblank user_id string and a settings object. The body is sent verbatim,
+ * including any description or additional fields. The full record is
+ * available through the SDK response getters. */
+int create_oa_report_settings(const char *json_body);
+
 /** List detected OA depots for a nonempty algorithm ID and a positive member
  * ID. The JSON response contains a data array. */
 int list_oa_depots(const char *algo_id, int64_t member_id);
