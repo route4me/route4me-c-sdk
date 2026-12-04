@@ -11,6 +11,7 @@
 #define V5_LOCATIONS "https://wh.route4me.com/modules/api/v5.0/address-book/locations"
 #define CUSTOMERS "https://wh.route4me.com/modules/api/v5.0/customers"
 #define FACILITIES "https://wh.route4me.com/modules/api/v5.0/facilities"
+#define LOCATION_TYPES "https://wh.route4me.com/modules/api/v5.0/address-book/locations/types"
 #define INDEX V5_ADDRESSES "/index/all?api_key=off%26line"
 #define KEY "api_key=offline"
 
@@ -158,6 +159,62 @@ static int matched(void)
     result = 1; goto done; \
 } } while (0)
 
+static int check_location_types(void)
+{
+    int result = 0;
+    const char id[] = "type /&+";
+    const char item_url[] = LOCATION_TYPES "/type%20%2F%26%2B";
+    const char item[] = "{\"location_type_id\":\"type /&+\",\"name\":\"Gate\",\"is_child_type\":false}";
+    const char update[] = "{ \"name\" : \"North Gate\", \"description\":\"Dock & Dispatch\", \"is_child_type\":true }\n";
+    json_object *field = NULL;
+
+    expect_bearer_json(LOCATION_TYPES, "GET", NULL,
+                       "{\"data\":[{\"name\":\"Gate\"}],\"meta\":{\"total\":1},\"links\":{}}", 200);
+    CHECK(list_location_types_v5() == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &field) &&
+          json_object_is_type(field, json_type_array) && json_object_array_length(field) == 1);
+    expect_bearer_json(item_url, "GET", NULL, item, 200);
+    CHECK(get_location_type_v5(id) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "location_type_id", &field) &&
+          !strcmp(json_object_get_string(field), id));
+    expect_bearer_json(item_url, "PUT", update, "{\"location_type_id\":\"type /&+\",\"name\":\"North Gate\"}", 200);
+    CHECK(update_location_type_v5(id, update) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "name", &field) &&
+          !strcmp(json_object_get_string(field), "North Gate"));
+    expect_bearer_json(item_url, "DELETE", "{}", "{\"status\":false}", 200);
+    CHECK(delete_location_type_v5(id) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &field) &&
+          json_object_is_type(field, json_type_boolean) && !json_object_get_boolean(field));
+
+    expect_bearer_json(item_url, "PUT", update, "{}", 302);
+    redirect_url = "https://example.invalid/new";
+    CHECK(update_location_type_v5(id, update) == ERR_CURL_RESP && transfers == 1 && !mismatch && !headers);
+    expect_bearer_json(item_url, "GET", NULL, "{} trailing", 200);
+    CHECK(get_location_type_v5(id) == ERR_JSON && matched() && !getJSONResponse());
+    const char *bad_ack[] = {"{}", "{\"status\":1}", "[]", ""};
+    for (size_t i = 0; i < sizeof(bad_ack) / sizeof(bad_ack[0]); ++i) {
+        expect_bearer_json(item_url, "DELETE", "{}", bad_ack[i], *bad_ack[i] ? 200 : 204);
+        CHECK(delete_location_type_v5(id) == ERR_JSON && matched() && !getJSONResponse());
+    }
+    expect_bearer_json(item_url, "DELETE", "{}", "{\"status\":true}", 200);
+    CHECK(delete_location_type_v5(id) == 0 && matched() && !headers && !getErrorCode());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &field) && json_object_get_boolean(field));
+
+    expect(NULL, NULL, NULL, NULL, NULL);
+    const char *bad_id[] = {NULL, "", " \t", ".", ".."};
+    for (size_t i = 0; i < sizeof(bad_id) / sizeof(bad_id[0]); ++i) {
+        CHECK(get_location_type_v5(bad_id[i]) == ERR_PARAM);
+        CHECK(update_location_type_v5(bad_id[i], update) == ERR_PARAM);
+        CHECK(delete_location_type_v5(bad_id[i]) == ERR_PARAM);
+    }
+    const char *bad_body[] = {NULL, "", "[]", "{", "{}", "{\"name\":3}", "{\"name\":\"  \"}", "{\"name\":\"Gate\"} null"};
+    for (size_t i = 0; i < sizeof(bad_body) / sizeof(bad_body[0]); ++i)
+        CHECK(update_location_type_v5(id, bad_body[i]) == ERR_PARAM);
+    CHECK(!transfers && !headers);
+done:
+    return result;
+}
+
 static int check_facility_resources(void)
 {
     int result = 0;
@@ -298,6 +355,7 @@ int main(void)
 
     CHECK(check_location_queries() == 0);
     CHECK(check_facility_resources() == 0);
+    CHECK(check_location_types() == 0);
 
     const char customer_query[] = "{ \"filters\":{\"search_query\":\"North\"},\"order_by\":[\"name\"],"
                                   "\"page\":1,\"per_page\":20,\"fields\":[\"customer_id\"] }";

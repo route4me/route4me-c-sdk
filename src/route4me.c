@@ -638,7 +638,7 @@ static const char *route_table_url(enum RouteDataTableSource source, const char 
     }
 }
 
-static int validate_object_body(const char *body)
+static int validate_object_body(const char *body, const char *required_string)
 {
     if (str_empty(body))
         return ERR_PARAM;
@@ -652,6 +652,11 @@ static int validate_object_body(const char *body)
     json_object *object = json_tokener_parse_ex(tokener, body, (int)length + 1);
     bool valid = json_tokener_get_error(tokener) == json_tokener_success &&
                  json_tokener_get_parse_end(tokener) >= length && json_object_is_type(object, json_type_object);
+    if (valid && required_string) {
+        json_object *field = NULL;
+        valid = json_object_object_get_ex(object, required_string, &field) && json_object_is_type(field, json_type_string) &&
+                strspn(json_object_get_string(field), " \t\r\n\v\f") < (size_t)json_object_get_string_len(field);
+    }
     json_object_put(object);
     json_tokener_free(tokener);
     return valid ? 0 : ERR_PARAM;
@@ -4158,7 +4163,7 @@ int get_facility_v5(const char *facility_id)
 
 int update_facility_v5(const char *facility_id, const char *json_body)
 {
-    int result = validate_object_body(json_body);
+    int result = validate_object_body(json_body, NULL);
     if (result)
         return result;
     return facility_item_request(REQ_PUT, facility_id, json_body);
@@ -4183,9 +4188,73 @@ int get_facility_type_v5(int type_id)
     return facility_request(REQ_GET, url, NULL);
 }
 
+#define LOCATION_TYPES_V5_URL "https://wh.route4me.com/modules/api/v5.0/address-book/locations/types"
+
 int create_location_type_v5(const char *json_body)
 {
-    return request_v5_json_body(REQ_POST, "https://wh.route4me.com/modules/api/v5.0/address-book/locations/types", json_body);
+    return request_v5_json_body(REQ_POST, LOCATION_TYPES_V5_URL, json_body);
+}
+
+static int location_type_request(enum ReqType method, const char *url, const char *body, bool collection)
+{
+    int result = bearer_request_format(method, url, body, true, STRICT_2XX_JSON);
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse();
+    json_object *field = NULL;
+    const char *message = NULL;
+    if (!json_object_is_type(reply, json_type_object))
+        message = "Expected a location type response object";
+    else if (collection && (!json_object_object_get_ex(reply, "data", &field) || !json_object_is_type(field, json_type_array)))
+        message = "Expected a location type collection with a data array";
+    else if (method == REQ_DELETE && (!json_object_object_get_ex(reply, "status", &field) || !json_object_is_type(field, json_type_boolean)))
+        message = "Expected a boolean location type deletion status";
+    if (message) {
+        json_object_put(current_response.m_json_resp);
+        current_response.m_json_resp = NULL;
+        setCurrentResponse(ERR_JSON, message, strlen(message));
+        return ERR_JSON;
+    }
+    return 0;
+}
+
+static int location_type_item(enum ReqType method, const char *id, const char *body)
+{
+    if (!valid_path_id(id) || !id[strspn(id, " \t\r\n\v\f")])
+        return ERR_PARAM;
+    char *encoded = curl_easy_escape(curl, id, 0);
+    if (!encoded)
+        return ERR_CURL;
+    char *url = curl_maprintf(LOCATION_TYPES_V5_URL "/%s", encoded);
+    curl_free(encoded);
+    if (!url)
+        return ERR_CURL;
+    int result = location_type_request(method, url, body, false);
+    curl_free(url);
+    return result;
+}
+
+int list_location_types_v5(void)
+{
+    return location_type_request(REQ_GET, LOCATION_TYPES_V5_URL, NULL, true);
+}
+
+int get_location_type_v5(const char *id)
+{
+    return location_type_item(REQ_GET, id, NULL);
+}
+
+int update_location_type_v5(const char *id, const char *json_body)
+{
+    int result = validate_object_body(json_body, "name");
+    if (result)
+        return result;
+    return location_type_item(REQ_PUT, id, json_body);
+}
+
+int delete_location_type_v5(const char *id)
+{
+    return location_type_item(REQ_DELETE, id, "{}");
 }
 
 /* ADDRESS BOOK */
@@ -4893,7 +4962,7 @@ static int customer_item_request(enum ReqType method, const char *customer_id, c
 
 int create_customer_v5(const char *json_body)
 {
-    int result = validate_object_body(json_body);
+    int result = validate_object_body(json_body, NULL);
     if (result)
         return result;
     return bearer_request_format(REQ_POST, CUSTOMERS_V5_URL, json_body, true, CUSTOMER_RESPONSE);
@@ -4906,7 +4975,7 @@ int get_customer_v5(const char *customer_id)
 
 int update_customer_v5(const char *customer_id, const char *json_body)
 {
-    int result = validate_object_body(json_body);
+    int result = validate_object_body(json_body, NULL);
     if (result)
         return result;
     return customer_item_request(REQ_PUT, customer_id, json_body);
