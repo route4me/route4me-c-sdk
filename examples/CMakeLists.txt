@@ -98,6 +98,9 @@ TARGET_LINK_LIBRARIES(PodWorkflows route4me)
 ADD_EXECUTABLE(RouteBreaks RouteBreaks.c)
 TARGET_LINK_LIBRARIES(RouteBreaks route4me)
 
+ADD_EXECUTABLE(ExportRouteV5 ExportRouteV5.c)
+TARGET_LINK_LIBRARIES(ExportRouteV5 route4me)
+
 ADD_EXECUTABLE(CustomNoteTypes CustomNoteTypes.c)
 TARGET_LINK_LIBRARIES(CustomNoteTypes route4me)
 

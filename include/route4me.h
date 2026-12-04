@@ -373,6 +373,22 @@ int merge_routes(const char* route_ids, const char* depot_address, struct MapPoi
  * of at least two nonempty string IDs in merge order. */
 int merge_routes_by_ids(json_object *route_ids);
 
+/** V5 export form options. NULL format selects "csv". NULL all_custom_fields
+ * selects 1 (true), or point it to 0 or 1. Column names are borrowed and
+ * may repeat. Their order is preserved. */
+struct RouteExportOptions {
+    const char *format;
+    const int *all_custom_fields;
+    const char *const *columns;
+    size_t column_count;
+};
+
+/** Export one route using its ID and the configured key. Pass NULL options
+ * for CSV with all custom fields. On success read exactly *length bytes from
+ * getRawResponse() before the next request or cleanUp(). An export may be
+ * empty or contain zero bytes. length is required and is reset on error. */
+int export_route_v5(const char *route_id, const struct RouteExportOptions *options, size_t *length);
+
 /** \brief Share route
 * \param route_id route ID
 * \param email - send route data there
