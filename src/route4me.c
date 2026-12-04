@@ -2346,7 +2346,7 @@ int remove_address_book_contacts_v4(json_object *address_ids)
         return ERR_PARAM;
     for (size_t i = 0; i < count; ++i) {
         json_object *id = json_object_array_get_idx(address_ids, i);
-        if (!json_object_is_type(id, json_type_string) || json_object_get_string_len(id) == 0)
+        if (json_object_get_string_len(id) == 0)
             return ERR_PARAM;
     }
 
