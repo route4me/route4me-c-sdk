@@ -195,7 +195,7 @@ static const char *json_payload(json_object *body)
 }
 
 enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON, ACCOUNT_REGISTRATION_RESPONSE,
-                       WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE };
+                       WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE, BARCODE_RESPONSE };
 
 static const char *response_status_error(enum response_format format)
 {
@@ -203,6 +203,7 @@ static const char *response_status_error(enum response_format format)
         case DEVICE_LICENSE_RESPONSE: return "Device license request returned an unsuccessful HTTP status";
         case USER_LICENSE_RESPONSE: return "User license request returned an unsuccessful HTTP status";
         case ACCOUNT_REGISTRATION_RESPONSE: return "Account registration returned an unsuccessful HTTP status";
+        case BARCODE_RESPONSE: return "Address barcode request returned an unsuccessful HTTP status";
         case WEBINAR_FORM_RESPONSE:
         case WEBINAR_JSON_RESPONSE: return "Webinar registration returned an unsuccessful HTTP status";
         default: return NULL;
@@ -322,7 +323,8 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
     if (status_error) {
         long http_code = 0L;
         if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code) != CURLE_OK ||
-            (format == WEBINAR_JSON_RESPONSE ? http_code != 200 : (http_code < 200 || http_code >= 400))) {
+            (format == WEBINAR_JSON_RESPONSE ? http_code != 200 :
+             (http_code < 200 || http_code >= (format == BARCODE_RESPONSE ? 300 : 400)))) {
             free(chunk.memory);
             cleanCurrentResponse();
             setCurrentResponse(ERR_CURL_RESP, status_error, strlen(status_error));
@@ -362,7 +364,9 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             json_object_put(object);
         }
         json_tokener_free(tokener);
-        if (status_error && format != WEBINAR_JSON_RESPONSE)
+        if (format == BARCODE_RESPONSE && method == REQ_POST && chunk.size == 0)
+            return CURLE_OK;
+        if (status_error && format != WEBINAR_JSON_RESPONSE && format != BARCODE_RESPONSE)
             return CURLE_OK;
         setCurrentResponse(ERR_JSON, szParseError, sizeof(szParseError) - 1);
         return ERR_JSON;
@@ -1407,6 +1411,52 @@ int add_route_notes(const char *route_id, const char *destination_id, const char
     json_object_put(props);
     json_object_put(body);
     return result;
+}
+
+static int address_barcodes_request(enum AddressBarcodeAuthentication auth,
+                                    const struct AddressBarcodeQuery *query, const char *body)
+{
+    static const char endpoint[] = "https://wh.route4me.com/modules/api/v5.0/address-barcodes";
+    if ((auth != BARCODE_QUERY_KEY && auth != BARCODE_BEARER) || !*m_key)
+        return ERR_PARAM;
+    char *url = auth == BARCODE_BEARER ? curl_maprintf("%s", endpoint) : url_with_api_key(endpoint, NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (query) {
+        char destination[32], limit[16];
+        if (query->route_destination_id)
+            snprintf(destination, sizeof(destination), "%" PRId64, *query->route_destination_id);
+        if (query->limit)
+            snprintf(limit, sizeof(limit), "%" PRIu32, *query->limit);
+        const char *cursor = query->cursor;
+        if (auth == BARCODE_QUERY_KEY && str_empty(cursor))
+            cursor = NULL;
+        if (!append_query_filter(&url, "route_id", query->route_id) ||
+            !append_query_filter(&url, "route_destination_id", query->route_destination_id ? destination : NULL) ||
+            !append_query_filter(&url, "limit", query->limit ? limit : NULL) ||
+            !append_query_filter(&url, "cursor", cursor))
+            goto done;
+    }
+    enum ReqType method = body ? REQ_POST : REQ_GET;
+    result = auth == BARCODE_BEARER ?
+        bearer_request_format(method, url, body, true, BARCODE_RESPONSE) :
+        request_json_url(method, url, body, BARCODE_RESPONSE, true);
+done:
+    curl_free(url);
+    return result;
+}
+
+int get_address_barcodes_v5(enum AddressBarcodeAuthentication auth, const struct AddressBarcodeQuery *query)
+{
+    return address_barcodes_request(auth, query, NULL);
+}
+
+int save_address_barcodes_v5(enum AddressBarcodeAuthentication auth, const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return address_barcodes_request(auth, NULL, json_body);
 }
 
 int get_route_notes(const char *route_id, const char *destination_id)
