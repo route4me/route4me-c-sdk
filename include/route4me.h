@@ -715,6 +715,16 @@ int batch_geocoding(const char *addresses, const char *format);
 */
 int reverse_geocoding(const char *addresses, const char *format);
 
+/** Geocode one nonempty address in JSON format. Pass NULL to omit detailed,
+ * 0 for a simple coordinates object, or 1 for an array of detailed matches.
+ */
+int geocode_address(const char *address, const int *detailed);
+
+/** Return autocomplete suggestions for a nonempty address query. Use 0 or 1
+ * for each flag to include address-book contacts and orders respectively.
+ */
+int autocomplete_address(const char *address, int include_address_book, int include_orders);
+
 /** \brief Get street address
  * \param seqno
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.

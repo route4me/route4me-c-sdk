@@ -146,6 +146,9 @@ TARGET_LINK_LIBRARIES(RapidStreetSearch route4me)
 ADD_EXECUTABLE(BatchGeocoder BatchGeocoder.c)
 TARGET_LINK_LIBRARIES(BatchGeocoder route4me)
 
+ADD_EXECUTABLE(AddressLookup AddressLookup.c)
+TARGET_LINK_LIBRARIES(AddressLookup route4me)
+
 ADD_EXECUTABLE(ReverseGeocoder ReverseGeocoder.c)
 TARGET_LINK_LIBRARIES(ReverseGeocoder route4me)
 
