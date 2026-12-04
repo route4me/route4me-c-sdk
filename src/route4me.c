@@ -2828,13 +2828,83 @@ int remove_territory(const char *id)
     return request(REQ_DELETE, TERRITORY_HOST, props, NULL, NULL);
 }
 
+static int request_v5_json(enum ReqType method, const char *endpoint, const char *id, const char *body)
+{
+    char *url = url_with_api_key(endpoint, id, "?");
+    int result = request_json_url(method, url, body, STRICT_JSON, true);
+    curl_free(url);
+    return result;
+}
+
 static int request_v5_json_body(enum ReqType method, const char *endpoint, const char *json_body)
 {
     if (str_empty(json_body))
         return ERR_PARAM;
-    char *url = url_with_api_key(endpoint, NULL, "?");
-    int result = request_json_url(method, url, json_body, STRICT_JSON, true);
-    curl_free(url);
+    return request_v5_json(method, endpoint, NULL, json_body);
+}
+
+#define OPTIMIZATION_PROFILES_URL "https://wh.route4me.com/modules/api/v5.0/optimization-profiles"
+
+int list_optimization_profiles_v5(void)
+{
+    return request_v5_json(REQ_GET, OPTIMIZATION_PROFILES_URL "/data-list", NULL, NULL);
+}
+
+int create_optimization_profile_v5(const char *json_body)
+{
+    return request_v5_json_body(REQ_POST, OPTIMIZATION_PROFILES_URL, json_body);
+}
+
+static int optimization_profile_item(enum ReqType method, const char *profile_id, const char *body)
+{
+    if (!valid_path_id(profile_id))
+        return ERR_PARAM;
+    return request_v5_json(method, OPTIMIZATION_PROFILES_URL "/", profile_id, body);
+}
+
+int get_optimization_profile_v5(const char *profile_id)
+{
+    return optimization_profile_item(REQ_GET, profile_id, NULL);
+}
+
+int update_optimization_profile_v5(const char *profile_id, const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return optimization_profile_item(REQ_PUT, profile_id, json_body);
+}
+
+int delete_optimization_profile_v5(const char *profile_id)
+{
+    return optimization_profile_item(REQ_DELETE, profile_id, NULL);
+}
+
+int save_optimization_profile_entities_v5(const char *json_body)
+{
+    return request_v5_json_body(REQ_POST, OPTIMIZATION_PROFILES_URL "/save-entities", json_body);
+}
+
+int delete_optimization_profile_entities_v5(const char *json_body)
+{
+    return request_v5_json_body(REQ_POST, OPTIMIZATION_PROFILES_URL "/delete-entities", json_body);
+}
+
+int assign_optimization_profile_to_order_group_v5(const char *group_id, const char *profile_id)
+{
+    if (str_empty(group_id) || str_empty(profile_id))
+        return ERR_PARAM;
+    json_object *body = json_object_new_object();
+    if (!body)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (add_json_member(body, "group_id", json_object_new_string(group_id)) &&
+        add_json_member(body, "optimization_profile_id", json_object_new_string(profile_id))) {
+        const char *payload = json_payload(body);
+        if (payload)
+            result = request_v5_json(REQ_POST, "https://wh.route4me.com/modules/api/v5.0/orders/aggregation/"
+                                     "assign-optimization-profile", NULL, payload);
+    }
+    json_object_put(body);
     return result;
 }
 
