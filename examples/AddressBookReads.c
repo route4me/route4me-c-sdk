@@ -41,6 +41,29 @@ done:
     return result;
 }
 
+static int submit_job(const char *operation, const char *authentication, const char *body)
+{
+    static const struct { const char *name; enum AddressBookJobOperation value; } operations[] = {
+        {"export-ids", ADDRESS_BOOK_EXPORT_IDS}, {"export-area-ids", ADDRESS_BOOK_EXPORT_AREA_IDS},
+        {"export-areas", ADDRESS_BOOK_EXPORT_AREAS}, {"update-areas", ADDRESS_BOOK_UPDATE_AREAS}
+    };
+    if (strcmp(authentication, "key") && strcmp(authentication, "bearer"))
+        return ERR_PARAM;
+    enum AddressJobAuth auth = !strcmp(authentication, "key") ? ADDRESS_JOB_QUERY_KEY : ADDRESS_JOB_BEARER;
+    for (size_t i = 0; i < sizeof(operations) / sizeof(operations[0]); ++i) {
+        if (strcmp(operation, operations[i].name))
+            continue;
+        struct AddressBookJobResult job;
+        int result = submit_address_book_job_v5(operations[i].value, auth, body, &job);
+        if (job.http_status)
+            fprintf(stderr, "HTTP %ld\n", job.http_status);
+        if (job.location)
+            fprintf(stderr, "Location: %s\n", job.location);
+        return result;
+    }
+    return ERR_PARAM;
+}
+
 int main(int argc, char **argv)
 {
     char *key = getenv("ROUTE4ME_API_KEY");
@@ -117,6 +140,8 @@ int main(int argc, char **argv)
         result = remove_address_book_contacts_by_areas_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "export-by-area-ids"))
         result = export_address_book_by_area_ids_v5(argv[2]);
+    else if (argc == 5 && !strcmp(argv[1], "submit"))
+        result = submit_job(argv[2], argv[3], argv[4]);
     else if (argc == 3 && !strcmp(argv[1], "export-by-areas"))
         result = export_address_book_by_areas_v5(argv[2]);
 
@@ -131,6 +156,7 @@ int main(int argc, char **argv)
               "       AddressBookReads batch-remove CONTACT_ID [CONTACT_ID ...]\n"
               "       AddressBookReads add-for-member-v4 MEMBER_ID JSON | update-address ADDRESS_ID JSON | remove-by-areas JSON\n"
               "       AddressBookReads export-by-area-ids JSON | export-by-areas JSON\n"
+              "       AddressBookReads submit export-ids|export-area-ids|export-areas|update-areas key|bearer JSON\n"
               "For batch creation use a data array. For batch updates use address_ids and shared changes.\n", stderr);
     else if (result)
         fprintf(stderr, "Address book request failed (SDK error %d).\n", result);
