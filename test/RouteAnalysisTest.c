@@ -14,6 +14,7 @@
 #define XLS_ACCEPT "Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 static const char *path, *query, *expected_accept, *url;
+static const char *method, *expected_method;
 static const char *reply;
 static size_t reply_size;
 static long http_status;
@@ -26,6 +27,7 @@ static void expect(const char *endpoint, const char *fields, const char *header,
                    const char *data, size_t size, long status)
 {
     path = endpoint;
+    method = expected_method = "GET";
     query = fields;
     expected_accept = header;
     reply = data;
@@ -80,8 +82,8 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
         case CURLOPT_HTTPHEADER: headers = va_arg(args, struct curl_slist *); break;
         case CURLOPT_WRITEFUNCTION: writer = va_arg(args, curl_write_callback); break;
         case CURLOPT_WRITEDATA: writer_data = va_arg(args, void *); break;
-        case CURLOPT_POST: case CURLOPT_POSTFIELDS: case CURLOPT_MIMEPOST:
-        case CURLOPT_CUSTOMREQUEST: mismatch = 1; break;
+        case CURLOPT_CUSTOMREQUEST: method = va_arg(args, const char *); break;
+        case CURLOPT_POST: case CURLOPT_POSTFIELDS: case CURLOPT_MIMEPOST: mismatch = 1; break;
         default: break;
     }
     va_end(args);
@@ -94,7 +96,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     ++transfers;
     int headers_match = expected_accept ? headers && headers->data &&
                         !strcmp(headers->data, expected_accept) && !headers->next : !headers;
-    if (!matches_url() || !headers_match || !writer) {
+    if (!matches_url() || !headers_match || !writer || !method || strcmp(method, expected_method)) {
         mismatch = 1;
         return CURLE_OK;
     }
@@ -132,7 +134,13 @@ static void expect_depot_read(const char *endpoint, const char *fields, const ch
     expect(endpoint, fields, NULL, response, strlen(response), status);
 }
 
-static int check_depot_job_reads(void)
+static void expect_depot_delete(const char *endpoint, const char *response, long status)
+{
+    expect(endpoint, KEY, NULL, response, strlen(response), status);
+    expected_method = "DELETE";
+}
+
+static int check_depot_api(void)
 {
     int result = 0;
     const char id[] = "job /&+";
@@ -176,9 +184,24 @@ static int check_depot_job_reads(void)
     CHECK(get_depot_routes(id) == 0 && matched() && !getErrorCode());
     CHECK(json_object_object_get_ex(getJSONResponse(), "routes", &field) && !json_object_array_length(field));
 
+    expect_depot_delete(job_url, "", 204);
+    CHECK(delete_depot_job(id) == 0 && matched() && !getJSONResponse());
+    CHECK(getRawResponse() && !*getRawResponse() && !getErrorCode());
+    expect_depot_delete(job_url, "", 200);
+    CHECK(delete_depot_job(id) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_depot_delete(job_url, "{}", 204);
+    CHECK(delete_depot_job(id) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_depot_delete(job_url, "{\"error\":\"job missing\"}", 404);
+    CHECK(delete_depot_job(id) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_depot_read(job_url, KEY, jobs, 200);
+    CHECK(get_depot_job(id, NULL) == 0 && matched() && !getErrorCode());
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 1);
+
     expect(NULL, NULL, NULL, NULL, 0, 0);
     CHECK(get_depot_job(NULL, NULL) == ERR_PARAM && get_depot_job("..", NULL) == ERR_PARAM);
     CHECK(get_depot_job(id, "") == ERR_PARAM && get_depot_routes("") == ERR_PARAM && get_depot_routes(".") == ERR_PARAM);
+    CHECK(delete_depot_job(NULL) == ERR_PARAM && delete_depot_job("") == ERR_PARAM);
+    CHECK(delete_depot_job(".") == ERR_PARAM && delete_depot_job("..") == ERR_PARAM);
     CHECK(!transfers);
 done:
     return result;
@@ -201,12 +224,12 @@ int main(void)
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL, 0, 0);
     CHECK(list_depot_jobs() == ERR_PARAM && get_depot_job("job", NULL) == ERR_PARAM &&
-          get_depot_routes("job") == ERR_PARAM && !transfers);
+          get_depot_routes("job") == ERR_PARAM && delete_depot_job("job") == ERR_PARAM && !transfers);
     expect_depot_read(DEPOT_DOCS, NULL, "{\"swagger\":\"2.0\",\"paths\":{}}", 200);
     CHECK(get_depot_docs() == 0 && matched());
     cleanUp();
     init(key, 0);
-    CHECK(check_depot_job_reads() == 0);
+    CHECK(check_depot_api() == 0);
 
     expect(OA "monitoring", KEY "&start=0&length=10&ts_from=0&ts_to=4294967400",
            JSON_ACCEPT, json, sizeof(json) - 1, 200);
