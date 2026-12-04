@@ -1315,6 +1315,22 @@ int list_oa_depots(const char *algo_id, int64_t member_id);
  * contains data and metadata objects. */
 int get_oa_depot(const char *depot_id);
 
+/** List job summaries from the depot service using the configured API key.
+ * The JSON response is an array of job objects, which may be empty. */
+int list_depot_jobs(void);
+
+/** Read the depot service's job summary array for an ID. Pass NULL to omit
+ * page or a nonempty page string. The ID is encoded as a single path segment
+ * and must be nonempty and different from "." and "..". */
+int get_depot_job(const char *id, const char *page);
+
+/** Read routes for a depot ID using the configured API key. The JSON object
+ * contains a routes array. The ID follows the same rules as get_depot_job. */
+int get_depot_routes(const char *id);
+
+/** Read the depot service's public Swagger JSON document without a credential. */
+int get_depot_docs(void);
+
 /** Optional sections of OA analysis reports and summaries. NULL omits a flag.
  * Point a field to 0 or 1 to explicitly exclude or include that section. */
 struct OaAnalysisSections {
