@@ -74,6 +74,13 @@ static void release_fixtures(void)
 {
     free(large_source); free(first); available=0; large_source=first=final=NULL;
 }
+
+static bool has_tag(json_object *object, int tag)
+{
+    json_object *value = NULL;
+    return object && json_object_object_get_ex(object, "tag", &value) &&
+           json_object_get_int(value) == tag;
+}
 #ifdef ORDINARY_RSS
 static bool snapshot_receipt;
 static const char *rss_case;
