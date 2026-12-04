@@ -318,6 +318,15 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
                 json_tokener_get_parse_end(tokener) >= chunk.size) {
                 current_response.m_json_resp = object;
                 json_tokener_free(tokener);
+                if (method == REQ_GET && format == STRICT_JSON) {
+                    size_t used = chunk.size + 1;
+                    size_t spare = chunk.capacity - used;
+                    if (spare >= 64UL * 1024 && spare >= used / 2 + used % 2) {
+                        char *smaller = realloc(chunk.memory, used);
+                        if (smaller)
+                            current_response.m_raw_resp = smaller;
+                    }
+                }
                 return CURLE_OK;
             }
             json_object_put(object);
