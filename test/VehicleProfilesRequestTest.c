@@ -201,6 +201,19 @@ int main(void)
     CHECK(update_vehicle_capacity_profile_v5(id, NULL) == ERR_PARAM && transfers == 0);
 
     const char vehicle[] = "{ \"vehicle_alias\" : \"Van A\" }\n";
+    const char php_create[] = "{ \"vehicle_name\": \"Van 4\", \"vehicle_alias\": \"West\" }\n";
+    const char php_url[] = "https://api.route4me.com/api.v4/vehicle.php";
+    const char php_reply[] = "{\"status\":true,\"vehicle_guid\":\"vehicle-4\",\"new\":true}";
+    expect(php_url, "POST", plain, 1, php_create, php_reply);
+    CHECK(create_vehicle_v4(php_create) == 0 && matched());
+    json_object *guid = NULL, *created = NULL, *status = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "vehicle_guid", &guid) &&
+          !strcmp(json_object_get_string(guid), "vehicle-4"));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "new", &created) && json_object_get_boolean(created));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &status) && json_object_get_boolean(status));
+    expect(php_url, "POST", plain, 1, php_create, "{} trailing");
+    CHECK(create_vehicle_v4(php_create) == ERR_JSON && !mismatch && transfers == 1 &&
+          !getJSONResponse() && getRawResponse() && !strcmp(getRawResponse(), reply));
     const char legacy_item[] = LEGACY_VEHICLES "/id%2F7%20%26%23";
     const char legacy_record[] = "{\"vehicle_id\":\"id/7 &#\",\"vehicle_alias\":\"Van A\",\"is_deleted\":false}";
     const char legacy_change[] = "{ \"vehicle_id\" : \"id/7 &#\", \"vehicle_alias\" : \"Van B\" }\n";
@@ -345,6 +358,7 @@ int main(void)
     expect(NULL, NULL, NULL, 0, NULL, NULL);
     CHECK(create_vehicle_v5(NULL) == ERR_PARAM && create_vehicle_v5("") == ERR_PARAM);
     CHECK(create_legacy_vehicle(NULL) == ERR_PARAM && create_legacy_vehicle("") == ERR_PARAM);
+    CHECK(create_vehicle_v4(NULL) == ERR_PARAM && create_vehicle_v4("") == ERR_PARAM);
     CHECK(update_legacy_vehicle(id, NULL) == ERR_PARAM && update_legacy_vehicle(id, "") == ERR_PARAM);
     CHECK(update_vehicle_v5(id, NULL) == ERR_PARAM && update_vehicle_v5(id, "") == ERR_PARAM);
     CHECK(search_vehicles_v5(NULL) == ERR_PARAM && search_vehicles_v5("") == ERR_PARAM);
