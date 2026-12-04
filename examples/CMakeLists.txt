@@ -134,6 +134,9 @@ TARGET_LINK_LIBRARIES(GetAllUsers route4me)
 ADD_EXECUTABLE(AccountTeamReads AccountTeamReads.c)
 TARGET_LINK_LIBRARIES(AccountTeamReads route4me)
 
+ADD_EXECUTABLE(ListDrivers ListDrivers.c)
+TARGET_LINK_LIBRARIES(ListDrivers route4me)
+
 ADD_EXECUTABLE(TeamUserWrites TeamUserWrites.c)
 TARGET_LINK_LIBRARIES(TeamUserWrites route4me)
 

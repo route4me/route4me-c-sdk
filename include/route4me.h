@@ -657,6 +657,10 @@ int get_all_users(void);
 /** Read V4 account users. The response object contains results and total. */
 int list_users_v4(void);
 
+/** Read the configured account's driver directory. The response getters
+ * expose a JSON array with driver_id, driver_alias and driver_email fields. */
+int list_drivers(void);
+
 /** Read one V4 user by positive member ID. The response getters expose the member object. */
 int get_user_v4(int64_t member_id);
 

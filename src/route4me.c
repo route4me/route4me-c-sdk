@@ -1926,6 +1926,12 @@ int list_users_v4(void)
     return request_with_api_key(REQ_GET, USERS_V4_URL, NULL, "?", NULL);
 }
 
+int list_drivers(void)
+{
+    return get_json_with_api_key_2xx("https://api.route4me.com/api/drivers/view_drivers.php",
+                                    "Driver directory request returned an unsuccessful HTTP status");
+}
+
 int get_user_v4(int64_t member_id)
 {
     if (member_id <= 0)
