@@ -252,6 +252,12 @@ int get_routes_v5(const json_object *query, const char *json_filters);
  * use the configured API key as a bearer token. */
 int get_route_custom_data_v5(const char *route_id);
 
+/** Update one route's custom data with bearer authentication. Supply a
+ * 32-digit hexadecimal route ID and a caller-owned JSON object of string
+ * values. The request sends the object verbatim, including an empty object.
+ * The response getters expose the full returned custom data map. */
+int update_route_custom_data_v5(const char *route_id, const char *json_body);
+
 /** Read custom data for multiple routes. Supply a nonempty, borrowed array
  * of strings. The request preserves their order and duplicates. The full
  * response contains a data object mapping route IDs to custom data objects. */
