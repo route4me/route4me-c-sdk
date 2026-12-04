@@ -1819,12 +1819,40 @@ int delete_vehicle_profile(const char *id)
 }
 
 #define VEHICLES_V5_URL "https://wh.route4me.com/modules/api/v5.0/vehicles"
+#define LEGACY_VEHICLES_URL "https://wh.route4me.com/modules/api/vehicles"
 
 static int post_vehicle_json(const char *endpoint, const char *body)
 {
     if (str_empty(body))
         return ERR_PARAM;
     return request_with_api_key(REQ_POST, endpoint, NULL, "?", body);
+}
+
+int create_legacy_vehicle(const char *json_body)
+{
+    return post_vehicle_json(LEGACY_VEHICLES_URL, json_body);
+}
+
+static int legacy_vehicle_item(enum ReqType method, const char *vehicle_id, const char *body)
+{
+    if (!valid_path_id(vehicle_id) || (method == REQ_PUT && str_empty(body)))
+        return ERR_PARAM;
+    return request_with_api_key(method, LEGACY_VEHICLES_URL "/", vehicle_id, "?", body);
+}
+
+int get_legacy_vehicle(const char *vehicle_id)
+{
+    return legacy_vehicle_item(REQ_GET, vehicle_id, NULL);
+}
+
+int update_legacy_vehicle(const char *vehicle_id, const char *json_body)
+{
+    return legacy_vehicle_item(REQ_PUT, vehicle_id, json_body);
+}
+
+int delete_legacy_vehicle(const char *vehicle_id)
+{
+    return legacy_vehicle_item(REQ_DELETE, vehicle_id, NULL);
 }
 
 int create_vehicle_v5(const char *json_body)

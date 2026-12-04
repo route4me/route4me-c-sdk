@@ -8,6 +8,7 @@
 #define ITEM COLLECTION "/id%2F7%20%26%23"
 #define CAPACITY "https://wh.route4me.com/modules/api/v5.0/vehicle-capacity-profiles"
 #define VEHICLES "https://wh.route4me.com/modules/api/v5.0/vehicles"
+#define LEGACY_VEHICLES "https://wh.route4me.com/modules/api/vehicles"
 
 static const char *url, *verb, *body, *expected_endpoint, *expected_verb, *expected_body, *reply;
 static const char *const *fields;
@@ -200,6 +201,29 @@ int main(void)
     CHECK(update_vehicle_capacity_profile_v5(id, NULL) == ERR_PARAM && transfers == 0);
 
     const char vehicle[] = "{ \"vehicle_alias\" : \"Van A\" }\n";
+    const char legacy_item[] = LEGACY_VEHICLES "/id%2F7%20%26%23";
+    const char legacy_record[] = "{\"vehicle_id\":\"id/7 &#\",\"vehicle_alias\":\"Van A\",\"is_deleted\":false}";
+    const char legacy_change[] = "{ \"vehicle_id\" : \"id/7 &#\", \"vehicle_alias\" : \"Van B\" }\n";
+    const char legacy_updated[] = "{\"vehicle_id\":\"id/7 &#\",\"vehicle_alias\":\"Van B\"}";
+    expect(LEGACY_VEHICLES, "POST", plain, 1, vehicle, legacy_record);
+    CHECK(create_legacy_vehicle(vehicle) == 0 && matched());
+    expect(legacy_item, "GET", plain, 1, NULL, legacy_record);
+    CHECK(get_legacy_vehicle(id) == 0 && matched());
+    expect(legacy_item, "PUT", plain, 1, legacy_change, legacy_updated);
+    CHECK(update_legacy_vehicle(id, legacy_change) == 0 && matched());
+    const char alias_only[] = "{\"vehicle_alias\":\"Van B\"}";
+    expect(legacy_item, "PUT", plain, 1, alias_only, legacy_updated);
+    CHECK(update_legacy_vehicle(id, alias_only) == 0 && matched());
+    json_object *legacy_alias = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "vehicle_alias", &legacy_alias) &&
+          !strcmp(json_object_get_string(legacy_alias), "Van B"));
+    expect(legacy_item, "DELETE", plain, 1, NULL, "{\"vehicle_id\":\"id/7 &#\",\"is_deleted\":true}");
+    CHECK(delete_legacy_vehicle(id) == 0 && matched());
+    json_object *deleted = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "is_deleted", &deleted) && json_object_get_boolean(deleted));
+    expect(legacy_item, "GET", plain, 1, NULL, "{} trailing");
+    CHECK(get_legacy_vehicle(id) == ERR_JSON && !mismatch && transfers == 1 && !getJSONResponse() &&
+          getRawResponse() && !strcmp(getRawResponse(), reply));
     const char vehicle_patch[] = "{ \"vehicle_alias\" : \"West & North\" }\n";
     const char search[] = "{\"vehicle_ids\":[\"v1\"],\"lat\":41.1,\"lng\":-72.1}";
     const char assignment[] = "{\"vehicle_id\":\"v1\",\"assigned_member_id\":7,\"expires_at\":1900000000}";
@@ -320,6 +344,8 @@ int main(void)
 
     expect(NULL, NULL, NULL, 0, NULL, NULL);
     CHECK(create_vehicle_v5(NULL) == ERR_PARAM && create_vehicle_v5("") == ERR_PARAM);
+    CHECK(create_legacy_vehicle(NULL) == ERR_PARAM && create_legacy_vehicle("") == ERR_PARAM);
+    CHECK(update_legacy_vehicle(id, NULL) == ERR_PARAM && update_legacy_vehicle(id, "") == ERR_PARAM);
     CHECK(update_vehicle_v5(id, NULL) == ERR_PARAM && update_vehicle_v5(id, "") == ERR_PARAM);
     CHECK(search_vehicles_v5(NULL) == ERR_PARAM && search_vehicles_v5("") == ERR_PARAM);
     CHECK(bulk_update_vehicles_v5(NULL) == ERR_PARAM && bulk_update_vehicles_v5("") == ERR_PARAM);
@@ -348,6 +374,9 @@ int main(void)
     const char *invalid_ids[] = {NULL, "", ".", ".."};
     for (size_t i = 0; i < sizeof(invalid_ids) / sizeof(invalid_ids[0]); ++i) {
         CHECK(get_vehicle_v5(invalid_ids[i]) == ERR_PARAM);
+        CHECK(get_legacy_vehicle(invalid_ids[i]) == ERR_PARAM);
+        CHECK(update_legacy_vehicle(invalid_ids[i], vehicle) == ERR_PARAM);
+        CHECK(delete_legacy_vehicle(invalid_ids[i]) == ERR_PARAM);
         CHECK(update_vehicle_v5(invalid_ids[i], vehicle_patch) == ERR_PARAM);
         CHECK(delete_vehicle_v5(invalid_ids[i]) == ERR_PARAM);
         CHECK(get_vehicle_job_status(invalid_ids[i]) == ERR_PARAM);

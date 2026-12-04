@@ -856,6 +856,22 @@ int remove_config(const char *key);
 */
 int get_vehicles(const struct Limit* pLimit);
 
+/** Create a vehicle in the legacy /modules/api/vehicles collection using a JSON object.
+ * The vehicle returned by each legacy operation is available via the response getters.
+ */
+int create_legacy_vehicle(const char *json_body);
+
+/** Read one legacy vehicle. The ID is encoded as a single path segment. */
+int get_legacy_vehicle(const char *vehicle_id);
+
+/** PUT the caller's JSON vehicle fields to the legacy item URL. The path
+ * argument identifies the vehicle. The caller's JSON bytes are preserved.
+ */
+int update_legacy_vehicle(const char *vehicle_id, const char *json_body);
+
+/** Delete one legacy vehicle by ID. The service returns a vehicle object. */
+int delete_legacy_vehicle(const char *vehicle_id);
+
 /** Create a V5 vehicle from a JSON object. Read results with the SDK response getters. */
 int create_vehicle_v5(const char *json_body);
 
