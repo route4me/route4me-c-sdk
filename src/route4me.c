@@ -2197,6 +2197,38 @@ int batch_update_address_book_contacts_v5(const char *json_body)
     return request_with_api_key(REQ_PUT, V5_ADDRESSES_URL "/batch-update", NULL, "?", json_body);
 }
 
+int get_address_book_depots_v5(void)
+{
+    return request_with_api_key(REQ_GET, V5_ADDRESSES_URL "/depots", NULL, "?", NULL);
+}
+
+int get_address_book_index_v5(const struct AddressBookIndexQuery *query)
+{
+    const char *endpoint = V5_ADDRESSES_URL "/index/all";
+    if (!query)
+        return request_with_api_key(REQ_GET, endpoint, NULL, "?", NULL);
+    if ((query->offset && *query->offset < 0) || (query->limit && *query->limit < 0))
+        return ERR_PARAM;
+
+    char *url = url_with_api_key(endpoint, NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    char offset[sizeof(int) * CHAR_BIT + 1], limit[sizeof(int) * CHAR_BIT + 1];
+    if (query->offset)
+        snprintf(offset, sizeof(offset), "%d", *query->offset);
+    if (query->limit)
+        snprintf(limit, sizeof(limit), "%d", *query->limit);
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "offset", query->offset ? offset : NULL) &&
+        append_query_filter(&url, "limit", query->limit ? limit : NULL) &&
+        append_query_filter(&url, "display", query->display) &&
+        append_query_filter(&url, "fields", query->fields) &&
+        append_query_filter(&url, "query", query->query))
+        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
+    curl_free(url);
+    return result;
+}
+
 int get_address_custom_fields_v5(void)
 {
     return request_with_api_key(REQ_GET, V5_ADDRESSES_URL "/custom-fields", NULL, "?", NULL);

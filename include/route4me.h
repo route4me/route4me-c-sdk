@@ -955,6 +955,25 @@ int batch_create_address_book_contacts_v5(const char *json_body);
  * address_ids and the fields to set on every selected contact. */
 int batch_update_address_book_contacts_v5(const char *json_body);
 
+/** Get V5 address book addresses marked as depots. */
+int get_address_book_depots_v5(void);
+
+/** Optional filters for one V5 address index request. NULL members are omitted.
+ * offset and limit are nonnegative. A pointer to zero sends an explicit zero.
+ * display may be "all", "routed" or "unrouted". fields is a comma-separated list.
+ * query is a search phrase. The caller owns all supplied values. */
+struct AddressBookIndexQuery {
+    const int *offset;
+    const int *limit;
+    const char *display;
+    const char *fields;
+    const char *query;
+};
+
+/** Read a page of V5 address book contacts from /address-book/addresses/index/all.
+ * Pass NULL to omit all filters. Access the reply with getRawResponse or getJSONResponse. */
+int get_address_book_index_v5(const struct AddressBookIndexQuery *query);
+
 /** Get the V5 address book's custom field definitions. */
 int get_address_custom_fields_v5(void);
 
