@@ -101,6 +101,9 @@ TARGET_LINK_LIBRARIES(GetOptimizations route4me)
 ADD_EXECUTABLE(OptimizationCapabilities OptimizationCapabilities.c)
 TARGET_LINK_LIBRARIES(OptimizationCapabilities route4me)
 
+ADD_EXECUTABLE(ChangeHybridOptimizationDepot ChangeHybridOptimizationDepot.c)
+TARGET_LINK_LIBRARIES(ChangeHybridOptimizationDepot route4me)
+
 ADD_EXECUTABLE(RemoveOptimization RemoveOptimization.c)
 TARGET_LINK_LIBRARIES(RemoveOptimization route4me)
 
@@ -190,6 +193,9 @@ TARGET_LINK_LIBRARIES(AddAvoidanceZone route4me)
 
 ADD_EXECUTABLE(GetAvoidanceZone GetAvoidanceZone.c)
 TARGET_LINK_LIBRARIES(GetAvoidanceZone route4me)
+
+ADD_EXECUTABLE(ListAvoidanceZones ListAvoidanceZones.c)
+TARGET_LINK_LIBRARIES(ListAvoidanceZones route4me)
 
 ADD_EXECUTABLE(GetOrder GetOrder.c)
 TARGET_LINK_LIBRARIES(GetOrder route4me)

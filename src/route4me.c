@@ -517,6 +517,21 @@ static int request_with_api_key(enum ReqType method, const char *prefix, const c
     return request_with_api_key_format(method, prefix, id, query_separator, body, STRICT_JSON);
 }
 
+static int get_json_with_api_key_2xx(const char *endpoint, const char *status_error)
+{
+    cleanCurrentResponse();
+    int result = request_with_api_key(REQ_GET, endpoint, NULL, "?", NULL);
+    if (result != 0 && result != ERR_CURL_EMPTY && result != ERR_JSON)
+        return result;
+    long code = 0;
+    if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK || code < 200 || code >= 300) {
+        cleanCurrentResponse();
+        setCurrentResponse(ERR_CURL_RESP, status_error, strlen(status_error));
+        return ERR_CURL_RESP;
+    }
+    return result;
+}
+
 struct form_field {
     const char *name;
     const char *value;
@@ -1643,6 +1658,36 @@ int get_hybrid_optimization(const char *target_date_string, int timezone_offset_
     return optimization_request(REQ_GET, NULL, props, NULL, HYBRID_OPTIMIZATION_URL);
 }
 
+int change_hybrid_optimization_depot(const char *optimization_problem_id, const json_object *new_depots,
+                                     int delete_old_depots)
+{
+    if (str_empty(optimization_problem_id) || !json_object_is_type(new_depots, json_type_array) ||
+        (delete_old_depots != 0 && delete_old_depots != 1))
+        return ERR_PARAM;
+    size_t count = json_object_array_length(new_depots);
+    if (!count)
+        return ERR_PARAM;
+    for (size_t i = 0; i < count; ++i) {
+        if (!json_object_is_type(json_object_array_get_idx(new_depots, i), json_type_object))
+            return ERR_PARAM;
+    }
+
+    json_object *body = json_object_new_object();
+    if (!body)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (add_json_member(body, "optimization_problem_id", json_object_new_string(optimization_problem_id)) &&
+        (!delete_old_depots || add_json_member(body, "delete_old_depots", json_object_new_boolean(1))) &&
+        add_json_member(body, "new_depots", json_object_get((json_object *)new_depots))) {
+        const char *payload = json_object_to_json_string_ext(body, JSON_C_TO_STRING_PLAIN);
+        if (payload)
+            result = request_with_api_key_format(REQ_POST,
+                "https://api.route4me.com/api/change_hybrid_optimization_depot.php", NULL, "?", payload, STRICT_2XX_JSON);
+    }
+    json_object_put(body);
+    return result;
+}
+
 int add_order_to_optimization(const char *id, const char *body, int redirect)
 {
     if (str_empty(id) || str_empty(body) || (redirect != 0 && redirect != 1))
@@ -1911,19 +1956,8 @@ int get_member_capabilities(void)
 
 int get_auth_history_config_v5(void)
 {
-    cleanCurrentResponse();
-    int result = request_with_api_key(REQ_GET, "https://wh.route4me.com/modules/api/v5.0/auth-history/apiconf",
-                                      NULL, "?", NULL);
-    if (result != 0 && result != ERR_CURL_EMPTY && result != ERR_JSON)
-        return result;
-    long code = 0;
-    if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK || code < 200 || code >= 300) {
-        const char message[] = "Account configuration request returned an unsuccessful HTTP status";
-        cleanCurrentResponse();
-        setCurrentResponse(ERR_CURL_RESP, message, sizeof(message) - 1);
-        return ERR_CURL_RESP;
-    }
-    return result;
+    return get_json_with_api_key_2xx("https://wh.route4me.com/modules/api/v5.0/auth-history/apiconf",
+                                    "Account configuration request returned an unsuccessful HTTP status");
 }
 
 static int team_user_request(enum ReqType method, int64_t member_id, const char *body)
@@ -2367,6 +2401,12 @@ int get_avoidance_zones(void)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     return request(REQ_GET, AVOIDANCE_HOST, props, NULL, NULL);
+}
+
+int list_avoidance_zones_v5(void)
+{
+    return get_json_with_api_key_2xx("https://wh.route4me.com/modules/api/v5.0/avoidance",
+                                    "Avoidance zone list returned an unsuccessful HTTP status");
 }
 
 int update_avoidance_zone(const char *id, json_object *body)
