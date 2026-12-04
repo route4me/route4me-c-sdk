@@ -1,5 +1,6 @@
 #include <curl/curl.h>
 #include <route4me.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -159,7 +160,7 @@ static void expect(const char *endpoint, const char *method, const char *const *
 static int captured(void)
 {
     return !mismatch && transfers == 1 && !headers && !owned &&
-           released == (expected_body ? 1 : 0) &&
+           released == (expected_body || expect_bearer || expect_accept ? 1 : 0) &&
            getRawResponse() && !strcmp(getRawResponse(), reply);
 }
 
@@ -348,6 +349,39 @@ int main(void)
         CHECK(json_object_object_get_ex(getJSONResponse(), "order_id", &order_id) &&
               json_object_get_int64(order_id) == INT64_C(7000000000));
     }
+    const char execution_id[] = "0123456789abcdef0123456789abcdef";
+    const char *const execution_query[] = {"lat=12.5", "lng=-73.25", "id=0123456789abcdef0123456789abcdef"};
+    const char *const execution_key[] = {"api_key=test%26demo", "lat=12.5", "lng=-73.25",
+                                         "id=0123456789abcdef0123456789abcdef"};
+    for (int token = 0; token <= 1; ++token) {
+        enum VehicleOrderAuthentication auth = token ? VEHICLE_ORDER_BEARER : VEHICLE_ORDER_QUERY_KEY;
+        const char *const *query = token ? execution_query : execution_key;
+        size_t count = token ? 3 : 4;
+        const int codes[] = {404, 406, 200, 200};
+        const char *const replies[] = {"{\"message\":\"missing\"}", "{\"message\":\"invalid\"}", "{} trailing", order};
+        const int results[] = {ERR_CURL_RESP, ERR_CURL_RESP, ERR_JSON, 0};
+        for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); ++i) {
+            expect(VEHICLES "/execute", "GET", query, count, NULL, replies[i]);
+            expect_bearer = token;
+            expect_accept = 1;
+            response_code = codes[i];
+            CHECK(execute_vehicle_order_at_v5(auth, execution_id, 12.5, -73.25) == results[i] && captured());
+            if (results[i]) {
+                CHECK(!getJSONResponse() && getErrorCode() == results[i]);
+            } else {
+                json_object *order_id = NULL;
+                CHECK(!getErrorCode() && json_object_object_get_ex(getJSONResponse(), "order_id", &order_id));
+                CHECK(json_object_get_int64(order_id) == INT64_C(7000000000));
+            }
+        }
+    }
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(execute_vehicle_order_at_v5(VEHICLE_ORDER_QUERY_KEY, NULL, 0, 0) == ERR_PARAM);
+    CHECK(execute_vehicle_order_at_v5(VEHICLE_ORDER_BEARER, "invalid", 0, 0) == ERR_PARAM);
+    CHECK(execute_vehicle_order_at_v5(VEHICLE_ORDER_QUERY_KEY, execution_id, 91, 0) == ERR_PARAM);
+    CHECK(execute_vehicle_order_at_v5(VEHICLE_ORDER_BEARER, execution_id, NAN, 0) == ERR_PARAM);
+    CHECK(execute_vehicle_order_at_v5(VEHICLE_ORDER_BEARER, execution_id, 0, 181) == ERR_PARAM);
+    CHECK(transfers == 0);
     expect(VEHICLES "/bulk/update", "POST", plain, 1, bulk_changes, "{} trailing");
     CHECK(bulk_update_vehicles_v5(bulk_changes) == ERR_JSON && !mismatch && transfers == 1 &&
           !getJSONResponse() && getRawResponse() && !strcmp(getRawResponse(), reply));

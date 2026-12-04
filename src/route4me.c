@@ -196,7 +196,7 @@ static const char *json_payload(json_object *body)
 
 enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON, ACCOUNT_REGISTRATION_RESPONSE,
                        WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
-                       BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE };
+                       BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE };
 
 static const char *response_status_error(enum response_format format)
 {
@@ -305,13 +305,16 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             }
         }
     }
-    if (format == ACTIVATION_JSON || format == BULK_VEHICLE_ACTION_JSON) {
+    if (format == ACTIVATION_JSON || format == BULK_VEHICLE_ACTION_JSON || format == VEHICLE_ORDER_RESPONSE) {
         long code = 0;
         cleanCurrentResponse();
-        if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK || code < 200 || code >= 300) {
+        if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK || code < 200 || code >= 300 ||
+            (format == VEHICLE_ORDER_RESPONSE && code != 200)) {
             current_response.m_raw_resp = chunk.memory;
             const char *message = format == ACTIVATION_JSON ? "Vehicle activation returned an unsuccessful HTTP status" :
                                                             "Bulk vehicle action returned an unsuccessful HTTP status";
+            if (format == VEHICLE_ORDER_RESPONSE)
+                message = "Vehicle order execution returned an unsuccessful HTTP status";
             setCurrentResponse(ERR_CURL_RESP, message, strlen(message));
             return ERR_CURL_RESP;
         }
@@ -2448,6 +2451,39 @@ int execute_vehicle_order_v5(const char *json_body)
     return post_vehicle_json(VEHICLES_V5_URL "/execute", json_body);
 }
 
+static bool vehicle_uuid(const char *id, size_t length)
+{
+    return length == 32 && strspn(id, "0123456789abcdefABCDEF") == 32;
+}
+
+int execute_vehicle_order_at_v5(enum VehicleOrderAuthentication auth, const char *vehicle_id,
+                                double latitude, double longitude)
+{
+    if ((auth != VEHICLE_ORDER_QUERY_KEY && auth != VEHICLE_ORDER_BEARER) || !*m_key ||
+        !vehicle_id || !vehicle_uuid(vehicle_id, strlen(vehicle_id)) || !(latitude >= -90 && latitude <= 90) ||
+        !(longitude >= -180 && longitude <= 180))
+        return ERR_PARAM;
+
+    const char endpoint[] = VEHICLES_V5_URL "/execute";
+    char *url = auth == VEHICLE_ORDER_QUERY_KEY ?
+        url_with_api_key(endpoint, NULL, "?") : curl_maprintf("%s", endpoint);
+    /* json-c renders decimal coordinates independently of LC_NUMERIC. */
+    json_object *lat = json_object_new_double(latitude), *lng = json_object_new_double(longitude);
+    int result = ERR_CURL;
+    if (url && lat && lng) {
+        const char *lat_text = json_object_get_string(lat), *lng_text = json_object_get_string(lng);
+        if (lat_text && lng_text && append_query_filter(&url, "lat", lat_text) &&
+            append_query_filter(&url, "lng", lng_text) && append_query_filter(&url, "id", vehicle_id))
+            result = auth == VEHICLE_ORDER_QUERY_KEY ?
+                request_json_url(REQ_GET, url, NULL, VEHICLE_ORDER_RESPONSE, true) :
+                bearer_request_format(REQ_GET, url, NULL, true, VEHICLE_ORDER_RESPONSE);
+    }
+    json_object_put(lat);
+    json_object_put(lng);
+    curl_free(url);
+    return result;
+}
+
 int assign_vehicle_to_member_v5(const char *json_body)
 {
     return post_vehicle_json(VEHICLES_V5_URL "/assign", json_body);
@@ -2556,7 +2592,7 @@ static bool valid_bulk_vehicle_ids(const json_object *ids, bool require_uuid)
         const char *text = json_object_get_string(id);
         if (!length || memchr(text, '\0', (size_t)length))
             return false;
-        if (require_uuid && (length != 32 || strspn(text, "0123456789abcdefABCDEF") != 32))
+        if (require_uuid && !vehicle_uuid(text, (size_t)length))
             return false;
     }
     return true;
