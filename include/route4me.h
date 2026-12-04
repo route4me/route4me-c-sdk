@@ -685,6 +685,10 @@ int get_member_capabilities(void);
  * The JSON object contains api_capabilities and api_preferences. */
 int get_auth_history_config_v5(void);
 
+/** Read the configured member's V5 settings. The response getters expose
+ * the complete JSON reply, including the result and data fields. */
+int get_member_configuration_settings_v5(void);
+
 enum DriverReviewAuth { DRIVER_REVIEW_QUERY_KEY, DRIVER_REVIEW_BEARER };
 
 /** Optional V5 driver review filters. NULL strings, zero counts and zero page

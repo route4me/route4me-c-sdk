@@ -2028,6 +2028,12 @@ int get_auth_history_config_v5(void)
                                     "Account configuration request returned an unsuccessful HTTP status");
 }
 
+int get_member_configuration_settings_v5(void)
+{
+    return get_json_with_api_key_2xx("https://wh.route4me.com/modules/api/v5.0/member-configuration-settings",
+                                    "Member configuration settings request returned an unsuccessful HTTP status");
+}
+
 #define DRIVER_REVIEWS_URL "https://wh.route4me.com/modules/api/v5.0/driver-reviews"
 
 static bool append_review_pair(struct byte_buffer *query, const char *name, const char *encoded)
