@@ -390,7 +390,7 @@ static char *url_with_api_key(const char *prefix, const char *id, const char *qu
 }
 
 static int request_json_url(enum ReqType method, const char *url, const char *body,
-                            enum response_format format)
+                            enum response_format format, bool accept_json)
 {
     struct curl_slist *headers = NULL;
     int result = ERR_CURL;
@@ -400,6 +400,12 @@ static int request_json_url(enum ReqType method, const char *url, const char *bo
         headers = curl_slist_append(NULL, "Content-Type: application/json");
         if (!headers)
             goto done;
+    }
+    if (accept_json) {
+        struct curl_slist *with_accept = curl_slist_append(headers, "Accept: application/json");
+        if (!with_accept)
+            goto done;
+        headers = with_accept;
     }
     result = transfer_request(method, url, body, NULL, headers, format);
     if (headers)
@@ -413,7 +419,7 @@ static int request_with_api_key_format(enum ReqType method, const char *prefix, 
                                        const char *query_separator, const char *body, enum response_format format)
 {
     char *url = url_with_api_key(prefix, id, query_separator);
-    int result = request_json_url(method, url, body, format);
+    int result = request_json_url(method, url, body, format, false);
     curl_free(url);
     return result;
 }
@@ -664,6 +670,46 @@ int delete_route_schedule_items(const char *route_id)
 {
     return recurring_route_item(REQ_DELETE, RECURRING_ROUTES_URL "/route-schedules/",
                                 route_id, "/items?", NULL);
+}
+
+static int recurring_schedule_write(enum ReqType method, const char *endpoint, const char *id,
+                                    const char *query_separator, const char *json_body)
+{
+    if ((method != REQ_DELETE && str_empty(json_body)) || (method != REQ_POST && !valid_path_id(id)))
+        return ERR_PARAM;
+    char *url = url_with_api_key(endpoint, id, query_separator);
+    int result = request_json_url(method, url, json_body, STRICT_JSON, true);
+    curl_free(url);
+    return result;
+}
+
+int create_schedule(const char *json_body)
+{
+    return recurring_schedule_write(REQ_POST, RECURRING_ROUTES_URL "/schedules", NULL, "?", json_body);
+}
+
+int create_route_schedule(const char *json_body)
+{
+    return recurring_schedule_write(REQ_POST, RECURRING_ROUTES_URL "/route-schedules", NULL, "?", json_body);
+}
+
+int create_master_route(const char *json_body)
+{
+    return recurring_schedule_write(REQ_POST, RECURRING_ROUTES_URL "/master-routes", NULL, "?", json_body);
+}
+
+int delete_schedule(const char *uid, int with_routes)
+{
+    if (with_routes != 0 && with_routes != 1)
+        return ERR_PARAM;
+    return recurring_schedule_write(REQ_DELETE, RECURRING_ROUTES_URL "/schedules/", uid,
+                                    with_routes ? "?with_routes=true&" : "?with_routes=false&", NULL);
+}
+
+int replace_route_schedule(const char *route_id, const char *json_body)
+{
+    return recurring_schedule_write(REQ_PUT, RECURRING_ROUTES_URL "/route-schedules/replace/",
+                                    route_id, "?", json_body);
 }
 
 int get_route_q(int offset, int limit)
@@ -1972,7 +2018,7 @@ static int write_telematics_connection(enum ReqType method, const char *api_toke
                             connection ? "&connection_token=" : "", connection ? connection : "");
     curl_free(connection);
     curl_free(api);
-    int result = request_json_url(method, url, body, STRICT_JSON);
+    int result = request_json_url(method, url, body, STRICT_JSON, false);
     curl_free(url);
     return result;
 }
@@ -2467,17 +2513,7 @@ static int address_book_json(enum ReqType method, const char *endpoint, const ch
     if (str_empty(json_body))
         return ERR_PARAM;
     char *url = url_with_api_key(endpoint, NULL, "?");
-    if (!url)
-        return ERR_CURL;
-    int result = ERR_CURL;
-    struct curl_slist *headers = curl_slist_append(NULL, "Content-Type: application/json");
-    struct curl_slist *with_accept = headers ? curl_slist_append(headers, "Accept: application/json") : NULL;
-    if (with_accept) {
-        headers = with_accept;
-        result = transfer_request(method, url, json_body, NULL, headers, STRICT_JSON);
-        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
-    }
-    curl_slist_free_all(headers);
+    int result = request_json_url(method, url, json_body, STRICT_JSON, true);
     curl_free(url);
     return result;
 }

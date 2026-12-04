@@ -132,6 +132,21 @@ int delete_route_schedule(const char *route_id);
 /** Delete the scheduled items belonging to one route. */
 int delete_route_schedule_items(const char *route_id);
 
+/** Create a recurring schedule from its JSON definition. */
+int create_schedule(const char *json_body);
+
+/** Assign a recurring schedule to a route using a JSON body with route_id and schedule_uid. */
+int create_route_schedule(const char *json_body);
+
+/** Create a master route from a JSON body containing the route and schedule configuration. */
+int create_master_route(const char *json_body);
+
+/** Delete a schedule by UID. Pass 0 to keep associated routes or 1 to delete them. */
+int delete_schedule(const char *uid, int with_routes);
+
+/** Replace a single route's recurring schedule with the supplied JSON configuration. */
+int replace_route_schedule(const char *route_id, const char *json_body);
+
 /** \brief Get single route
  * \param offset
  * \param limit
