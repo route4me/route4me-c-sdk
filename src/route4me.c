@@ -1409,7 +1409,22 @@ int get_oa_activity_feed_event(const char *event_id)
 }
 
 /* USERS */
+#define USERS_V4_URL "https://api.route4me.com/api.v4/user.php"
 #define TEAM_USERS_URL "https://wh.route4me.com/modules/api/v5.0/team/users"
+
+int list_users_v4(void)
+{
+    return request_with_api_key(REQ_GET, USERS_V4_URL, NULL, "?", NULL);
+}
+
+int get_user_v4(int64_t member_id)
+{
+    if (member_id <= 0)
+        return ERR_PARAM;
+    char id[sizeof(int64_t) * CHAR_BIT + 1];
+    snprintf(id, sizeof(id), "%" PRId64, member_id);
+    return request_with_api_key(REQ_GET, USERS_V4_URL "?member_id=", id, "&", NULL);
+}
 
 int get_account_profile(void)
 {
