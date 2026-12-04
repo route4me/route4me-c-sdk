@@ -199,7 +199,7 @@ enum response_format { LEGACY_JSON, RAPID_STREET_JSON, STRICT_JSON, STRICT_2XX_J
                        ACCOUNT_REGISTRATION_RESPONSE, WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
-                       OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON };
+                       OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD };
 
 static const char *response_status_error(enum response_format format)
 {
@@ -209,6 +209,7 @@ static const char *response_status_error(enum response_format format)
         case CUSTOMER_RESPONSE: return "Customer request returned an unsuccessful HTTP status";
         case OA_ANALYSIS_JSON:
         case OA_ANALYSIS_DOWNLOAD: return "Analysis request returned an unsuccessful HTTP status";
+        case ROUTE_EXPORT_DOWNLOAD: return "Route export returned an unsuccessful HTTP status";
         case OA_AUDIT_JSON: return "Detected routes request returned an unsuccessful HTTP status";
         case DEVICE_LICENSE_RESPONSE: return "Device license request returned an unsuccessful HTTP status";
         case USER_LICENSE_RESPONSE: return "User license request returned an unsuccessful HTTP status";
@@ -231,6 +232,7 @@ static bool accepts_http_status(enum response_format format, long code)
         case CUSTOMER_RESPONSE:
         case OA_ANALYSIS_JSON:
         case OA_ANALYSIS_DOWNLOAD:
+        case ROUTE_EXPORT_DOWNLOAD:
         case OA_AUDIT_JSON:
         case BARCODE_RESPONSE: return code >= 200 && code < 300;
         default: return code >= 200 && code < 400;
@@ -303,7 +305,8 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     {
         free(chunk.memory);
         if (format == STRICT_2XX_JSON || format == STRICT_204_EMPTY || format == OA_ANALYSIS_JSON ||
-            format == OA_ANALYSIS_DOWNLOAD || format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE) {
+            format == OA_ANALYSIS_DOWNLOAD || format == ROUTE_EXPORT_DOWNLOAD ||
+            format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE) {
             cleanCurrentResponse();
             setCurrentResponse(ERR_CURL_RESP, curl_easy_strerror(res), strlen(curl_easy_strerror(res)));
             return ERR_CURL_RESP;
@@ -378,12 +381,17 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         if (http_code == 204 && (format == GROUP_SEARCH_RESPONSE ||
                                  (format == CUSTOMER_RESPONSE && method == REQ_DELETE)))
             empty_ack = true;
-        if (format == OA_ANALYSIS_DOWNLOAD) {
+        if (format == OA_ANALYSIS_DOWNLOAD || format == ROUTE_EXPORT_DOWNLOAD) {
             cleanCurrentResponse();
-            if (!chunk.size) {
+            if (format == OA_ANALYSIS_DOWNLOAD && !chunk.size) {
                 free(chunk.memory);
                 setCurrentResponse(ERR_CURL_EMPTY, szEmptyResponse, strlen(szEmptyResponse));
                 return ERR_CURL_EMPTY;
+            }
+            if (!chunk.memory) {
+                chunk.memory = calloc(1, 1);
+                if (!chunk.memory)
+                    return ERR_CURL;
             }
             current_response.m_raw_resp = chunk.memory;
             *download_size = chunk.size;
@@ -2619,15 +2627,8 @@ int authenticate_user(const struct Member *pMember)
     return result;
 }
 
-static bool add_registration_field(curl_mime *form, struct byte_buffer *body,
-                                   const char *name, const char *value)
+static bool append_urlencoded_field(struct byte_buffer *body, const char *name, const char *value)
 {
-    if (form) {
-        curl_mimepart *part = curl_mime_addpart(form);
-        return part && curl_mime_name(part, name) == CURLE_OK &&
-               curl_mime_data(part, value, CURL_ZERO_TERMINATED) == CURLE_OK;
-    }
-
     char *escaped = curl_easy_escape(curl, value, 0);
     if (!escaped)
         return false;
@@ -2646,6 +2647,51 @@ static bool add_registration_field(curl_mime *form, struct byte_buffer *body,
                  append_text(body, "=") && append_text(body, escaped);
     curl_free(escaped);
     return added;
+}
+
+int export_route_v5(const char *route_id, const struct RouteExportOptions *options, size_t *length)
+{
+    if (!length)
+        return ERR_PARAM;
+    *length = 0;
+    if (!*m_key || !valid_path_id(route_id))
+        return ERR_PARAM;
+    const char *format = options && options->format ? options->format : "csv";
+    int all_fields = options && options->all_custom_fields ? *options->all_custom_fields : 1;
+    if ((all_fields != 0 && all_fields != 1) || (options && options->column_count && !options->columns))
+        return ERR_PARAM;
+    char *url = url_with_api_key("https://wh.route4me.com/modules/api/v5.0/route-export/", route_id, "/export?");
+    struct byte_buffer body = {0};
+    int result = ERR_CURL;
+    if (!url || !append_urlencoded_field(&body, "all_custom_fields", all_fields ? "True" : "False") ||
+        !append_urlencoded_field(&body, "format", format))
+        goto done;
+    if (options) {
+        for (size_t i = 0; i < options->column_count; ++i) {
+            if (!options->columns[i]) {
+                result = ERR_PARAM;
+                goto done;
+            }
+            if (!append_urlencoded_field(&body, "columns", options->columns[i]))
+                goto done;
+        }
+    }
+    /* POSTFIELDS supplies the form Content-Type. The default Accept allows every export format. */
+    result = transfer_request_with_size(REQ_POST, url, body.memory, NULL, NULL, ROUTE_EXPORT_DOWNLOAD, length);
+done:
+    free(body.memory);
+    curl_free(url);
+    return result;
+}
+
+static bool add_registration_field(curl_mime *form, struct byte_buffer *body,
+                                   const char *name, const char *value)
+{
+    if (!form)
+        return append_urlencoded_field(body, name, value);
+    curl_mimepart *part = curl_mime_addpart(form);
+    return part && curl_mime_name(part, name) == CURLE_OK &&
+           curl_mime_data(part, value, CURL_ZERO_TERMINATED) == CURLE_OK;
 }
 
 int register_account(enum AccountRegistrationEncoding encoding, const char *plan,
