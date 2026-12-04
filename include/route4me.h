@@ -338,6 +338,14 @@ int set_route_address_visited(const char *route_id, int64_t address_id, int visi
  */
 int set_route_address_departed(const char *route_id, int64_t address_id, int departed, const int64_t *member_id);
 
+/** Update a V4 destination's visited/departed flag, returning the updated address.
+ * The flag must be 0 or 1. */
+int set_route_destination_visited_v4(const char *route_id, int64_t destination_id, int visited);
+int set_route_destination_departed_v4(const char *route_id, int64_t destination_id, int departed);
+
+/** Use the departure action's PUT form for a specific member and read its status object. */
+int update_route_address_departure(const char *route_id, int64_t address_id, int departed, int64_t member_id);
+
 /** \brief Add a route note using multipart form fields.
 * \param route_id route ID
 * \param destination_id route destination ID

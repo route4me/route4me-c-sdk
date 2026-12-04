@@ -25,14 +25,20 @@ int main(int argc, char **argv)
     }
     int set_visited = argc > 1 && !strcmp(argv[1], "set-visited");
     int set_departed = argc > 1 && !strcmp(argv[1], "set-departed");
+    int v4_visited = argc == 5 && !strcmp(argv[1], "visit-v4");
+    int v4_departed = argc == 5 && !strcmp(argv[1], "depart-v4");
+    int member_departure = argc == 6 && !strcmp(argv[1], "depart-member");
     int remove = argc == 4 && !strcmp(argv[1], "remove-from-optimization");
     int resequence = (argc == 4 || argc == 5) && !strcmp(argv[1], "resequence");
-    if (!(remove || resequence || (argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")) ||
+    if (!(remove || resequence || v4_visited || v4_departed || member_departure ||
+          (argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")) ||
           ((set_visited || set_departed) && (argc == 5 || argc == 6)))) {
         fputs("Usage: RouteDestinationAddress get ROUTE_ID DESTINATION_ID\n"
               "       RouteDestinationAddress update ROUTE_ID DESTINATION_ID JSON\n"
               "       RouteDestinationAddress remove-from-optimization OPTIMIZATION_ID DESTINATION_ID\n"
               "       RouteDestinationAddress resequence ROUTE_ID JSON [DESTINATION_ID]\n"
+              "       RouteDestinationAddress visit-v4|depart-v4 ROUTE_ID DESTINATION_ID 0|1\n"
+              "       RouteDestinationAddress depart-member ROUTE_ID ADDRESS_ID 0|1 MEMBER_ID\n"
               "       RouteDestinationAddress set-visited|set-departed ROUTE_ID DESTINATION_ID 0|1 [MEMBER_ID]\n", stderr);
         return EXIT_FAILURE;
     }
@@ -42,7 +48,8 @@ int main(int argc, char **argv)
         fputs("Destination and member IDs must be positive 64-bit integers.\n", stderr);
         return EXIT_FAILURE;
     }
-    if ((set_visited || set_departed) && strcmp(argv[4], "0") && strcmp(argv[4], "1")) {
+    if ((set_visited || set_departed || v4_visited || v4_departed || member_departure) &&
+        strcmp(argv[4], "0") && strcmp(argv[4], "1")) {
         fputs("Supply 0 to clear the flag or 1 to set it.\n", stderr);
         return EXIT_FAILURE;
     }
@@ -53,6 +60,12 @@ int main(int argc, char **argv)
         result = remove_optimization_destination_v4(argv[2], id);
     else if (resequence)
         result = resequence_route_v4(argv[2], argc == 5 ? &id : NULL, argv[3]);
+    else if (v4_visited)
+        result = set_route_destination_visited_v4(argv[2], id, argv[4][0] == '1');
+    else if (v4_departed)
+        result = set_route_destination_departed_v4(argv[2], id, argv[4][0] == '1');
+    else if (member_departure)
+        result = update_route_address_departure(argv[2], id, argv[4][0] == '1', member);
     else if (set_visited)
         result = set_route_address_visited(argv[2], id, argv[4][0] == '1', member_id);
     else if (set_departed)
