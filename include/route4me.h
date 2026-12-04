@@ -1174,6 +1174,10 @@ int get_vehicle_locations_v5(const json_object *vehicle_ids);
  */
 int get_vehicle_track_v5(const char *vehicle_id, const char *start, const char *end);
 
+/** Request GPS history for a nonempty vehicle ID in JSON format.
+ * Read the service's response through getJSONResponse() or getRawResponse(). */
+int get_vehicle_gps_history_v5(const char *vehicle_id);
+
 /** Look up a V5 vehicle and its profile by nonempty license plate. */
 int get_vehicle_profile_by_license_plate_v5(const char *license_plate);
 

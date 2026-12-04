@@ -9,6 +9,7 @@
 #define ITEM COLLECTION "/id%2F7%20%26%23"
 #define CAPACITY "https://wh.route4me.com/modules/api/v5.0/vehicle-capacity-profiles"
 #define VEHICLES "https://wh.route4me.com/modules/api/v5.0/vehicles"
+#define GPS_HISTORY "https://wh.route4me.com/modules/api/v5.0/gps"
 #define LEGACY_VEHICLES "https://wh.route4me.com/modules/api/vehicles"
 
 static const char *url, *verb, *body, *expected_endpoint, *expected_verb, *expected_body, *reply;
@@ -194,6 +195,27 @@ int main(void)
     CHECK(get_vehicles(&limit) == 0 && matched());
     cleanUp();
     init(key, 0);
+
+    const char *const gps_query[] = {"api_key=test%26demo", "format=json", "vehicle_id=id%2F7%20%26%23"};
+    expect(GPS_HISTORY, "GET", gps_query, 3, NULL, "[{\"sample\":1}]");
+    CHECK(get_vehicle_gps_history_v5(id) == 0 && matched());
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 1);
+
+    expect(GPS_HISTORY, "GET", gps_query, 3, NULL, "{\"error\":true}");
+    response_code = 403;
+    CHECK(get_vehicle_gps_history_v5(id) == ERR_CURL_RESP && transfers == 1 && !mismatch && !getJSONResponse());
+    expect(GPS_HISTORY, "GET", gps_query, 3, NULL, "{} trailing");
+    CHECK(get_vehicle_gps_history_v5(id) == ERR_JSON && captured() && !getJSONResponse());
+    expect(GPS_HISTORY, "GET", gps_query, 3, NULL, "");
+    CHECK(get_vehicle_gps_history_v5(id) == ERR_JSON && captured() && !getJSONResponse());
+
+    expect(GPS_HISTORY, "GET", gps_query, 3, NULL, "{\"sequence\":7}");
+    CHECK(get_vehicle_gps_history_v5(id) == 0 && matched() && getErrorCode() == 0);
+    json_object *sequence = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "sequence", &sequence) && json_object_get_int(sequence) == 7);
+    json_object *last_history = getJSONResponse();
+    CHECK(get_vehicle_gps_history_v5(NULL) == ERR_PARAM && get_vehicle_gps_history_v5("") == ERR_PARAM &&
+          getJSONResponse() == last_history && transfers == 1);
 
     expect(COLLECTION, "GET", paged, 4, NULL, "{\"data\":[],\"total\":0}");
     CHECK(list_vehicle_profiles(1, 2, 10) == 0 && matched());
