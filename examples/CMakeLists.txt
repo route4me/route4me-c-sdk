@@ -83,6 +83,9 @@ TARGET_LINK_LIBRARIES(AddRouteNotes route4me)
 ADD_EXECUTABLE(GetRouteNotes GetRouteNotes.c)
 TARGET_LINK_LIBRARIES(GetRouteNotes route4me)
 
+ADD_EXECUTABLE(CustomNoteTypes CustomNoteTypes.c)
+TARGET_LINK_LIBRARIES(CustomNoteTypes route4me)
+
 ADD_EXECUTABLE(SetGps SetGps.c)
 TARGET_LINK_LIBRARIES(SetGps route4me)
 

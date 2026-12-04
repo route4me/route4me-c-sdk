@@ -1554,6 +1554,37 @@ static int add_json_member(json_object *props, const char *name, json_object *va
     return 1;
 }
 
+static const char CUSTOM_NOTE_TYPE_URL[] = "https://wh.route4me.com/modules/api/v5.0/custom-note-type";
+
+int list_custom_note_types_v5(void)
+{
+    return request_with_api_key_format(REQ_GET, CUSTOM_NOTE_TYPE_URL, NULL, "?", NULL, STRICT_2XX_JSON);
+}
+
+int create_custom_note_type_v5(const char *type, const json_object *values)
+{
+    if (values && !json_object_is_type(values, json_type_array))
+        return ERR_PARAM;
+    size_t count = values ? json_object_array_length(values) : 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (!json_object_is_type(json_object_array_get_idx(values, i), json_type_string))
+            return ERR_PARAM;
+    }
+
+    json_object *body = json_object_new_object();
+    if (!body)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if ((!type || add_json_member(body, "type", json_object_new_string(type))) &&
+        (!values || add_json_member(body, "values", json_object_get((json_object *)values)))) {
+        const char *payload = json_object_to_json_string_ext(body, JSON_C_TO_STRING_PLAIN);
+        if (payload)
+            result = request_with_api_key_format(REQ_POST, CUSTOM_NOTE_TYPE_URL, NULL, "?", payload, STRICT_2XX_JSON);
+    }
+    json_object_put(body);
+    return result;
+}
+
 /* OPTIMIZATIONS */
 static json_object *optimization_query(const char *id)
 {
