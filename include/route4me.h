@@ -1521,6 +1521,21 @@ int get_facility_type_v5(int type_id);
  * and optionally description and parent/child flags. */
 int create_location_type_v5(const char *json_body);
 
+/** List the configured account's V5 location types with bearer authentication.
+ * The JSON collection contains a data array and can include meta and links. */
+int list_location_types_v5(void);
+
+/** Read one V5 location type. Its nonblank ID is encoded as one path segment. */
+int get_location_type_v5(const char *id);
+
+/** Update a V5 location type. Supply a JSON object with a nonblank string name.
+ * Additional fields are sent as provided. The reply is the updated type. */
+int update_location_type_v5(const char *id, const char *json_body);
+
+/** Delete a V5 location type. Read the service's boolean status field from
+ * getJSONResponse() after a successful request. */
+int delete_location_type_v5(const char *id);
+
 /** \brief Add contact to address book
  * \param JSON body
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
