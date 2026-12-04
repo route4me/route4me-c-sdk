@@ -86,6 +86,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             set_tests_properties("ActivityUploadRequestTest.${scenario}" PROPERTIES LABELS offline)
         endforeach()
         target_link_options(MimeRequestTest PRIVATE "LINKER:--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_mime_free")
+        add_executable(MixedSessionTest MixedSessionTest.c)
+        target_link_libraries(MixedSessionTest PRIVATE route4me CURL::libcurl)
+        target_link_options(MixedSessionTest PRIVATE
+            "LINKER:--wrap=curl_easy_reset,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_slist_free_all,--wrap=curl_mime_free")
+        add_test(NAME MixedSessionTest COMMAND MixedSessionTest)
+        set_tests_properties(MixedSessionTest PROPERTIES LABELS offline)
         add_executable(ResponseLifetimeTest ResponseLifetimeTest.c)
         target_link_libraries(ResponseLifetimeTest PRIVATE route4me CURL::libcurl)
         target_link_options(ResponseLifetimeTest PRIVATE
