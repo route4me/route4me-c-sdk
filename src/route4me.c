@@ -983,6 +983,8 @@ int remove_optimization_destination_v4(const char *optimization_id, int64_t dest
                                 optimization_id, suffix, NULL);
 }
 
+#define V4_ROUTE_BY_ID_URL "https://api.route4me.com/api.v4/route.php?route_id="
+
 int resequence_route_v4(const char *route_id, const int64_t *destination_id, const char *json_body)
 {
     if (str_empty(route_id) || (destination_id && *destination_id <= 0) || str_empty(json_body))
@@ -990,8 +992,40 @@ int resequence_route_v4(const char *route_id, const int64_t *destination_id, con
     char suffix[sizeof("&route_destination_id=9223372036854775807&")] = "&";
     if (destination_id)
         snprintf(suffix, sizeof(suffix), "&route_destination_id=%" PRId64 "&", *destination_id);
-    return request_with_api_key(REQ_PUT, "https://api.route4me.com/api.v4/route.php?route_id=",
-                                route_id, suffix, json_body);
+    return request_with_api_key(REQ_PUT, V4_ROUTE_BY_ID_URL, route_id, suffix, json_body);
+}
+
+int reoptimize_route_v3(const char *route_id, int disable_optimization, const char *criterion)
+{
+    if (str_empty(route_id) || str_empty(criterion) || (disable_optimization != 0 && disable_optimization != 1))
+        return ERR_PARAM;
+    const char *suffix = disable_optimization ? "&disable_optimization=1&" : "&disable_optimization=0&";
+    char *url = url_with_api_key("https://api.route4me.com/api.v3/route/reoptimize_2.php?route_id=",
+                                 route_id, suffix);
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "optimize", criterion))
+        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
+    curl_free(url);
+    return result;
+}
+
+int reoptimize_route_v4(const char *route_id, const int *remaining, const char *json_body)
+{
+    if (str_empty(route_id) || (remaining && *remaining != 0 && *remaining != 1) || (json_body && !*json_body))
+        return ERR_PARAM;
+    const char *suffix = "&reoptimize=1&";
+    if (remaining)
+        suffix = *remaining ? "&reoptimize=1&remaining=1&" : "&reoptimize=1&remaining=0&";
+    return request_with_api_key(REQ_PUT, V4_ROUTE_BY_ID_URL, route_id, suffix, json_body);
+}
+
+int optimize_route_by_criteria_v4(const char *route_id, const char *json_settings)
+{
+    if (str_empty(route_id) || str_empty(json_settings))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_PUT, V4_ROUTE_BY_ID_URL, route_id, "&", json_settings);
 }
 
 static int set_route_address_flag(enum ReqType method, const char *endpoint, const char *flag, const char *route_id,

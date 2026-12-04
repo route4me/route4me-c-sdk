@@ -11,6 +11,8 @@
 #define MEMBER "&member_id=4294967301"
 #define FLAG_QUERY "https://api.route4me.com/api.v4/address.php?route_id=zone%2F4%20%26%3F&route_destination_id=9223372036854775807"
 #define AUTH "&api_key=off%26line"
+#define REOPT_V3 "https://api.route4me.com/api.v3/route/reoptimize_2.php?route_id=zone%2F4%20%26%3F"
+#define REOPT_V4 "https://api.route4me.com/api.v4/route.php?route_id=zone%2F4%20%26%3F"
 #define STATUS_BASE "https://wh.route4me.com/modules/api/v5.0/route-status/"
 #define STATUS_ITEM STATUS_BASE "zone%2F4%20%26%3F"
 #define STATUS_AUTH "?api_key=off%26line"
@@ -206,7 +208,32 @@ int main(void)
            AUTH, "PUT", sequence, "{\"addresses\":[]}");
     CHECK(resequence_route_v4(route, &destination, sequence) == 0 && matched());
 
+    const int remaining = 1, all_stops = 0, bad_flag = -1;
+    const char settings[] = "{ \"parameters\" : { \"optimize\":\"Time\", \"route_name\":\"North & west\" } }\n";
+    const char criteria[] = "{\"disable_optimization\":\"0\",\"optimize\":\"TimeWithTraffic\"}";
+    const char optimized[] = "{\"route_id\":\"zone/4 &?\",\"addresses\":[]}";
+    expect(REOPT_V3 "&disable_optimization=0" AUTH "&optimize=Distance", "GET", NULL, "{\"status\":true}");
+    CHECK(reoptimize_route_v3(route, 0, "Distance") == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &status) && json_object_get_boolean(status));
+    expect(REOPT_V3 "&disable_optimization=1" AUTH "&optimize=mode%2F2%20%26", "GET", NULL, "{\"status\":false}");
+    CHECK(reoptimize_route_v3(route, 1, "mode/2 &") == 0 && matched());
+    expect(REOPT_V4 "&reoptimize=1" AUTH, "PUT", NULL, optimized);
+    CHECK(reoptimize_route_v4(route, NULL, NULL) == 0 && matched());
+    expect(REOPT_V4 "&reoptimize=1&remaining=1" AUTH, "PUT", settings, optimized);
+    CHECK(reoptimize_route_v4(route, &remaining, settings) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "addresses", &status) && json_object_is_type(status, json_type_array));
+    expect(REOPT_V4 "&reoptimize=1&remaining=0" AUTH, "PUT", NULL, optimized);
+    CHECK(reoptimize_route_v4(route, &all_stops, NULL) == 0 && matched());
+    expect(REOPT_V4 AUTH, "PUT", criteria, "{} trailing");
+    CHECK(optimize_route_by_criteria_v4(route, criteria) == ERR_JSON && matched() && !getJSONResponse());
+    expect(REOPT_V4 AUTH, "PUT", criteria, "{\"status\":true}");
+    CHECK(optimize_route_by_criteria_v4(route, criteria) == 0 && matched());
+
     expect(NULL, NULL, NULL, NULL);
+    CHECK(reoptimize_route_v3("", 0, "Time") == ERR_PARAM && reoptimize_route_v3(route, 2, "Time") == ERR_PARAM);
+    CHECK(reoptimize_route_v3(route, 0, NULL) == ERR_PARAM && reoptimize_route_v4(NULL, NULL, NULL) == ERR_PARAM);
+    CHECK(reoptimize_route_v4(route, &bad_flag, NULL) == ERR_PARAM && reoptimize_route_v4(route, NULL, "") == ERR_PARAM);
+    CHECK(optimize_route_by_criteria_v4(route, NULL) == ERR_PARAM && optimize_route_by_criteria_v4(NULL, criteria) == ERR_PARAM);
     CHECK(set_route_destination_visited_v4(NULL, 1, 0) == ERR_PARAM && set_route_destination_visited_v4(route, 1, -1) == ERR_PARAM);
     CHECK(set_route_destination_departed_v4(route, 0, 1) == ERR_PARAM && set_route_destination_departed_v4(route, 1, 2) == ERR_PARAM);
     CHECK(update_route_address_departure(route, 1, 0, 0) == ERR_PARAM);
