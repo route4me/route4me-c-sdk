@@ -3829,6 +3829,60 @@ int get_address_job_result_v5(const char *job_id)
     return request_with_api_key(REQ_GET, V5_ADDRESSES_URL "/job-tracker/result/", job_id, "?", NULL);
 }
 
+static int read_address_job(enum AddressJobAuth auth, const char *prefix, const char *job_id, long *http_status)
+{
+    if (http_status)
+        *http_status = 0;
+    if (!valid_path_id(job_id) || (auth != ADDRESS_JOB_QUERY_KEY && auth != ADDRESS_JOB_BEARER))
+        return ERR_PARAM;
+
+    char *url;
+    if (auth == ADDRESS_JOB_BEARER) {
+        char *id = curl_easy_escape(curl, job_id, 0);
+        url = id ? curl_maprintf("%s%s", prefix, id) : NULL;
+        curl_free(id);
+    } else {
+        url = url_with_api_key(prefix, job_id, "?");
+    }
+    if (!url)
+        return ERR_CURL;
+
+    cleanCurrentResponse();
+    int result = auth == ADDRESS_JOB_BEARER ? route_bearer_request(REQ_GET, url, NULL, true) :
+                                              request_json_url(REQ_GET, url, NULL, STRICT_JSON, true);
+    curl_free(url);
+    /* Only these outcomes followed a completed transfer. Setup errors may leave
+     * the previous transfer's status on the shared handle. */
+    if (result != 0 && result != ERR_CURL_EMPTY && result != ERR_JSON)
+        return result;
+    long code = 0;
+    if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK || code == 0)
+        return ERR_CURL_RESP;
+    if (http_status)
+        *http_status = code;
+    if (code < 200 || code >= 300) {
+        const char message[] = "Address book job returned an unsuccessful HTTP status";
+        setCurrentResponse(ERR_CURL_RESP, message, sizeof(message) - 1);
+        return ERR_CURL_RESP;
+    }
+    if (result == ERR_CURL_EMPTY && (code == 202 || code == 204)) {
+        cleanCurrentResponse();
+        current_response.m_raw_resp = calloc(1, 1);
+        return current_response.m_raw_resp ? 0 : ERR_CURL;
+    }
+    return result;
+}
+
+int get_address_job_status_v5(enum AddressJobAuth auth, const char *job_id, long *http_status)
+{
+    return read_address_job(auth, V5_ADDRESSES_URL "/job-tracker/status/", job_id, http_status);
+}
+
+int get_address_job_result_with_status_v5(enum AddressJobAuth auth, const char *job_id, long *http_status)
+{
+    return read_address_job(auth, V5_ADDRESSES_URL "/job-tracker/result/", job_id, http_status);
+}
+
 int get_address_clusters_v5(const char *display, const char *query)
 {
     char *url = url_with_api_key(V5_ADDRESSES_URL "/index/clustering", NULL, "?");
