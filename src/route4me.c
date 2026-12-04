@@ -1682,12 +1682,12 @@ int get_vehicles(const struct Limit* pLimit)
     return request(REQ_GET, VEHICLES_SERVICE, props, NULL, NULL);
 }
 
-struct vendor_filter {
+struct query_filter {
     const char *name;
     const char *value;
 };
 
-static int vendor_get(const char *endpoint, const struct vendor_filter *filters,
+static int get_with_filters(const char *endpoint, const struct query_filter *filters,
                       size_t count, bool accept_json)
 {
     char *key = curl_easy_escape(curl, m_key, 0);
@@ -1750,7 +1750,7 @@ int get_telematics_vendors(const struct VendorQuery *query)
 {
     const char *endpoint = "https://telematics.route4me.com/api/vendors.php";
     if (!query)
-        return vendor_get(endpoint, NULL, 0, false);
+        return get_with_filters(endpoint, NULL, 0, false);
     if (query->page < 0 || query->per_page < 0 ||
         (query->is_integrated && *query->is_integrated != 0 && *query->is_integrated != 1))
         return ERR_PARAM;
@@ -1760,18 +1760,18 @@ int get_telematics_vendors(const struct VendorQuery *query)
         snprintf(page, sizeof(page), "%d", query->page);
     if (query->per_page)
         snprintf(per_page, sizeof(per_page), "%d", query->per_page);
-    const struct vendor_filter filters[] = {
+    const struct query_filter filters[] = {
         {"vendor_id", query->vendor_id}, {"s", query->search}, {"feature", query->feature},
         {"size", query->size}, {"country", query->country}, {"vendors", query->vendor_ids},
         {"is_integrated", query->is_integrated ? (*query->is_integrated ? "1" : "0") : NULL},
         {"page", query->page ? page : NULL}, {"per_page", query->per_page ? per_page : NULL}
     };
-    return vendor_get(endpoint, filters, sizeof(filters) / sizeof(filters[0]), false);
+    return get_with_filters(endpoint, filters, sizeof(filters) / sizeof(filters[0]), false);
 }
 
 int get_oa_vendors(void)
 {
-    return vendor_get("https://oa.route4me.com/api/v1/vendors", NULL, 0, true);
+    return get_with_filters("https://oa.route4me.com/api/v1/vendors", NULL, 0, true);
 }
 
 #define TELEMATICS_CONNECTIONS_URL "https://api.route4me.com/api.v4/telematics/connections.php"
@@ -1787,11 +1787,11 @@ int get_telematics_connection(const char *api_token, const char *connection_toke
 {
     if (str_empty(api_token) || str_empty(connection_token))
         return ERR_PARAM;
-    const struct vendor_filter tokens[] = {
+    const struct query_filter tokens[] = {
         {"api_token", api_token},
         {"connection_token", connection_token}
     };
-    return vendor_get(TELEMATICS_CONNECTIONS_URL, tokens, sizeof(tokens) / sizeof(tokens[0]), false);
+    return get_with_filters(TELEMATICS_CONNECTIONS_URL, tokens, sizeof(tokens) / sizeof(tokens[0]), false);
 }
 
 int get_telematics_gateway_vendors(const char *api_token)
@@ -2406,6 +2406,37 @@ int get_all_address_book_contacts(const struct Limit *pLimit)
 done:
     json_object_put(props);
     return result;
+}
+
+enum { query_int_capacity = sizeof(int) * CHAR_BIT + 1 };
+
+static const char *optional_query_int(const int *value, char buffer[query_int_capacity])
+{
+    if (!value)
+        return NULL;
+    snprintf(buffer, query_int_capacity, "%d", *value);
+    return buffer;
+}
+
+int get_address_book_locations_v4(const struct AddressBookLocationQuery *query)
+{
+    const char *endpoint = "https://www.route4me.com/api.v4/address_book.php";
+    if (!query)
+        return get_with_filters(endpoint, NULL, 0, false);
+    if ((query->offset && *query->offset < 0) || (query->limit && *query->limit < 0))
+        return ERR_PARAM;
+
+    char offset[query_int_capacity], limit[query_int_capacity];
+    char start[query_int_capacity], end[query_int_capacity];
+    const struct query_filter filters[] = {
+        {"address_id", query->address_ids},
+        {"offset", optional_query_int(query->offset, offset)},
+        {"limit", optional_query_int(query->limit, limit)},
+        {"fields", query->fields}, {"display", query->display}, {"query", query->query},
+        {"start", optional_query_int(query->start, start)},
+        {"end", optional_query_int(query->end, end)}
+    };
+    return get_with_filters(endpoint, filters, sizeof(filters) / sizeof(filters[0]), false);
 }
 
 int update_address_book_contact(const char *id, const char *json_body)

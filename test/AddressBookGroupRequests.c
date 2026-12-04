@@ -168,6 +168,27 @@ int main(void)
     expect(CONTACTS "?" KEY "&limit=12&offset=7", NULL, "GET", NULL, contacts);
     CHECK(get_all_address_book_contacts(&page) == 0 && matched());
 
+    int location_zero = 0, location_limit = 12, range_start = 3, range_end = 8, invalid_offset = -1;
+    struct AddressBookLocationQuery options = {
+        .address_ids = "9,7,9", .offset = &location_zero, .limit = &location_limit,
+        .fields = "address_id,address_alias", .display = "unrouted",
+        .query = "A & B", .start = &range_start, .end = &range_end
+    };
+    const char list_result[] = "{\"results\":[{\"address_id\":9}],\"total\":1}";
+    expect(CONTACTS "?" KEY, NULL, "GET", NULL, list_result);
+    CHECK(get_address_book_locations_v4(NULL) == 0 && matched());
+    json_object *total;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "total", &total) && json_object_get_int(total) == 1);
+    expect(CONTACTS "?" KEY "&address_id=9%2C7%2C9&offset=0&limit=12&fields=address_id%2Caddress_alias"
+           "&display=unrouted&query=A%20%26%20B&start=3&end=8", NULL, "GET", NULL, list_result);
+    CHECK(get_address_book_locations_v4(&options) == 0 && matched());
+    struct AddressBookLocationQuery sparse = {.limit = &location_zero, .query = ""};
+    expect(CONTACTS "?" KEY "&limit=0&query=", NULL, "GET", NULL, "malformed");
+    CHECK(get_address_book_locations_v4(&sparse) == ERR_JSON && matched() && !getJSONResponse());
+    sparse.offset = &invalid_offset;
+    expect(NULL, NULL, "GET", NULL, NULL);
+    CHECK(get_address_book_locations_v4(&sparse) == ERR_PARAM && transfers == 0);
+
     expect(GROUPS "?" KEY, NULL, "GET", NULL, "[] trailing");
     CHECK(list_address_book_groups(NULL) == ERR_JSON && matched() && !getJSONResponse());
 

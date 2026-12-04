@@ -14,6 +14,14 @@ int main(int argc, char **argv)
     int result = ERR_PARAM;
     if (argc == 2 && !strcmp(argv[1], "fields"))
         result = get_address_custom_fields_v5();
+    else if ((argc == 2 || argc == 3) && !strcmp(argv[1], "locations-v4")) {
+        const int offset = 0, limit = 25;
+        const struct AddressBookLocationQuery options = {
+            .address_ids = argc == 3 ? argv[2] : NULL, .offset = &offset, .limit = &limit,
+            .fields = "address_id,address_alias"
+        };
+        result = get_address_book_locations_v4(&options);
+    }
     else if (argc == 2 && !strcmp(argv[1], "depots"))
         result = get_address_book_depots_v5();
     else if ((argc == 2 || argc == 3) && !strcmp(argv[1], "index")) {
@@ -40,7 +48,8 @@ int main(int argc, char **argv)
         result = export_address_book_by_areas_v5(argv[2]);
 
     if (result == ERR_PARAM)
-        fputs("Usage: AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n"
+        fputs("Usage: AddressBookReads locations-v4 [COMMA_SEPARATED_IDS] (first 25 locations)\n"
+              "       AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n"
               "       AddressBookReads depots | index [SEARCH] (first 25 addresses)\n"
               "       AddressBookReads batch-create CREATE_JSON | batch-update UPDATE_JSON\n"
               "       AddressBookReads export-by-area-ids JSON | export-by-areas JSON\n"
