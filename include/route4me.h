@@ -247,6 +247,19 @@ int get_route_list_v4(const json_object *query);
 /** Read V5 routes using optional scalar query fields and an optional JSON filter body. */
 int get_routes_v5(const json_object *query, const char *json_filters);
 
+/** Read one route's custom data as an object of string values. The route ID
+ * must contain exactly 32 hexadecimal digits. All three custom data reads
+ * use the configured API key as a bearer token. */
+int get_route_custom_data_v5(const char *route_id);
+
+/** Read custom data for multiple routes. Supply a nonempty, borrowed array
+ * of strings. The request preserves their order and duplicates. The full
+ * response contains a data object mapping route IDs to custom data objects. */
+int get_bulk_route_custom_data_v5(const char *const *route_ids, size_t count);
+
+/** Read the organization's distinct route custom data keys as a JSON string array. */
+int list_route_custom_data_keys_v5(void);
+
 /** Read routes through the V5 fallback service using optional query fields. */
 int get_fallback_routes_v5(const json_object *query);
 

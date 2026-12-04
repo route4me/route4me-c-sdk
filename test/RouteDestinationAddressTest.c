@@ -24,7 +24,7 @@ static const char *url, *method, *body, *expected_url, *expected_method, *expect
 static struct curl_slist *headers;
 static curl_write_callback writer;
 static void *writer_data;
-static int mismatch, transfers, expect_accept, expect_urlencoded;
+static int mismatch, transfers, expect_accept, expect_urlencoded, expect_bearer;
 static long reply_status;
 
 static void expect(const char *endpoint, const char *verb, const char *payload, const char *response)
@@ -37,7 +37,7 @@ static void expect(const char *endpoint, const char *verb, const char *payload, 
     method = "GET";
     writer = NULL;
     writer_data = NULL;
-    mismatch = transfers = expect_accept = expect_urlencoded = 0;
+    mismatch = transfers = expect_accept = expect_urlencoded = expect_bearer = 0;
     reply_status = 200;
 }
 
@@ -94,13 +94,19 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         mismatch = 1;
         return CURLE_OK;
     }
+    struct curl_slist *fields = headers;
+    if (expect_bearer) {
+        if (!fields || strcmp(fields->data, "Authorization: Bearer off&line"))
+            mismatch = 1;
+        fields = fields ? fields->next : NULL;
+    }
     if (expect_urlencoded) {
         if (headers || strcmp(method, "POST") || !body)
             mismatch = 1;
     } else if (expected_body) {
-        if (!headers || !headers->data || strcmp(headers->data, "Content-Type: application/json"))
+        if (!fields || !fields->data || strcmp(fields->data, "Content-Type: application/json"))
             mismatch = 1;
-        struct curl_slist *accept = headers ? headers->next : NULL;
+        struct curl_slist *accept = fields ? fields->next : NULL;
         if (expect_accept) {
             if (!accept || !accept->data || strcmp(accept->data, "Accept: application/json") || accept->next)
                 mismatch = 1;
@@ -108,8 +114,8 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
             mismatch = 1;
         }
     } else if (expect_accept) {
-        struct curl_slist *accept = headers;
-        if (accept && !strcmp(accept->data, "Content-Type: application/json"))
+        struct curl_slist *accept = fields;
+        if (!expect_bearer && accept && !strcmp(accept->data, "Content-Type: application/json"))
             accept = accept->next;
         if (!accept || strcmp(accept->data, "Accept: application/json") || accept->next)
             mismatch = 1;
@@ -196,6 +202,75 @@ done:
     return result;
 }
 
+static void expect_custom_data(const char *endpoint, const char *body, const char *response, long status)
+{
+    expect(endpoint, body ? "POST" : "GET", body, response);
+    expect_accept = expect_bearer = 1;
+    reply_status = status;
+}
+
+static int check_route_custom_data(void)
+{
+    int result = 0;
+    const char route_id[] = "aBcDeF0123456789AbCdeF0123456789";
+    const char item[] = LIST_V5 "/aBcDeF0123456789AbCdeF0123456789/custom-data";
+    const char bulk[] = LIST_V5 "/custom-data/bulk";
+    const char keys[] = LIST_V5 "/custom-data/keys";
+    const char *const ids[] = {route_id, "route \"two\" &", "", route_id};
+    const char payload[] = "{\"route_ids\":[\"aBcDeF0123456789AbCdeF0123456789\",\"route \\\"two\\\" &\","
+                           "\"\",\"aBcDeF0123456789AbCdeF0123456789\"]}";
+    const char single_reply[] = "{\"dock\":\"east\",\"01\":\"\",\"remarks\":\"A & B\"}";
+    const char bulk_reply[] = "{\"data\":{\"aBcDeF0123456789AbCdeF0123456789\":{\"dock\":\"east\"},\"other\":{}},"
+                              "\"metadata\":{\"count\":2}}";
+    const char keys_reply[] = "[\"remarks\",\"dock\",\"01\"]";
+    const size_t count = sizeof(ids) / sizeof(ids[0]);
+    json_object *field = NULL, *record = NULL, *value = NULL;
+
+    expect_custom_data(item, NULL, single_reply, 200);
+    CHECK(get_route_custom_data_v5(route_id) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "dock", &field) && !strcmp(json_object_get_string(field), "east"));
+    expect_custom_data(bulk, payload, bulk_reply, 200);
+    CHECK(get_bulk_route_custom_data_v5(ids, count) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &field) && json_object_object_get_ex(field, route_id, &record) &&
+          json_object_object_get_ex(record, "dock", &value) && !strcmp(json_object_get_string(value), "east"));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "metadata", &field) &&
+          json_object_object_get_ex(field, "count", &value) && json_object_get_int(value) == 2);
+    expect_custom_data(keys, NULL, keys_reply, 200);
+    CHECK(list_route_custom_data_keys_v5() == 0 && matched() && json_object_array_length(getJSONResponse()) == 3);
+    CHECK(!strcmp(json_object_get_string(json_object_array_get_idx(getJSONResponse(), 1)), "dock"));
+
+    expect_custom_data(item, NULL, "{\"dock\":42}", 200);
+    CHECK(get_route_custom_data_v5(route_id) == ERR_JSON && matched() && !getJSONResponse());
+    const char *const invalid_bulk[] = {"{}", "{\"data\":[]}", "{\"data\":{\"other\":null}}",
+                                        "{\"data\":{\"other\":{\"dock\":[\"east\"]}}}"};
+    for (size_t i = 0; i < sizeof(invalid_bulk) / sizeof(invalid_bulk[0]); ++i) {
+        expect_custom_data(bulk, payload, invalid_bulk[i], 200);
+        CHECK(get_bulk_route_custom_data_v5(ids, count) == ERR_JSON && matched() && !getJSONResponse());
+    }
+    expect_custom_data(keys, NULL, "[\"dock\",false]", 200);
+    CHECK(list_route_custom_data_keys_v5() == ERR_JSON && matched() && !getJSONResponse());
+    expect_custom_data(keys, NULL, "[] trailing", 200);
+    CHECK(list_route_custom_data_keys_v5() == ERR_JSON && matched() && !getJSONResponse());
+    expect_custom_data(bulk, payload, "{\"data\":{}}", 403);
+    CHECK(get_bulk_route_custom_data_v5(ids, count) == ERR_CURL_RESP && transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    expect_custom_data(item, NULL, "{}", 200);
+    CHECK(get_route_custom_data_v5(route_id) == 0 && matched() && !getErrorCode());
+    expect_custom_data(bulk, payload, "{\"data\":{}}", 200);
+    CHECK(get_bulk_route_custom_data_v5(ids, count) == 0 && matched());
+    expect_custom_data(keys, NULL, "[]", 200);
+    CHECK(list_route_custom_data_keys_v5() == 0 && matched() && !json_object_array_length(getJSONResponse()));
+
+    expect(NULL, NULL, NULL, NULL);
+    CHECK(get_route_custom_data_v5(NULL) == ERR_PARAM && get_route_custom_data_v5("") == ERR_PARAM);
+    CHECK(get_route_custom_data_v5("0123456789abcdef0123456789abcdeg") == ERR_PARAM);
+    CHECK(get_route_custom_data_v5("0123456789abcdef0123456789abcde") == ERR_PARAM);
+    CHECK(get_bulk_route_custom_data_v5(NULL, 1) == ERR_PARAM && get_bulk_route_custom_data_v5(ids, 0) == ERR_PARAM);
+    const char *const missing[] = {route_id, NULL};
+    CHECK(get_bulk_route_custom_data_v5(missing, 2) == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 int main(void)
 {
     char legacy_key[] = "offline", key[] = "off&line";
@@ -205,6 +280,14 @@ int main(void)
     json_object *id = NULL, *options = NULL;
     json_object *merge_ids = NULL;
     int result = 0;
+    char empty_key[] = "";
+    const char *const no_key_ids[] = {"0123456789abcdef0123456789abcdef"};
+    init(empty_key, 0);
+    expect(NULL, NULL, NULL, NULL);
+    CHECK(get_route_custom_data_v5(no_key_ids[0]) == ERR_PARAM &&
+          get_bulk_route_custom_data_v5(no_key_ids, 1) == ERR_PARAM &&
+          list_route_custom_data_keys_v5() == ERR_PARAM && !transfers);
+    cleanUp();
     init(legacy_key, 0);
     expect("https://www.route4me.com/api.v4/route.php?api_key=offline&route_id=r7&route_destination_id=17",
            "GET", NULL, "{}");
@@ -214,6 +297,7 @@ int main(void)
     CHECK(remove_address_from_optimization("17", "opt7") == 0 && matched());
     cleanUp();
     init(key, 0);
+    CHECK(check_route_custom_data() == 0);
     CHECK(check_visit_updates() == 0);
 
     const char collection[] = "[{\"route_id\":\"one\"}]";
