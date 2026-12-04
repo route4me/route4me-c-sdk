@@ -14,7 +14,7 @@ static size_t count;
 static struct curl_slist *headers;
 static curl_write_callback writer;
 static void *writer_data;
-static int calls, failed;
+static int calls, failed, expect_accept;
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
 {
@@ -64,11 +64,15 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         failed = 1;
         return CURLE_OK;
     }
+    struct curl_slist *accept = headers;
     if (payload) {
         if (!body || strcmp(body, payload) || !headers ||
             strcmp(headers->data, "Content-Type: application/json"))
             failed = 1;
+        accept = headers ? headers->next : NULL;
     } else if (body)
+        failed = 1;
+    if (expect_accept && (!accept || !accept->data || strcmp(accept->data, "Accept: application/json") || accept->next))
         failed = 1;
     size_t bytes = strlen(reply);
     if (writer((char *)reply, 1, bytes, writer_data) != bytes) failed = 1;
@@ -86,9 +90,16 @@ static void expect(const char *path, const char *http_method, const char *const 
     reply = response;
     url = body = NULL;
     verb = "GET";
-    calls = failed = 0;
+    calls = failed = expect_accept = 0;
     writer = NULL;
     writer_data = NULL;
+}
+
+static void expect_write(const char *path, const char *http_method, const char *const *query,
+                         size_t query_count, const char *json, const char *response)
+{
+    expect(path, http_method, query, query_count, json, response);
+    expect_accept = 1;
 }
 
 static int matched(void)
@@ -133,6 +144,44 @@ int main(void)
     q.ab = 1;
     expect(CALENDAR, "GET", basic, COUNT(basic), NULL, calendar_reply);
     CHECK(get_schedule_calendar(&q) == 0 && matched());
+
+    const char assignment[] = "{ \"route_id\":\"north/3 &\", \"schedule_uid\":\"weekday?2\" }\n";
+    const char master[] = "{ \"route_id\":\"r7\", \"route_name\":\"North\", \"name\":\"Weekdays\","
+        " \"schedule\":\"RRULE:FREQ=DAILY\", \"timezone\":\"UTC\" }\n";
+    const char schedules[] = "{\"data\":[{\"schedule_uid\":\"weekday?2\"}]}";
+    const char assigned[] = "{\"data\":[{\"route_id\":\"north/3 &\",\"schedule_uid\":\"weekday?2\"}]}";
+    json_object *write_result = NULL;
+    expect_write(BASE "/schedules", "POST", key_only, 1, schedule, schedules);
+    CHECK(create_schedule(schedule) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &write_result) && json_object_array_length(write_result) == 1);
+    expect_write(BASE "/route-schedules", "POST", key_only, 1, assignment, assigned);
+    CHECK(create_route_schedule(assignment) == 0 && matched());
+    expect_write(BASE "/master-routes", "POST", key_only, 1, master, "{\"status\":false,\"data\":{}}");
+    CHECK(create_master_route(master) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &write_result) &&
+          json_object_is_type(write_result, json_type_boolean) && !json_object_get_boolean(write_result));
+    expect_write(BASE "/route-schedules/replace/north%2F3%20%26", "PUT", key_only, 1, route_schedule, assigned);
+    CHECK(replace_route_schedule(route, route_schedule) == 0 && matched());
+    const char *keep_routes[] = {key_field, "with_routes=false"}, *remove_routes[] = {key_field, "with_routes=true"};
+    expect_write(BASE "/schedules/weekday%3F2", "DELETE", keep_routes, COUNT(keep_routes), NULL, schedules);
+    CHECK(delete_schedule(uid, 0) == 0 && matched());
+    expect_write(BASE "/schedules/weekday%3F2", "DELETE", remove_routes, COUNT(remove_routes), NULL, schedules);
+    CHECK(delete_schedule(uid, 1) == 0 && matched());
+    expect_write(BASE "/schedules/weekday%3F2", "DELETE", keep_routes, COUNT(keep_routes), NULL, "{} trailing");
+    CHECK(delete_schedule(uid, 0) == ERR_JSON && calls == 1 && !failed && !headers && !getJSONResponse() &&
+          getRawResponse() && !strcmp(getRawResponse(), "{} trailing"));
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    const char *invalid_write_ids[] = {NULL, "", ".", ".."};
+    for (size_t i = 0; i < COUNT(invalid_write_ids); ++i) {
+        CHECK(delete_schedule(invalid_write_ids[i], 0) == ERR_PARAM);
+        CHECK(replace_route_schedule(invalid_write_ids[i], route_schedule) == ERR_PARAM);
+    }
+    CHECK(create_schedule(NULL) == ERR_PARAM && create_schedule("") == ERR_PARAM);
+    CHECK(create_route_schedule(NULL) == ERR_PARAM && create_route_schedule("") == ERR_PARAM);
+    CHECK(create_master_route(NULL) == ERR_PARAM && create_master_route("") == ERR_PARAM);
+    CHECK(replace_route_schedule(route, NULL) == ERR_PARAM && replace_route_schedule(route, "") == ERR_PARAM);
+    CHECK(delete_schedule(uid, -1) == ERR_PARAM && delete_schedule(uid, 2) == ERR_PARAM);
+    CHECK(calls == 0 && !failed);
 
     expect(BASE "/schedules/weekday%3F2", "PUT", key_only, 1, schedule, "{\"data\":{}}");
     CHECK(update_schedule(uid, schedule) == 0 && matched());
