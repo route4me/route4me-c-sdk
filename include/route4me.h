@@ -1464,6 +1464,18 @@ int get_address_custom_fields_v5(void);
 /** Read the result of an asynchronous V5 address-book job identified by job_id. */
 int get_address_job_result_v5(const char *job_id);
 
+enum AddressJobAuth {
+    ADDRESS_JOB_QUERY_KEY,
+    ADDRESS_JOB_BEARER
+};
+
+/** Read a V5 address-book job's progress or its result. Pass NULL to omit
+ * http_status. When supplied it receives the HTTP status, or zero before a
+ * response is available. JSON replies remain available through the SDK getters.
+ * A bodyless 202 or 204 is a successful response. */
+int get_address_job_status_v5(enum AddressJobAuth auth, const char *job_id, long *http_status);
+int get_address_job_result_with_status_v5(enum AddressJobAuth auth, const char *job_id, long *http_status);
+
 /** Get V5 address clusters. Pass NULL to omit the display or query filter.
  * Documented display values are "all", "routed" and "unrouted". */
 int get_address_clusters_v5(const char *display, const char *query);

@@ -50,6 +50,7 @@ int main(int argc, char **argv)
     }
     init(key, 0);
     int result = ERR_PARAM;
+    long http_status = 0;
     int64_t id;
     if (argc == 2 && !strcmp(argv[1], "fields"))
         result = get_address_custom_fields_v5();
@@ -86,6 +87,14 @@ int main(int argc, char **argv)
     }
     else if (argc == 3 && !strcmp(argv[1], "job"))
         result = get_address_job_result_v5(argv[2]);
+    else if (argc == 4 && (!strcmp(argv[1], "job-status") || !strcmp(argv[1], "job-result")) &&
+             (!strcmp(argv[2], "key") || !strcmp(argv[2], "bearer"))) {
+        enum AddressJobAuth auth = !strcmp(argv[2], "key") ? ADDRESS_JOB_QUERY_KEY : ADDRESS_JOB_BEARER;
+        result = !strcmp(argv[1], "job-status") ? get_address_job_status_v5(auth, argv[3], &http_status) :
+                 get_address_job_result_with_status_v5(auth, argv[3], &http_status);
+        if (http_status)
+            fprintf(stderr, "HTTP %ld\n", http_status);
+    }
     else if (argc >= 2 && argc <= 4 && !strcmp(argv[1], "clusters"))
         result = get_address_clusters_v5(argc >= 3 ? argv[2] : NULL, argc == 4 ? argv[3] : NULL);
     else if (argc == 3 && !strcmp(argv[1], "clusters-json"))
@@ -112,6 +121,7 @@ int main(int argc, char **argv)
     if (result == ERR_PARAM)
         fputs("Usage: AddressBookReads locations-v4 [COMMA_SEPARATED_IDS] (first 25 locations)\n"
               "       AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n"
+              "       AddressBookReads job-status|job-result key|bearer JOB_ID\n"
               "       AddressBookReads depots | index [SEARCH] (first 25 addresses)\n"
               "       AddressBookReads page [SEARCH] | search-index JSON | search-page JSON | by-ids JSON\n"
               "       AddressBookReads add-address CONTACT_JSON | batch-create CREATE_JSON | batch-update UPDATE_JSON\n"

@@ -17,6 +17,8 @@ static struct curl_slist *headers;
 static curl_write_callback writer;
 static void *writer_data;
 static int transfers, mismatch, expect_json_accept;
+static int expect_bearer;
+static long reply_status;
 
 static void expect(const char *first, const char *alternate, const char *method,
                    const char *payload, const char *response)
@@ -32,6 +34,8 @@ static void expect(const char *first, const char *alternate, const char *method,
     writer = NULL;
     writer_data = NULL;
     transfers = mismatch = expect_json_accept = 0;
+    expect_bearer = 0;
+    reply_status = 200;
 }
 
 static void expect_json(const char *endpoint, const char *method, const char *payload, const char *response)
@@ -69,6 +73,18 @@ static int matches_delete_body(void)
     return matches;
 }
 
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    if (info != CURLINFO_RESPONSE_CODE)
+        return CURLE_UNKNOWN_OPTION;
+    va_list args;
+    va_start(args, info);
+    *va_arg(args, long *) = reply_status;
+    va_end(args);
+    return CURLE_OK;
+}
+
 CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
@@ -77,6 +93,11 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         (strcmp(url, expected_url) && (!alternate_url || strcmp(url, alternate_url))))
         mismatch = 1;
     struct curl_slist *accept = headers;
+    if (expect_bearer) {
+        if (!headers || !headers->data || strcmp(headers->data, "Authorization: Bearer offline"))
+            mismatch = 1;
+        accept = headers ? headers->next : NULL;
+    }
     if (expected_body) {
         accept = headers ? headers->next : NULL;
         if (!headers || !headers->data || strcmp(headers->data, "Content-Type: application/json") || !body)
@@ -211,6 +232,33 @@ int main(void)
     CHECK(json_object_is_type(data, json_type_array) && json_object_array_length(data) == 1);
     expect(V5_ADDRESSES "/job-tracker/result/a%2F7%20%26%22?" KEY, NULL, "GET", NULL, success);
     CHECK(get_address_job_result_v5(id) == 0 && matched());
+
+    const char job_status[] = V5_ADDRESSES "/job-tracker/status/a%2F7%20%26%22";
+    const char job_result[] = V5_ADDRESSES "/job-tracker/result/a%2F7%20%26%22";
+    long code = 0;
+    expect_json(V5_ADDRESSES "/job-tracker/status/a%2F7%20%26%22?" KEY, "GET", NULL, "{\"status\":true}");
+    CHECK(get_address_job_status_v5(ADDRESS_JOB_QUERY_KEY, id, &code) == 0 && matched() && code == 200);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &data) && json_object_get_boolean(data));
+    expect_json(job_status, "GET", NULL, "");
+    expect_bearer = 1;
+    reply_status = 202;
+    CHECK(get_address_job_status_v5(ADDRESS_JOB_BEARER, id, &code) == 0 && matched() && code == 202 &&
+          !getJSONResponse());
+    expect_json(job_result, "GET", NULL, "{\"error\":\"unknown job\"}");
+    expect_bearer = 1;
+    reply_status = 404;
+    CHECK(get_address_job_result_with_status_v5(ADDRESS_JOB_BEARER, id, &code) == ERR_CURL_RESP &&
+          matched() && code == 404 && getErrorCode() == ERR_CURL_RESP);
+    expect_json(V5_ADDRESSES "/job-tracker/result/a%2F7%20%26%22?" KEY, "GET", NULL, "{} trailing");
+    CHECK(get_address_job_result_with_status_v5(ADDRESS_JOB_QUERY_KEY, id, &code) == ERR_JSON &&
+          matched() && code == 200 && !getJSONResponse());
+    expect_json(job_result, "GET", NULL, "{\"results\":[]}");
+    expect_bearer = 1;
+    CHECK(get_address_job_result_with_status_v5(ADDRESS_JOB_BEARER, id, NULL) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "results", &data) && json_object_is_type(data, json_type_array));
+    expect(NULL, NULL, "GET", NULL, NULL);
+    CHECK(get_address_job_status_v5(ADDRESS_JOB_QUERY_KEY, "..", &code) == ERR_PARAM && code == 0 && !transfers);
+    CHECK(get_address_job_result_with_status_v5((enum AddressJobAuth)99, id, &code) == ERR_PARAM && !transfers);
 
     const char batch_create[] = "{ \"data\": [{\"address_1\":\"1 Main\"},{\"address_1\":\"2 Oak\"}] }\n";
     expect(V5_ADDRESSES "/batch-create?" KEY, NULL, "POST", batch_create, success);
