@@ -11,21 +11,23 @@ int main(int argc, char **argv)
     int update = argc == 4 && !strcmp(argv[1], "update");
     int remove = argc == 3 && !strcmp(argv[1], "remove");
     int bulk = (argc == 3 || argc == 4) && !strcmp(argv[1], "bulk");
+    int assign_skills = argc >= 4 && !strcmp(argv[1], "skills");
     int create_v4 = argc == 3 && !strcmp(argv[1], "create-v4");
     int update_v4 = argc == 3 && !strcmp(argv[1], "update-v4");
     int remove_v4 = argc == 3 && !strcmp(argv[1], "remove-v4");
-    if (!create && !update && !remove && !bulk && !create_v4 && !update_v4 && !remove_v4) {
+    if (!create && !update && !remove && !bulk && !assign_skills && !create_v4 && !update_v4 && !remove_v4) {
         fputs("TeamUserWrites create PAYLOAD_FILE\n"
               "TeamUserWrites update MEMBER_ID PAYLOAD_FILE\n"
               "TeamUserWrites remove MEMBER_ID\n"
               "TeamUserWrites bulk PAYLOAD_FILE [fail|overwrite|skip]\n"
+              "TeamUserWrites skills MEMBER_ID SKILL [SKILL ...]\n"
               "TeamUserWrites create-v4 PAYLOAD_FILE\n"
               "TeamUserWrites update-v4 PAYLOAD_FILE (include member_id in the JSON)\n"
               "TeamUserWrites remove-v4 MEMBER_ID\n", stderr);
         return EXIT_FAILURE;
     }
     int64_t id = 0;
-    if (update || remove || remove_v4) {
+    if (update || remove || remove_v4 || assign_skills) {
         char *end;
         errno = 0;
         intmax_t value = strtoimax(argv[2], &end, 10);
@@ -41,7 +43,7 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     char *payload = NULL;
-    if (!remove && !remove_v4 && deserialize(update ? argv[3] : argv[2], &payload) != 0) {
+    if (!remove && !remove_v4 && !assign_skills && deserialize(update ? argv[3] : argv[2], &payload) != 0) {
         fputs("Could not read the JSON payload file.\n", stderr);
         return EXIT_FAILURE;
     }
@@ -59,7 +61,19 @@ int main(int argc, char **argv)
         status = update_user_v4(payload);
     else if (remove_v4)
         status = remove_user_v4(id);
-    else
+    else if (assign_skills) {
+        size_t count = (size_t)(argc - 3);
+        const char **skills = calloc(count, sizeof(*skills));
+        if (!skills) {
+            fputs("Could not allocate the skill list.\n", stderr);
+            cleanUp();
+            return EXIT_FAILURE;
+        }
+        for (size_t i = 0; i < count; ++i)
+            skills[i] = argv[3 + i];
+        status = add_driver_skills(id, skills, count);
+        free(skills);
+    } else
         status = bulk_create_team_users(payload, argc == 4 ? argv[3] : NULL);
     if (status)
         fprintf(stderr, "Team user request failed (SDK error %d).\n", status);

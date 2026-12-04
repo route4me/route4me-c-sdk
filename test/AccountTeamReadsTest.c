@@ -186,6 +186,18 @@ int main(void)
     CHECK(create_team_user(create) == 0 && matched());
     expect(TEAM "/4294967321" KEY, "PATCH", change, 0, user);
     CHECK(update_team_user(INT64_C(4294967321), change) == 0 && matched());
+    const char *skills[] = {"Class A CDL", "Lift \"X\"", "North,West", "A\\B"};
+    const char skills_body[] = "{\"custom_data\":{\"driver_skills\":\"Class A CDL,Lift \\\"X\\\",North,West,A\\\\B\"}}";
+    expect(TEAM "/4294967321" KEY, "PATCH", skills_body, 0, user);
+    CHECK(add_driver_skills(INT64_C(4294967321), skills, 4) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "member_id", &value));
+    CHECK(json_object_get_int64(value) == INT64_C(4294967321));
+    const char *empty_skill[] = {NULL};
+    expect(TEAM "/27" KEY, "PATCH", "{\"custom_data\":{\"driver_skills\":\"\"}}", 0, user);
+    CHECK(add_driver_skills(27, empty_skill, 1) == 0 && matched());
+    const char *mixed_skills[] = {"Forklift", NULL, ""};
+    expect(TEAM "/27" KEY, "PATCH", "{\"custom_data\":{\"driver_skills\":\"Forklift,,\"}}", 0, "{} trailing");
+    CHECK(add_driver_skills(27, mixed_skills, 3) == ERR_JSON && matched() && !getJSONResponse());
     expect(TEAM "/4294967321" KEY, "DELETE", NULL, 0, user);
     CHECK(remove_team_user(INT64_C(4294967321)) == 0 && matched());
     CHECK(json_object_object_get_ex(getJSONResponse(), "member_id", &value));
@@ -208,6 +220,8 @@ int main(void)
     CHECK(create_user_v4(NULL) == ERR_PARAM && create_user_v4("") == ERR_PARAM);
     CHECK(update_user_v4(NULL) == ERR_PARAM && update_user_v4("") == ERR_PARAM);
     CHECK(remove_user_v4(0) == ERR_PARAM && remove_user_v4(-1) == ERR_PARAM);
+    CHECK(add_driver_skills(0, skills, 4) == ERR_PARAM && add_driver_skills(-1, skills, 4) == ERR_PARAM);
+    CHECK(add_driver_skills(27, NULL, 4) == ERR_PARAM && add_driver_skills(27, skills, 0) == ERR_PARAM);
     CHECK(getRawResponse() == last_raw && getJSONResponse() == last_json);
     CHECK(update_team_user(0, change) == ERR_PARAM && update_team_user(-1, change) == ERR_PARAM);
     CHECK(update_team_user(7, NULL) == ERR_PARAM && update_team_user(7, "") == ERR_PARAM);
