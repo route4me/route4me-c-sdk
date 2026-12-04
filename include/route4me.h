@@ -442,6 +442,14 @@ int add_route_notes(const char *route_id, const char *destination_id, const char
 */
 int get_route_notes(const char* route_id, const char* destination_id);
 
+/** Read the V5 custom note type catalog. The JSON response contains the list of definitions. */
+int list_custom_note_types_v5(void);
+
+/** Create a V5 custom note type. Pass NULL to omit either field. A supplied values
+ * array must contain strings and remains caller-owned. An empty array sends "values":[].
+ * Read the service reply through getJSONResponse() or getRawResponse(). */
+int create_custom_note_type_v5(const char *type, const json_object *values);
+
 enum AddressBarcodeAuthentication { BARCODE_QUERY_KEY, BARCODE_BEARER };
 
 struct AddressBarcodeQuery {

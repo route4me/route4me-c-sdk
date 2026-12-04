@@ -65,7 +65,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(NoteRequestTest NoteRequestTest.c)
         target_link_libraries(NoteRequestTest PRIVATE route4me CURL::libcurl)
         target_link_options(NoteRequestTest PRIVATE
-            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_mime_filedata,--wrap=curl_mime_free")
+            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo,--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_mime_filedata,--wrap=curl_mime_free")
         add_test(NAME NoteRequestTest COMMAND NoteRequestTest)
         set_tests_properties(NoteRequestTest PROPERTIES LABELS offline)
         add_executable(ErrorMessageAllocationTest ErrorMessageAllocationTest.c)
