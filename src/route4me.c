@@ -199,12 +199,10 @@ enum response_format { LEGACY_JSON, STRICT_JSON, JSON_OR_TEXT };
 static int transfer_request(enum ReqType method, const char *url, const char *payload,
                             curl_mime *form, struct curl_slist *headers, enum response_format format)
 {
-    long http_code = 0L;
     struct byte_buffer chunk = {0};
     curl_easy_reset(curl);
     if (headers && curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers) != CURLE_OK)
         return ERR_CURL;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
     curl_easy_setopt(curl, CURLOPT_URL, url);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, read_http_resp);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&chunk);
@@ -282,6 +280,7 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
         }
     }
     if (format == JSON_OR_TEXT) {
+        long http_code = 0L;
         if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code) != CURLE_OK ||
             http_code < 200 || http_code >= 400) {
             free(chunk.memory);

@@ -10,8 +10,10 @@ static void *response_data;
 static void *watched_raw;
 static int raw_releases;
 static int transfers;
+static int status_reads;
 static int write_failed;
 static int redirect_leg, refuse_resize, resize_requests;
+static CURLcode redirect_result;
 static const char final_body[] = "{\"sequence\":41}";
 
 void __real_free(void *pointer);
@@ -66,7 +68,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         if (!write_response || write_response((char *)body, 1, length, response_data) != length)
             write_failed = 1;
         ++redirect_leg;
-        return CURLE_OK;
+        return redirect_leg == 3 ? redirect_result : CURLE_OK;
     }
     char response[48];
     int length = snprintf(response, sizeof(response), "{\"sequence\":%d}", ++transfers);
@@ -81,9 +83,10 @@ CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
     (void)handle;
     va_list args;
     va_start(args, info);
-    if (info == CURLINFO_RESPONSE_CODE)
+    if (info == CURLINFO_RESPONSE_CODE) {
+        ++status_reads;
         *va_arg(args, long *) = 200;
-    else if (info == CURLINFO_REDIRECT_URL)
+    } else if (info == CURLINFO_REDIRECT_URL)
         *va_arg(args, char **) = redirect_leg == 2 ? (char *)"https://example.invalid/final" : NULL;
     va_end(args);
     return CURLE_OK;
@@ -143,6 +146,16 @@ int main(void)
             retained = json_object_get(getJSONResponse());
     }
     CHECK(has_sequence(retained, 41));
+    const CURLcode interruptions[] = {CURLE_OPERATION_TIMEDOUT, CURLE_ABORTED_BY_CALLBACK};
+    for (size_t i = 0; i < sizeof(interruptions) / sizeof(interruptions[0]); ++i) {
+        redirect_leg = 1;
+        redirect_result = interruptions[i];
+        CHECK(update_route_destination_address("offline", 17, "{}") == ERR_CURL_RESP);
+        CHECK(redirect_leg == 3 && transfers == 0 && !write_failed);
+        CHECK(getErrorCode() == ERR_CURL_RESP && has_sequence(getJSONResponse(), 41));
+    }
+    redirect_result = CURLE_OK;
+    redirect_leg = 0;
     json_object_put(retained);
     retained = NULL;
     CHECK(set_gps(props) == 0);
@@ -191,6 +204,7 @@ int main(void)
     json_object_put(retained);
     retained = NULL;
     CHECK(released[1] == 1 && transfers == 4);
+    CHECK(status_reads == 0);
 
 done:
     if (initialized)

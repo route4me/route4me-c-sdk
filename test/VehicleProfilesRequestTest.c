@@ -208,6 +208,14 @@ int main(void)
     struct VehiclePageQuery defaults = {0};
     expect(VEHICLES "/paginate", "GET", plain, 1, NULL, "{\"data\":[]}");
     CHECK(get_paginated_vehicles(&defaults) == 0 && matched());
+    struct VehiclePageQuery manual = {.page = 1};
+    const char *page_fields[] = {plain[0], "page=1"};
+    expect(VEHICLES "/paginate", "GET", page_fields, 2, NULL, "{\"data\":[{\"vehicle_id\":\"a\"}]}");
+    CHECK(get_paginated_vehicles(&manual) == 0 && matched());
+    manual.page = 2;
+    page_fields[1] = "page=2";
+    expect(VEHICLES "/paginate", "GET", page_fields, 2, NULL, "{\"data\":[]}");
+    CHECK(get_paginated_vehicles(&manual) == 0 && matched());
     expect(VEHICLES "/paginate", "GET", plain, 1, NULL, "[] trailing");
     CHECK(get_paginated_vehicles(NULL) == ERR_JSON && !mismatch && transfers == 1 && !getJSONResponse());
 
