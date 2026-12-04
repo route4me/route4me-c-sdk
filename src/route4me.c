@@ -1784,6 +1784,16 @@ int search_vehicles_v5(const char *json_body)
     return post_vehicle_json(VEHICLES_V5_URL "/search", json_body);
 }
 
+int bulk_update_vehicles_v5(const char *json_body)
+{
+    return post_vehicle_json(VEHICLES_V5_URL "/bulk/update", json_body);
+}
+
+int execute_vehicle_order_v5(const char *json_body)
+{
+    return post_vehicle_json(VEHICLES_V5_URL "/execute", json_body);
+}
+
 int assign_vehicle_to_member_v5(const char *json_body)
 {
     return post_vehicle_json(VEHICLES_V5_URL "/assign", json_body);
