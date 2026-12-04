@@ -442,6 +442,23 @@ int add_route_notes(const char *route_id, const char *destination_id, const char
 */
 int get_route_notes(const char* route_id, const char* destination_id);
 
+enum AddressBarcodeAuthentication { BARCODE_QUERY_KEY, BARCODE_BEARER };
+
+struct AddressBarcodeQuery {
+    const char *route_id;
+    const int64_t *route_destination_id;
+    const uint32_t *limit;
+    const char *cursor;
+};
+
+/** Read V5 barcode scans. NULL fields are omitted. The query-key variant also
+ * omits an empty cursor. Read data and next_page_cursor via getJSONResponse(). */
+int get_address_barcodes_v5(enum AddressBarcodeAuthentication auth, const struct AddressBarcodeQuery *query);
+
+/** Save scan records using a JSON object containing route_id, route_destination_id
+ * and barcodes. A successful empty acknowledgement has an empty raw response. */
+int save_address_barcodes_v5(enum AddressBarcodeAuthentication auth, const char *json_body);
+
 /** \brief Set GPS point.
 * \param props api call parameters
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
@@ -1499,6 +1516,15 @@ int remove_address_book_contacts_v4(json_object *address_ids);
 /** List address book groups. Pass NULL to omit pagination, or supply a
  * nonnegative offset and a positive limit. */
 int list_address_book_groups(const struct Limit *page);
+
+/** Read V5 group definitions, including each group's ID, name, color and filter
+ * in the results array. Read the full reply with the raw or JSON getters. */
+int list_address_book_groups_v5(void);
+
+/** Return address records matching the supplied V5 group rules. The caller's
+ * JSON body (rules, fields, order_by) is sent unchanged. The full reply contains
+ * results, total and fields. NULL and empty bodies are rejected. */
+int filter_addresses_by_group_rules_v5(const char *json_body);
 
 /** Get an address book group by ID. */
 int get_address_book_group(const char *group_id);
