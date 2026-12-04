@@ -1597,6 +1597,35 @@ int update_team_user(int64_t member_id, const char *json_body)
     return team_user_request(REQ_PATCH, member_id, json_body);
 }
 
+int add_driver_skills(int64_t member_id, const char *const *skills, size_t count)
+{
+    if (member_id <= 0 || !skills || !count)
+        return ERR_PARAM;
+    struct byte_buffer joined = {0};
+    for (size_t i = 0; i < count; ++i) {
+        if ((i && !append_text(&joined, ",")) || (skills[i] && !append_text(&joined, skills[i]))) {
+            free(joined.memory);
+            return ERR_CURL;
+        }
+    }
+    if (joined.size > INT_MAX) {
+        free(joined.memory);
+        return ERR_PARAM;
+    }
+    json_object *value = json_object_new_string_len(joined.memory ? joined.memory : "", (int)joined.size);
+    free(joined.memory);
+    if (!value)
+        return ERR_CURL;
+    const char *quoted = json_object_to_json_string_ext(value, JSON_C_TO_STRING_PLAIN);
+    char *body = quoted ? curl_maprintf("{\"custom_data\":{\"driver_skills\":%s}}", quoted) : NULL;
+    json_object_put(value);
+    if (!body)
+        return ERR_CURL;
+    int result = update_team_user(member_id, body);
+    curl_free(body);
+    return result;
+}
+
 int remove_team_user(int64_t member_id)
 {
     return team_user_request(REQ_DELETE, member_id, NULL);

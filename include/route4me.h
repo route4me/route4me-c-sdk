@@ -581,6 +581,12 @@ int create_team_user(const char *json_body);
 /** Update a V5 team user using a positive member ID and nonempty JSON object text. */
 int update_team_user(int64_t member_id, const char *json_body);
 
+/** Set a driver's custom_data.driver_skills through a V5 team update. Pass a positive
+ * member ID and at least one skill. Names are joined with commas in the supplied order;
+ * NULL and empty entries contribute empty fields. The response contains the updated member.
+ */
+int add_driver_skills(int64_t member_id, const char *const *skills, size_t count);
+
 /** Remove one V5 team user by positive member ID. */
 int remove_team_user(int64_t member_id);
 
