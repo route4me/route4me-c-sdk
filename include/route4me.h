@@ -1372,6 +1372,16 @@ int get_gateway_vehicle_locations(const char *api_token, const char *connection_
 /** Request a vehicle resync and read the JSON status object via the response getters. */
 int resync_gateway_vehicles(const char *api_token, const char *connection_token);
 
+/** List gateway vehicle information as a JSON array using the explicit API token. */
+int list_gateway_vehicle_info(const char *api_token);
+
+/** Read one gateway vehicle as a JSON object. The nonempty vehicle ID is
+ * encoded as a single path segment. */
+int get_gateway_vehicle_info(const char *api_token, const char *vehicle_id);
+
+/** Read one gateway vehicle's track as an array of timestamped locations. */
+int get_gateway_vehicle_track(const char *api_token, const char *vehicle_id);
+
 /** Read gateway connection errors with an explicit nonempty API token.
  * Positive limit and page select the result size and page number. Zero omits
  * either parameter independently. The JSON object contains a data array and
