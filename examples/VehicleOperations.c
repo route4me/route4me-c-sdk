@@ -3,6 +3,37 @@
 #include <stdlib.h>
 #include <string.h>
 
+static int submit_bulk_action(const char *action, int count, char **args)
+{
+    json_object *ids = NULL;
+    if (count > 1 && !strcmp(args[0], "--ids")) {
+        ids = json_object_new_array_ext(count - 1);
+        if (!ids)
+            return ERR_CURL;
+        for (int i = 1; i < count; ++i) {
+            json_object *id = json_object_new_string(args[i]);
+            if (!id || json_object_array_add(ids, id) != 0) {
+                json_object_put(id);
+                json_object_put(ids);
+                return ERR_CURL;
+            }
+        }
+    } else if (count != 1 || strcmp(args[0], "--unfiltered")) {
+        return ERR_PARAM;
+    }
+    int result = ERR_PARAM;
+    if (!strcmp(action, "bulk-activate"))
+        result = bulk_activate_vehicles_v5(ids);
+    else if (!strcmp(action, "bulk-deactivate"))
+        result = bulk_deactivate_vehicles_v5(ids);
+    else if (!strcmp(action, "bulk-delete"))
+        result = bulk_delete_vehicles_v5(ids);
+    else if (!strcmp(action, "bulk-restore"))
+        result = bulk_restore_vehicles_v5(ids);
+    json_object_put(ids);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     char *key = getenv("ROUTE4ME_API_KEY");
@@ -25,10 +56,14 @@ int main(int argc, char **argv)
         result = search_vehicles_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "assign-member"))
         result = assign_vehicle_to_member_v5(argv[2]);
+    else if (argc >= 3 && !strncmp(argv[1], "bulk-", 5))
+        result = submit_bulk_action(argv[1], argc - 2, argv + 2);
 
     if (result == ERR_PARAM)
         fputs("Usage: VehicleOperations create JSON | get ID | update ID JSON | delete ID\n"
-              "       VehicleOperations search JSON | assign-member JSON\n", stderr);
+              "       VehicleOperations search JSON | assign-member JSON\n"
+              "       VehicleOperations bulk-activate|bulk-deactivate|bulk-delete|bulk-restore --ids ID [ID ...]\n"
+              "       VehicleOperations bulk-activate|bulk-deactivate|bulk-restore --unfiltered\n", stderr);
     else if (result)
         fprintf(stderr, "Vehicle request failed (SDK error %d).\n", result);
     else if (getRawResponse())

@@ -13,6 +13,7 @@ static const char *const *fields;
 static size_t num_fields;
 static struct curl_slist *headers, *owned;
 static int transfers, mismatch, released;
+static long post_size;
 static curl_write_callback writer;
 static void *writer_data;
 
@@ -25,6 +26,7 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
         case CURLOPT_URL: url = va_arg(args, char *); break;
         case CURLOPT_CUSTOMREQUEST: verb = va_arg(args, char *); break;
         case CURLOPT_POST: if (va_arg(args, long)) verb = "POST"; break;
+        case CURLOPT_POSTFIELDSIZE: post_size = va_arg(args, long); break;
         case CURLOPT_POSTFIELDS: body = va_arg(args, const char *); break;
         case CURLOPT_WRITEFUNCTION: writer = va_arg(args, curl_write_callback); break;
         case CURLOPT_WRITEDATA: writer_data = va_arg(args, void *); break;
@@ -84,7 +86,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         if (!headers || headers->next || strcmp(headers->data, "Content-Type: application/json") ||
             !body || strcmp(body, expected_body))
             mismatch = 1;
-    } else if (body) {
+    } else if (body || headers || (expected_verb && !strcmp(expected_verb, "POST") && post_size != 0)) {
         mismatch = 1;
     }
     if (!reply || !writer) {
@@ -106,6 +108,7 @@ static void expect(const char *endpoint, const char *method, const char *const *
     expected_body = payload;
     reply = response;
     transfers = mismatch = released = 0;
+    post_size = -1;
     verb = "GET";
     url = body = NULL;
     writer = NULL;
@@ -135,6 +138,7 @@ int main(void)
     const char profile[] = "{\"id\":\"test-profile\",\"name\":\"sample profile\"}";
     const char id[] = "id/7 &#";
     int result = 0;
+    json_object *ids = NULL;
     char legacy_key[] = "offline";
     const char *const legacy_page[] = {"api_key=offline", "offset=3", "limit=4"};
     struct Limit limit = { .offset = 3, .limit = 4 };
@@ -183,6 +187,48 @@ int main(void)
     CHECK(assign_vehicle_to_member_v5(assignment) == 0 && matched());
     expect(item, "GET", plain, 1, NULL, "{} trailing");
     CHECK(get_vehicle_v5(id) == ERR_JSON && !mismatch && transfers == 1 && !getJSONResponse());
+
+    const struct {
+        const char *endpoint;
+        int (*submit)(const json_object *);
+        int optional_ids;
+    } actions[] = {
+        {VEHICLES "/bulk/activate", bulk_activate_vehicles_v5, 1},
+        {VEHICLES "/bulk/deactivate", bulk_deactivate_vehicles_v5, 1},
+        {VEHICLES "/bulk/delete", bulk_delete_vehicles_v5, 0},
+        {VEHICLES "/bulk/restore", bulk_restore_vehicles_v5, 1},
+    };
+    const char *const selected[] = {"api_key=test%26demo", "vehicle_ids%5B0%5D=A%2FB",
+                                    "vehicle_ids%5B1%5D=B%20%26", "vehicle_ids%5B2%5D=A%2FB"};
+    ids = json_tokener_parse("[\"A/B\",\"B &\",\"A/B\"]");
+    CHECK(ids);
+    for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); ++i) {
+        expect(actions[i].endpoint, "POST", selected, 4, NULL, "{}");
+        CHECK(actions[i].submit(ids) == 0 && matched() && json_object_is_type(getJSONResponse(), json_type_object));
+        expect(actions[i].endpoint, "POST", plain, 1, NULL, "{}");
+        if (actions[i].optional_ids) {
+            CHECK(actions[i].submit(NULL) == 0 && matched());
+        } else {
+            CHECK(actions[i].submit(NULL) == ERR_PARAM && transfers == 0);
+        }
+    }
+    expect(actions[2].endpoint, "POST", selected, 4, NULL, "{} trailing");
+    CHECK(bulk_delete_vehicles_v5(ids) == ERR_JSON && !mismatch && transfers == 1 &&
+          !getJSONResponse() && getRawResponse() && !strcmp(getRawResponse(), reply));
+    expect(actions[2].endpoint, "POST", selected, 4, NULL, "{}");
+    CHECK(bulk_delete_vehicles_v5(ids) == 0 && matched() && json_object_array_length(ids) == 3);
+    json_object_put(ids);
+    ids = NULL;
+    const char *const invalid_selections[] = {"[]", "{}", "[\"ok\",null]", "[\"\"]", "[1]"};
+    for (size_t i = 0; i < sizeof(invalid_selections) / sizeof(invalid_selections[0]); ++i) {
+        ids = json_tokener_parse(invalid_selections[i]);
+        CHECK(ids);
+        expect(NULL, NULL, NULL, 0, NULL, NULL);
+        for (size_t j = 0; j < sizeof(actions) / sizeof(actions[0]); ++j)
+            CHECK(actions[j].submit(ids) == ERR_PARAM && transfers == 0);
+        json_object_put(ids);
+        ids = NULL;
+    }
 
     expect(VEHICLES "/job-tracker/status/id%2F7%20%26%23", "GET", plain, 1, NULL,
            "{\"status\":\"in_progress\"}");
@@ -257,6 +303,7 @@ int main(void)
     }
     CHECK(transfers == 0 && !mismatch);
 done:
+    json_object_put(ids);
     cleanUp();
     return result;
 }

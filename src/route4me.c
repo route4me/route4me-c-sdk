@@ -1621,15 +1621,18 @@ static bool append_indexed_query_value(struct byte_buffer *url, const char *name
     return added;
 }
 
-int get_vehicle_locations_v5(const json_object *vehicle_ids)
+static int request_vehicle_ids(enum ReqType method, const char *endpoint, const char *query_name,
+                               const json_object *vehicle_ids, bool allow_unfiltered)
 {
+    if (!vehicle_ids && allow_unfiltered)
+        return request_with_api_key(method, endpoint, NULL, "?", NULL);
     if (!json_object_is_type(vehicle_ids, json_type_array))
         return ERR_PARAM;
     size_t count = json_object_array_length(vehicle_ids);
     if (!count)
         return ERR_PARAM;
     struct byte_buffer url = {0};
-    if (!append_text(&url, VEHICLES_V5_URL "/location"))
+    if (!append_text(&url, endpoint))
         return ERR_CURL;
     int result = ERR_CURL;
     for (size_t i = 0; i < count; ++i) {
@@ -1639,13 +1642,38 @@ int get_vehicle_locations_v5(const json_object *vehicle_ids)
             result = ERR_PARAM;
             goto done;
         }
-        if (!append_indexed_query_value(&url, "ids", i, json_object_get_string(id), length))
+        if (!append_indexed_query_value(&url, query_name, i, json_object_get_string(id), length))
             goto done;
     }
-    result = request_with_api_key(REQ_GET, url.memory, NULL, "&", NULL);
+    result = request_with_api_key(method, url.memory, NULL, "&", NULL);
 done:
     free(url.memory);
     return result;
+}
+
+int get_vehicle_locations_v5(const json_object *vehicle_ids)
+{
+    return request_vehicle_ids(REQ_GET, VEHICLES_V5_URL "/location", "ids", vehicle_ids, false);
+}
+
+int bulk_activate_vehicles_v5(const json_object *vehicle_ids)
+{
+    return request_vehicle_ids(REQ_POST, VEHICLES_V5_URL "/bulk/activate", "vehicle_ids", vehicle_ids, true);
+}
+
+int bulk_deactivate_vehicles_v5(const json_object *vehicle_ids)
+{
+    return request_vehicle_ids(REQ_POST, VEHICLES_V5_URL "/bulk/deactivate", "vehicle_ids", vehicle_ids, true);
+}
+
+int bulk_delete_vehicles_v5(const json_object *vehicle_ids)
+{
+    return request_vehicle_ids(REQ_POST, VEHICLES_V5_URL "/bulk/delete", "vehicle_ids", vehicle_ids, false);
+}
+
+int bulk_restore_vehicles_v5(const json_object *vehicle_ids)
+{
+    return request_vehicle_ids(REQ_POST, VEHICLES_V5_URL "/bulk/restore", "vehicle_ids", vehicle_ids, true);
 }
 
 int get_vehicles_by_state(const char *state)

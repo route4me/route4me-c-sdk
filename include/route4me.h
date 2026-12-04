@@ -785,6 +785,17 @@ int get_vehicle_job_result(const char *job_id);
  */
 int get_vehicle_locations_v5(const json_object *vehicle_ids);
 
+/** Submit a V5 bulk vehicle action. A supplied array must contain one or more
+ * nonempty string IDs. The request borrows the array and preserves its order.
+ * Activate, deactivate and restore accept NULL to submit an unfiltered action.
+ * Delete requires explicit IDs. The response getters expose the acceptance
+ * reply from the service. Completion of the action is asynchronous.
+ */
+int bulk_activate_vehicles_v5(const json_object *vehicle_ids);
+int bulk_deactivate_vehicles_v5(const json_object *vehicle_ids);
+int bulk_delete_vehicles_v5(const json_object *vehicle_ids);
+int bulk_restore_vehicles_v5(const json_object *vehicle_ids);
+
 /** List V5 vehicles in the given state, for example "active", "pending", "deleted" or "all". */
 int get_vehicles_by_state(const char *state);
 
