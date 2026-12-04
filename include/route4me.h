@@ -1007,6 +1007,29 @@ struct AddressBookIndexQuery {
  * Pass NULL to omit all filters. Access the reply with getRawResponse or getJSONResponse. */
 int get_address_book_index_v5(const struct AddressBookIndexQuery *query);
 
+/** Request one V5 address book page. NULL controls use the service defaults.
+ * Supply fields as a comma-separated string, display as "all", "routed" or
+ * "unrouted", and query as a search phrase. All supplied values are borrowed. */
+struct AddressBookPageQuery {
+    const uint32_t *page;
+    const uint32_t *per_page;
+    const char *display;
+    const char *fields;
+    const char *query;
+};
+int get_address_book_page_v5(const struct AddressBookPageQuery *query);
+
+/** Search the full index with a JSON body containing optional fields, filter,
+ * order_by, offset and limit. */
+int search_address_book_index_v5(const char *json_body);
+
+/** Search one page with a JSON body containing optional fields, filter,
+ * order_by, page and per_page. */
+int search_address_book_page_v5(const char *json_body);
+
+/** Look up contacts using a JSON object with a numeric address_ids array. */
+int get_address_book_contacts_by_ids_v5(const char *json_body);
+
 /** Get the V5 address book's custom field definitions. */
 int get_address_custom_fields_v5(void);
 
