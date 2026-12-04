@@ -5,6 +5,7 @@
 #include <string.h>
 
 #define OA "https://oa.route4me.com/api/v1/analysis/"
+#define REPORT_SETTINGS "https://oa.route4me.com/api/v1/report/settings/?" KEY
 #define DETECTED "https://oa.route4me.com/api/v1/audit/members/4294967321/detected-routes"
 #define DEPOTS "https://oa.route4me.com/api/v1/depot/"
 #define DEPOT_API "https://apps.route4me.com/depots/api/v0.1/"
@@ -14,6 +15,8 @@
 #define XLS_ACCEPT "Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 static const char *path, *query, *expected_accept, *url;
+static const char *method, *expected_method;
+static const char *body, *expected_body;
 static const char *reply;
 static size_t reply_size;
 static long http_status;
@@ -26,6 +29,8 @@ static void expect(const char *endpoint, const char *fields, const char *header,
                    const char *data, size_t size, long status)
 {
     path = endpoint;
+    method = expected_method = "GET";
+    body = expected_body = NULL;
     query = fields;
     expected_accept = header;
     reply = data;
@@ -80,8 +85,10 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
         case CURLOPT_HTTPHEADER: headers = va_arg(args, struct curl_slist *); break;
         case CURLOPT_WRITEFUNCTION: writer = va_arg(args, curl_write_callback); break;
         case CURLOPT_WRITEDATA: writer_data = va_arg(args, void *); break;
-        case CURLOPT_POST: case CURLOPT_POSTFIELDS: case CURLOPT_MIMEPOST:
-        case CURLOPT_CUSTOMREQUEST: mismatch = 1; break;
+        case CURLOPT_CUSTOMREQUEST: method = va_arg(args, const char *); break;
+        case CURLOPT_POST: if (va_arg(args, long)) method = "POST"; break;
+        case CURLOPT_POSTFIELDS: body = va_arg(args, const char *); break;
+        case CURLOPT_MIMEPOST: mismatch = 1; break;
         default: break;
     }
     va_end(args);
@@ -92,9 +99,18 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
     ++transfers;
-    int headers_match = expected_accept ? headers && headers->data &&
-                        !strcmp(headers->data, expected_accept) && !headers->next : !headers;
-    if (!matches_url() || !headers_match || !writer) {
+    int content_count = 0, accept_count = 0;
+    for (const struct curl_slist *h = headers; h; h = h->next) {
+        if (!strcmp(h->data, "Content-Type: application/json"))
+            ++content_count;
+        else if (expected_accept && !strcmp(h->data, expected_accept))
+            ++accept_count;
+        else
+            mismatch = 1;
+    }
+    if (!matches_url() || accept_count != (expected_accept != NULL) || content_count != (expected_body != NULL) ||
+        !writer || !method || strcmp(method, expected_method) ||
+        (expected_body ? !body || strcmp(body, expected_body) : body != NULL)) {
         mismatch = 1;
         return CURLE_OK;
     }
@@ -130,6 +146,70 @@ static int matched(void)
 static void expect_depot_read(const char *endpoint, const char *fields, const char *response, long status)
 {
     expect(endpoint, fields, NULL, response, strlen(response), status);
+}
+
+static void expect_report_settings(const char *endpoint, const char *verb, const char *payload,
+                                   const char *response, long status)
+{
+    expect(endpoint, NULL, JSON_ACCEPT, response, strlen(response), status);
+    expected_method = verb;
+    expected_body = payload;
+}
+
+static int check_report_settings(void)
+{
+    int result = 0;
+    const char user[] = "team /?&+";
+    const char item[] = REPORT_SETTINGS "&user_id=team%20%2F%3F%26%2B";
+    const char payload[] = "{ \"settings\" : {\"miles_per_gallon\":18,\"extra\":false},"
+                           " \"user_id\":\"team /?&+\", \"description\":\"Test settings\" }\n";
+    const char record[] = "{\"user_id\":\"team /?&+\",\"settings_id\":\"settings-7\","
+                          "\"description\":\"Test settings\",\"created_at\":10,\"updated_at\":20,"
+                          "\"settings\":{\"miles_per_gallon\":18},\"report_settings\":{\"ID\":\"ref-7\"}}";
+    const char acknowledgment[] = "{\"message\":\"Removed test settings\"}";
+    const char minimal[] = "{\"user_id\":\"u\",\"settings\":{}}";
+    json_object *field = NULL, *value = NULL;
+
+    expect_report_settings(REPORT_SETTINGS, "POST", payload, record, 201);
+    CHECK(create_oa_report_settings(payload) == 0 && matched());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), record));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "report_settings", &field) &&
+          json_object_object_get_ex(field, "ID", &value) && !strcmp(json_object_get_string(value), "ref-7"));
+    expect_report_settings(item, "GET", NULL, record, 200);
+    CHECK(get_oa_report_settings(user) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "settings", &field) &&
+          json_object_object_get_ex(field, "miles_per_gallon", &value) && json_object_get_int(value) == 18);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "user_id", &field) && !strcmp(json_object_get_string(field), user));
+    expect_report_settings(item, "DELETE", NULL, acknowledgment, 200);
+    CHECK(delete_oa_report_settings(user) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "message", &field) &&
+          !strcmp(json_object_get_string(field), "Removed test settings"));
+    expect_report_settings(REPORT_SETTINGS, "POST", minimal, "{\"settings\":{}}", 200);
+    CHECK(create_oa_report_settings(minimal) == 0 && matched());
+
+    expect_report_settings(item, "GET", NULL, "{\"message\":\"forbidden\"}", 403);
+    CHECK(get_oa_report_settings(user) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_report_settings(item, "GET", NULL, "{\"settings\":[]}", 200);
+    CHECK(get_oa_report_settings(user) == ERR_JSON && matched() && !getJSONResponse());
+    expect_report_settings(REPORT_SETTINGS, "POST", payload, "{\"settings\":{}} trailing", 200);
+    CHECK(create_oa_report_settings(payload) == ERR_JSON && matched() && !getJSONResponse());
+    expect_report_settings(item, "DELETE", NULL, "{\"message\":3}", 200);
+    CHECK(delete_oa_report_settings(user) == ERR_JSON && matched() && !getJSONResponse());
+    expect_report_settings(item, "DELETE", NULL, "", 204);
+    CHECK(delete_oa_report_settings(user) == ERR_JSON && matched() && !getJSONResponse());
+    expect_report_settings(item, "GET", NULL, record, 200);
+    CHECK(get_oa_report_settings(user) == 0 && matched() && !getErrorCode());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), record));
+
+    expect(NULL, NULL, NULL, NULL, 0, 0);
+    CHECK(get_oa_report_settings(NULL) == ERR_PARAM && delete_oa_report_settings("") == ERR_PARAM);
+    CHECK(create_oa_report_settings(NULL) == ERR_PARAM && create_oa_report_settings("[]") == ERR_PARAM);
+    CHECK(create_oa_report_settings("{\"settings\":{}}") == ERR_PARAM);
+    CHECK(create_oa_report_settings("{\"user_id\":\" \",\"settings\":{}}") == ERR_PARAM);
+    CHECK(create_oa_report_settings("{\"user_id\":\"u\",\"settings\":[]}") == ERR_PARAM);
+    CHECK(!transfers);
+done:
+    return result;
 }
 
 static int check_depot_job_reads(void)
@@ -202,10 +282,13 @@ int main(void)
     expect(NULL, NULL, NULL, NULL, 0, 0);
     CHECK(list_depot_jobs() == ERR_PARAM && get_depot_job("job", NULL) == ERR_PARAM &&
           get_depot_routes("job") == ERR_PARAM && !transfers);
+    CHECK(get_oa_report_settings("u") == ERR_PARAM && delete_oa_report_settings("u") == ERR_PARAM &&
+          create_oa_report_settings("{\"user_id\":\"u\",\"settings\":{}}") == ERR_PARAM && !transfers);
     expect_depot_read(DEPOT_DOCS, NULL, "{\"swagger\":\"2.0\",\"paths\":{}}", 200);
     CHECK(get_depot_docs() == 0 && matched());
     cleanUp();
     init(key, 0);
+    CHECK(check_report_settings() == 0);
     CHECK(check_depot_job_reads() == 0);
 
     expect(OA "monitoring", KEY "&start=0&length=10&ts_from=0&ts_to=4294967400",

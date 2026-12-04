@@ -3461,6 +3461,58 @@ int get_oa_algorithms(void)
     return get_with_filters("https://oa.route4me.com/api/v1/algos/", NULL, 0, true);
 }
 
+static int oa_report_settings_request(enum ReqType method, const char *user_id, const char *body)
+{
+    if (!*m_key || (method != REQ_POST && (str_empty(user_id) || !user_id[strspn(user_id, " \t\r\n\v\f")])))
+        return ERR_PARAM;
+    char *url = url_with_api_key("https://oa.route4me.com/api/v1/report/settings/", NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "user_id", user_id))
+        result = request_json_url(method, url, body, STRICT_2XX_JSON, true);
+    curl_free(url);
+    if (result)
+        return result;
+    json_object *field = NULL;
+    const char *name = method == REQ_DELETE ? "message" : "settings";
+    enum json_type expected = method == REQ_DELETE ? json_type_string : json_type_object;
+    if (!json_object_object_get_ex(getJSONResponse(), name, &field) || !json_object_is_type(field, expected)) {
+        const char *message = method == REQ_DELETE ? "Expected a report settings deletion message" :
+                                                     "Expected a report settings record with a settings object";
+        json_object_put(current_response.m_json_resp);
+        current_response.m_json_resp = NULL;
+        setCurrentResponse(ERR_JSON, message, strlen(message));
+        return ERR_JSON;
+    }
+    return 0;
+}
+
+int get_oa_report_settings(const char *user_id)
+{
+    return oa_report_settings_request(REQ_GET, user_id, NULL);
+}
+
+int delete_oa_report_settings(const char *user_id)
+{
+    return oa_report_settings_request(REQ_DELETE, user_id, NULL);
+}
+
+int create_oa_report_settings(const char *json_body)
+{
+    json_object *record;
+    int result = parse_object_body(json_body, &record);
+    if (result)
+        return result;
+    json_object *settings = NULL;
+    bool valid = has_nonblank_string(record, "user_id") && json_object_object_get_ex(record, "settings", &settings) &&
+                 json_object_is_type(settings, json_type_object);
+    json_object_put(record);
+    if (!valid)
+        return ERR_PARAM;
+    return oa_report_settings_request(REQ_POST, NULL, json_body);
+}
+
 #define OA_DEPOTS_URL "https://oa.route4me.com/api/v1/depot/"
 
 int list_oa_depots(const char *algo_id, int64_t member_id)
