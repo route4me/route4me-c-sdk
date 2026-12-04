@@ -132,6 +132,11 @@ static int check_profile(enum PodWorkflowAuth auth)
     CHECK(json_object_object_get_ex(getJSONResponse(), "total_items_count", &field) && json_object_get_int(field) == 3);
     expect(auth, collection, "GET", NULL, 200, "{\"data\":[]}");
     CHECK(list_pod_workflows_v5(auth, NULL) == 0 && matched());
+    const struct PodWorkflowListQuery sort_only = {.order_by = sort, .order_by_count = 1};
+    const char *sort_url = bearer ? WORKFLOWS "?order_by%5B0%5D%5B0%5D=title&order_by%5B0%5D%5B1%5D=asc" :
+        WORKFLOWS "?" KEY "&order_by%5B0%5D%5B0%5D=title&order_by%5B0%5D%5B1%5D=asc";
+    expect(auth, sort_url, "GET", NULL, 200, "{\"data\":[]}");
+    CHECK(list_pod_workflows_v5(auth, &sort_only) == 0 && matched());
     expect(auth, collection, "POST", create, 201, record);
     CHECK(create_pod_workflow_v5(auth, create) == 0 && matched());
     expect(auth, item, "GET", NULL, 200, record);
