@@ -4287,6 +4287,74 @@ int delete_location_type_v5(const char *id)
 
 /* ADDRESS BOOK */
 #define V5_ADDRESSES_URL "https://wh.route4me.com/modules/api/v5.0/address-book/addresses"
+#define V5_LOCATIONS_URL "https://wh.route4me.com/modules/api/v5.0/address-book/locations"
+
+enum location_reply { LOCATION_VIEW, LOCATION_COLUMNS, LOCATION_EXPORT_STATUS };
+
+static int post_location_query(const char *url, const char *json_body, enum location_reply expected)
+{
+    int result = validate_object_body(json_body, NULL);
+    if (result)
+        return result;
+    result = bearer_request_format(REQ_POST, url, json_body, true, STRICT_2XX_JSON);
+    if (result)
+        return result;
+
+    json_object *reply = getJSONResponse();
+    json_object *status = NULL;
+    const char *message = NULL;
+    if (expected == LOCATION_COLUMNS) {
+        if (!json_object_is_type(reply, json_type_array))
+            message = "Expected an array of location export columns";
+    } else if (!json_object_is_type(reply, json_type_object)) {
+        message = "Expected a location response object";
+    } else if (expected == LOCATION_EXPORT_STATUS &&
+               (!json_object_object_get_ex(reply, "status", &status) || !json_object_is_type(status, json_type_boolean))) {
+        message = "Expected a boolean location export status";
+    }
+    if (message) {
+        json_object_put(current_response.m_json_resp);
+        current_response.m_json_resp = NULL;
+        setCurrentResponse(ERR_JSON, message, strlen(message));
+        return ERR_JSON;
+    }
+    return 0;
+}
+
+int get_locations_combined_v5(const char *json_body)
+{
+    return post_location_query(V5_LOCATIONS_URL "/list/combined", json_body, LOCATION_VIEW);
+}
+
+int list_locations_v5(const char *json_body)
+{
+    return post_location_query(V5_LOCATIONS_URL "/list", json_body, LOCATION_VIEW);
+}
+
+int get_locations_clustering_v5(const char *json_body)
+{
+    return post_location_query(V5_LOCATIONS_URL "/clustering", json_body, LOCATION_VIEW);
+}
+
+int get_locations_heatmap_v5(const char *json_body)
+{
+    return post_location_query(V5_LOCATIONS_URL "/heatmap", json_body, LOCATION_VIEW);
+}
+
+int get_locations_territories_v5(const char *json_body)
+{
+    return post_location_query(V5_LOCATIONS_URL "/territories", json_body, LOCATION_VIEW);
+}
+
+int get_locations_export_columns_v5(const char *json_body)
+{
+    return post_location_query(V5_LOCATIONS_URL "/export/columns", json_body, LOCATION_COLUMNS);
+}
+
+int export_locations_v5(const char *json_body)
+{
+    return post_location_query(V5_LOCATIONS_URL "/export", json_body, LOCATION_EXPORT_STATUS);
+}
 
 int batch_create_address_book_contacts_v5(const char *json_body)
 {

@@ -287,6 +287,9 @@ TARGET_LINK_LIBRARIES(AddressBookReads route4me)
 ADD_EXECUTABLE(LocationResources LocationResources.c)
 TARGET_LINK_LIBRARIES(LocationResources route4me)
 
+ADD_EXECUTABLE(LocationQueries LocationQueries.c)
+TARGET_LINK_LIBRARIES(LocationQueries route4me)
+
 ADD_EXECUTABLE(FacilityResources FacilityResources.c)
 TARGET_LINK_LIBRARIES(FacilityResources route4me)
 
