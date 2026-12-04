@@ -4265,7 +4265,7 @@ enum location_reply { LOCATION_VIEW, LOCATION_COLUMNS, LOCATION_EXPORT_STATUS };
 
 static int post_location_query(const char *url, const char *json_body, enum location_reply expected)
 {
-    int result = validate_object_body(json_body);
+    int result = validate_object_body(json_body, NULL);
     if (result)
         return result;
     result = bearer_request_format(REQ_POST, url, json_body, true, STRICT_2XX_JSON);
