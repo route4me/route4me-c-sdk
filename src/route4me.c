@@ -306,7 +306,8 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         strcpy(current_response.m_err_msg, curl_easy_strerror(res));
         return ERR_CURL_RESP;
     }
-    if(method == REQ_PUT && format != ADDRESS_JOB_SUBMISSION && format != CUSTOMER_RESPONSE && format != STRICT_2XX_JSON)
+    if (method == REQ_PUT && format != ADDRESS_JOB_SUBMISSION &&
+        format != STRICT_2XX_JSON && format != CUSTOMER_RESPONSE)
     {
         // if server responds with HTTP 303, we should use GET and CURLOPT_FOLLOWLOCATION does not help
         char *redirect_url = 0;
@@ -1948,6 +1949,12 @@ int list_users_v4(void)
     return request_with_api_key(REQ_GET, USERS_V4_URL, NULL, "?", NULL);
 }
 
+int list_drivers(void)
+{
+    return get_json_with_api_key_2xx("https://api.route4me.com/api/drivers/view_drivers.php",
+                                    "Driver directory request returned an unsuccessful HTTP status");
+}
+
 int get_user_v4(int64_t member_id)
 {
     if (member_id <= 0)
@@ -2011,6 +2018,121 @@ int get_auth_history_config_v5(void)
 {
     return get_json_with_api_key_2xx("https://wh.route4me.com/modules/api/v5.0/auth-history/apiconf",
                                     "Account configuration request returned an unsuccessful HTTP status");
+}
+
+#define DRIVER_REVIEWS_URL "https://wh.route4me.com/modules/api/v5.0/driver-reviews"
+
+static bool append_review_pair(struct byte_buffer *query, const char *name, const char *encoded)
+{
+    return append_text(query, query->size ? "&" : "?") && append_text(query, name) &&
+           append_text(query, "=") && append_text(query, encoded);
+}
+
+static bool append_review_text(struct byte_buffer *query, const char *name, const char *value)
+{
+    if (!value)
+        return true;
+    char *encoded = curl_easy_escape(curl, value, 0);
+    bool added = encoded && append_review_pair(query, name, encoded);
+    curl_free(encoded);
+    return added;
+}
+
+static bool append_review_integer(struct byte_buffer *query, const char *name, int64_t value)
+{
+    char number[sizeof(value) * CHAR_BIT + 1];
+    snprintf(number, sizeof(number), "%" PRId64, value);
+    return append_review_pair(query, name, number);
+}
+
+static bool append_review_filters(struct byte_buffer *query, const struct DriverReviewQuery *filters)
+{
+    if (!append_review_text(query, "comments", filters->comments) ||
+        !append_review_text(query, "start", filters->start) || !append_review_text(query, "end", filters->end) ||
+        !append_review_text(query, "text", filters->text) || !append_review_text(query, "tracking_number", filters->tracking_number))
+        return false;
+    for (size_t i = 0; i < filters->rating_count; ++i) {
+        if (!append_review_integer(query, "rating", filters->ratings[i]))
+            return false;
+    }
+    for (size_t i = 0; i < filters->member_id_count; ++i) {
+        if (!append_review_integer(query, "member_ids", filters->member_ids[i]))
+            return false;
+    }
+    return (!filters->page || append_review_integer(query, "page", filters->page)) &&
+           (!filters->per_page || append_review_integer(query, "per_page", filters->per_page));
+}
+
+static int driver_review_request(enum DriverReviewAuth auth, enum ReqType method, const char *rating_id,
+                                 const struct DriverReviewQuery *filters, const char *body)
+{
+    if ((auth != DRIVER_REVIEW_QUERY_KEY && auth != DRIVER_REVIEW_BEARER) || !*m_key)
+        return ERR_PARAM;
+    struct byte_buffer query = {0};
+    int result = ERR_CURL;
+    char *id = rating_id ? curl_easy_escape(curl, rating_id, 0) : NULL;
+    if ((!rating_id || id) &&
+        (auth == DRIVER_REVIEW_BEARER || append_review_text(&query, "api_key", m_key)) &&
+        (!filters || append_review_filters(&query, filters))) {
+        char *url = curl_maprintf(DRIVER_REVIEWS_URL "%s%s%s", id ? "/" : "", id ? id : "",
+                                  query.memory ? query.memory : "");
+        if (url) {
+            result = auth == DRIVER_REVIEW_BEARER ?
+                bearer_request_format(method, url, body, true, STRICT_2XX_JSON) :
+                request_json_url(method, url, body, STRICT_2XX_JSON, body != NULL);
+            curl_free(url);
+        }
+    }
+    curl_free(id);
+    free(query.memory);
+    return result;
+}
+
+int list_driver_reviews_v5(enum DriverReviewAuth auth, const struct DriverReviewQuery *query)
+{
+    if (query && (query->page < 0 || query->per_page < 0 ||
+                  (query->rating_count && !query->ratings) || (query->member_id_count && !query->member_ids) ||
+                  (query->comments && strcmp(query->comments, "absence") && strcmp(query->comments, "presence"))))
+        return ERR_PARAM;
+    return driver_review_request(auth, REQ_GET, NULL, query, NULL);
+}
+
+int get_driver_review_v5(enum DriverReviewAuth auth, const char *rating_id)
+{
+    if (!valid_path_id(rating_id))
+        return ERR_PARAM;
+    return driver_review_request(auth, REQ_GET, rating_id, NULL, NULL);
+}
+
+int create_driver_review_v5(enum DriverReviewAuth auth, const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return driver_review_request(auth, REQ_POST, NULL, NULL, json_body);
+}
+
+int update_driver_review_v5(enum DriverReviewAuth auth, const char *rating_id,
+                            enum ReqType method, const char *json_body)
+{
+    if ((method != REQ_PUT && method != REQ_PATCH) || !valid_path_id(rating_id) || str_empty(json_body))
+        return ERR_PARAM;
+    return driver_review_request(auth, method, rating_id, NULL, json_body);
+}
+
+int get_driver_review_settings_v5(const char *tracking_number)
+{
+    if (!*m_key || str_empty(tracking_number))
+        return ERR_PARAM;
+    return request_with_api_key_format(REQ_GET, DRIVER_REVIEWS_URL "/settings/get?tracking_number=",
+                                       tracking_number, "&", NULL, STRICT_2XX_JSON);
+}
+
+int get_member_driver_review_settings_v5(void)
+{
+    if (!*m_key)
+        return ERR_PARAM;
+    return request_with_api_key_format(REQ_GET, DRIVER_REVIEWS_URL "/settings/get-by-member",
+                                       NULL, "?", NULL, STRICT_2XX_JSON);
 }
 
 static int team_user_request(enum ReqType method, int64_t member_id, const char *body)
@@ -3366,19 +3488,11 @@ int get_telematics_gateway_vendors(const char *api_token)
                                 api_token, "&", NULL);
 }
 
-static int gateway_get(const char *api_token, const char *connection_token, const char *resource)
+#define TELEMATICS_GATEWAY_URL "https://production-api-telematics.route4me.com/api"
+
+/* Send the gateway request and release the URL allocated by curl_maprintf. */
+static int gateway_get_url(char *url)
 {
-    if (str_empty(api_token) || (resource && !valid_path_id(connection_token)))
-        return ERR_PARAM;
-    char *token = curl_easy_escape(curl, api_token, 0);
-    char *connection = resource ? curl_easy_escape(curl, connection_token, 0) : NULL;
-    char *url = NULL;
-    if (token && (!resource || connection)) {
-        url = curl_maprintf("https://production-api-telematics.route4me.com/api/connections%s%s%s?api_token=%s",
-                            resource ? "/" : "", connection ? connection : "", resource ? resource : "", token);
-    }
-    curl_free(connection);
-    curl_free(token);
     if (!url)
         return ERR_CURL;
     int result = ERR_CURL;
@@ -3390,6 +3504,22 @@ static int gateway_get(const char *api_token, const char *connection_token, cons
     }
     curl_free(url);
     return result;
+}
+
+static int gateway_get(const char *api_token, const char *connection_token, const char *resource)
+{
+    if (str_empty(api_token) || (resource && !valid_path_id(connection_token)))
+        return ERR_PARAM;
+    char *token = curl_easy_escape(curl, api_token, 0);
+    char *connection = resource ? curl_easy_escape(curl, connection_token, 0) : NULL;
+    char *url = NULL;
+    if (token && (!resource || connection)) {
+        url = curl_maprintf(TELEMATICS_GATEWAY_URL "/connections%s%s%s?api_token=%s",
+                            resource ? "/" : "", connection ? connection : "", resource ? resource : "", token);
+    }
+    curl_free(connection);
+    curl_free(token);
+    return gateway_get_url(url);
 }
 
 int list_gateway_connections(const char *api_token)
@@ -3410,6 +3540,24 @@ int get_gateway_vehicle_locations(const char *api_token, const char *connection_
 int resync_gateway_vehicles(const char *api_token, const char *connection_token)
 {
     return gateway_get(api_token, connection_token, "/vehicles/resync");
+}
+
+int list_gateway_errors(const char *api_token, int limit, int page)
+{
+    if (str_empty(api_token) || limit < 0 || page < 0)
+        return ERR_PARAM;
+    char limit_field[sizeof("&limit=") + sizeof(limit) * CHAR_BIT] = "";
+    char page_field[sizeof("&page=") + sizeof(page) * CHAR_BIT] = "";
+    if (limit)
+        snprintf(limit_field, sizeof(limit_field), "&limit=%d", limit);
+    if (page)
+        snprintf(page_field, sizeof(page_field), "&page=%d", page);
+    char *token = curl_easy_escape(curl, api_token, 0);
+    if (!token)
+        return ERR_CURL;
+    char *url = curl_maprintf(TELEMATICS_GATEWAY_URL "/errors?api_token=%s%s%s", token, limit_field, page_field);
+    curl_free(token);
+    return gateway_get_url(url);
 }
 
 /* ORDERS */

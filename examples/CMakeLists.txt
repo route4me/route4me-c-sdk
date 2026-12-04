@@ -80,6 +80,9 @@ TARGET_LINK_LIBRARIES(MergeRoutes route4me)
 ADD_EXECUTABLE(RouteStatusV5 RouteStatusV5.c)
 TARGET_LINK_LIBRARIES(RouteStatusV5 route4me)
 
+ADD_EXECUTABLE(DriverReviews DriverReviews.c)
+TARGET_LINK_LIBRARIES(DriverReviews route4me)
+
 ADD_EXECUTABLE(AddRouteNotes AddRouteNotes.c)
 TARGET_LINK_LIBRARIES(AddRouteNotes route4me)
 
@@ -136,6 +139,9 @@ TARGET_LINK_LIBRARIES(GetAllUsers route4me)
 
 ADD_EXECUTABLE(AccountTeamReads AccountTeamReads.c)
 TARGET_LINK_LIBRARIES(AccountTeamReads route4me)
+
+ADD_EXECUTABLE(ListDrivers ListDrivers.c)
+TARGET_LINK_LIBRARIES(ListDrivers route4me)
 
 ADD_EXECUTABLE(TeamUserWrites TeamUserWrites.c)
 TARGET_LINK_LIBRARIES(TeamUserWrites route4me)

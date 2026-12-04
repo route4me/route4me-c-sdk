@@ -657,6 +657,10 @@ int get_all_users(void);
 /** Read V4 account users. The response object contains results and total. */
 int list_users_v4(void);
 
+/** Read the configured account's driver directory. The response getters
+ * expose a JSON array with driver_id, driver_alias and driver_email fields. */
+int list_drivers(void);
+
 /** Read one V4 user by positive member ID. The response getters expose the member object. */
 int get_user_v4(int64_t member_id);
 
@@ -680,6 +684,45 @@ int get_member_capabilities(void);
 /** Read the V5 auth-history configuration using the configured API key.
  * The JSON object contains api_capabilities and api_preferences. */
 int get_auth_history_config_v5(void);
+
+enum DriverReviewAuth { DRIVER_REVIEW_QUERY_KEY, DRIVER_REVIEW_BEARER };
+
+/** Optional V5 driver review filters. NULL strings, zero counts and zero page
+ * or per_page omit those filters. comments can be "absence" or "presence".
+ * Ratings and member IDs are sent as repeated query fields in array order. */
+struct DriverReviewQuery {
+    const char *comments;
+    const char *start;
+    const char *end;
+    const char *text;
+    const char *tracking_number;
+    const int *ratings;
+    size_t rating_count;
+    const int64_t *member_ids;
+    size_t member_id_count;
+    int page;
+    int per_page;
+};
+
+/** List driver reviews with the configured key in the query or bearer header.
+ * Pass NULL for the unfiltered list. The result contains data and pagination. */
+int list_driver_reviews_v5(enum DriverReviewAuth auth, const struct DriverReviewQuery *query);
+
+/** Read one driver review by its nonempty rating ID. */
+int get_driver_review_v5(enum DriverReviewAuth auth, const char *rating_id);
+
+/** Create a driver review with caller-supplied JSON, sent as provided. */
+int create_driver_review_v5(enum DriverReviewAuth auth, const char *json_body);
+
+/** Update a driver review with REQ_PUT or REQ_PATCH and the caller's JSON.
+ * The rating ID is encoded as a single path segment. */
+int update_driver_review_v5(enum DriverReviewAuth auth, const char *rating_id,
+                            enum ReqType method, const char *json_body);
+
+/** Read review settings by tracking number or for the configured member.
+ * Both requests use the configured API key in the query. */
+int get_driver_review_settings_v5(const char *tracking_number);
+int get_member_driver_review_settings_v5(void);
 
 /** Read the V5 team user collection, available through the response getters. */
 int list_team_users(void);
@@ -1328,6 +1371,12 @@ int get_gateway_vehicle_locations(const char *api_token, const char *connection_
 
 /** Request a vehicle resync and read the JSON status object via the response getters. */
 int resync_gateway_vehicles(const char *api_token, const char *connection_token);
+
+/** Read gateway connection errors with an explicit nonempty API token.
+ * Positive limit and page select the result size and page number. Zero omits
+ * either parameter independently. The JSON object contains a data array and
+ * pagination fields including current_page and total. */
+int list_gateway_errors(const char *api_token, int limit, int page);
 
 /** List V5 vehicle profiles. Set with_pagination to 0 or 1 and pass positive
  * page and per_page values. The result is available through the response getters.
