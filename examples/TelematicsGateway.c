@@ -10,7 +10,8 @@ static int gateway_connections(const char *operation)
     const char *api_token = getenv("ROUTE4ME_API_TOKEN");
     const char *connection = getenv("ROUTE4ME_CONNECTION_TOKEN");
     int list_accounts = !strcmp(operation, "accounts");
-    if (!api_token || !*api_token || (!list_accounts && (!connection || !*connection))) {
+    int list_errors = !strcmp(operation, "errors");
+    if (!api_token || !*api_token || (!list_accounts && !list_errors && (!connection || !*connection))) {
         fputs("Set ROUTE4ME_API_TOKEN. Vehicle commands also require ROUTE4ME_CONNECTION_TOKEN.\n", stderr);
         return EXIT_FAILURE;
     }
@@ -19,6 +20,8 @@ static int gateway_connections(const char *operation)
     int status;
     if (list_accounts)
         status = list_gateway_connections(api_token);
+    else if (list_errors)
+        status = list_gateway_errors(api_token, 25, 1);
     else if (!strcmp(operation, "vehicles"))
         status = list_gateway_vehicles(api_token, connection);
     else if (!strcmp(operation, "vehicle-locations"))
@@ -27,9 +30,17 @@ static int gateway_connections(const char *operation)
         status = resync_gateway_vehicles(api_token, connection);
     if (status)
         fprintf(stderr, "Gateway request failed (SDK error %d).\n", status);
-    else if (json_object_is_type(getJSONResponse(), json_type_array))
+    else if (list_errors) {
+        json_object *items = NULL;
+        if (json_object_object_get_ex(getJSONResponse(), "data", &items) && json_object_is_type(items, json_type_array))
+            printf("Errors on page 1: %zu\n", json_object_array_length(items));
+        else {
+            fputs("Expected a data array in the error history.\n", stderr);
+            status = ERR_JSON;
+        }
+    } else if (json_object_is_type(getJSONResponse(), json_type_array)) {
         printf("Records returned: %zu\n", json_object_array_length(getJSONResponse()));
-    else
+    } else
         puts("Gateway response received.");
     cleanUp();
     return status ? EXIT_FAILURE : EXIT_SUCCESS;
@@ -37,7 +48,7 @@ static int gateway_connections(const char *operation)
 
 int main(int argc, char **argv)
 {
-    if (argc == 2 && (!strcmp(argv[1], "accounts") || !strcmp(argv[1], "vehicles") ||
+    if (argc == 2 && (!strcmp(argv[1], "accounts") || !strcmp(argv[1], "errors") || !strcmp(argv[1], "vehicles") ||
                       !strcmp(argv[1], "vehicle-locations") || !strcmp(argv[1], "resync-vehicles")))
         return gateway_connections(argv[1]);
     int registration = argc == 3 && !strcmp(argv[1], "register-member");
@@ -48,7 +59,7 @@ int main(int argc, char **argv)
     int sync = argc == 2 && !strcmp(argv[1], "sync-pending");
     if (!(registration || create || update || remove || list || sync)) {
         fputs("TelematicsGateway register-member MEMBER_ID | create | update | delete | list-v5 | sync-pending\n"
-              "                 accounts | vehicles | vehicle-locations | resync-vehicles\n", stderr);
+              "                 accounts | errors | vehicles | vehicle-locations | resync-vehicles\n", stderr);
         return EXIT_FAILURE;
     }
 
