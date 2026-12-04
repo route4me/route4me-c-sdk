@@ -199,7 +199,7 @@ enum response_format { LEGACY_JSON, RAPID_STREET_JSON, STRICT_JSON, STRICT_2XX_J
                        ACCOUNT_REGISTRATION_RESPONSE, WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
-                       OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY };
+                       OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON };
 
 static const char *response_status_error(enum response_format format)
 {
@@ -254,7 +254,8 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
 {
     struct byte_buffer chunk = {0};
     bool empty_ack = (format == BARCODE_RESPONSE && method == REQ_POST) || format == STRICT_2XX_JSON_OR_EMPTY;
-    if (format == STRICT_2XX_JSON_OR_EMPTY)
+    bool require_http_200 = format == STRICT_200_JSON;
+    if (format == STRICT_2XX_JSON_OR_EMPTY || require_http_200)
         format = STRICT_2XX_JSON;
     curl_easy_reset(curl);
     if (headers && curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers) != CURLE_OK)
@@ -368,7 +369,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     if (status_error) {
         long http_code = 0L;
         if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code) != CURLE_OK ||
-            !accepts_http_status(format, http_code)) {
+            (require_http_200 && http_code != 200) || !accepts_http_status(format, http_code)) {
             free(chunk.memory);
             cleanCurrentResponse();
             setCurrentResponse(ERR_CURL_RESP, status_error, strlen(status_error));
@@ -1620,6 +1621,141 @@ static int add_json_member(json_object *props, const char *name, json_object *va
         return 0;
     }
     return 1;
+}
+
+static const char *const route_break_types[] = {
+    "certain_number_of_total_elapsed_time",
+    "certain_number_of_locations",
+    "certain_number_of_service_time",
+    "certain_number_of_travel_time",
+    "approximate_time_of_day"
+};
+
+static bool json_array_contains_only(json_object *array, enum json_type type)
+{
+    if (!json_object_is_type(array, json_type_array))
+        return false;
+    size_t count = json_object_array_length(array);
+    for (size_t i = 0; i < count; ++i) {
+        if (!json_object_is_type(json_object_array_get_idx(array, i), type))
+            return false;
+    }
+    return true;
+}
+
+static bool valid_route_break(json_object *rule)
+{
+    json_object *type = NULL, *duration = NULL, *params = NULL;
+    if (!json_object_object_get_ex(rule, "type", &type) || !json_object_is_type(type, json_type_string) ||
+        !json_object_object_get_ex(rule, "duration", &duration) || !json_object_is_type(duration, json_type_int) ||
+        !json_object_object_get_ex(rule, "params", &params) || !json_array_contains_only(params, json_type_int))
+        return false;
+    size_t length = (size_t)json_object_get_string_len(type);
+    for (size_t i = 0; i < sizeof(route_break_types) / sizeof(route_break_types[0]); ++i) {
+        if (length == strlen(route_break_types[i]) && !memcmp(json_object_get_string(type), route_break_types[i], length))
+            return true;
+    }
+    return false;
+}
+
+static int post_route_breaks(enum RouteBreakAuth auth, const char *body)
+{
+    static const char endpoint[] = "https://wh.route4me.com/modules/api/v5.0/route-breaks";
+    if (!*m_key)
+        return ERR_PARAM;
+    int result;
+    if (auth == ROUTE_BREAK_BEARER) {
+        result = bearer_request_format(REQ_POST, endpoint, body, true, STRICT_200_JSON);
+    } else if (auth == ROUTE_BREAK_QUERY_KEY) {
+        char *url = url_with_api_key(endpoint, NULL, "?");
+        result = request_json_url(REQ_POST, url, body, STRICT_200_JSON, true);
+        curl_free(url);
+    } else {
+        return ERR_PARAM;
+    }
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse(), *status = NULL;
+    if (!json_object_is_type(reply, json_type_object) ||
+        (json_object_object_get_ex(reply, "status", &status) && !json_object_is_type(status, json_type_boolean))) {
+        const char *message = "Expected a route break response object with a boolean status when supplied";
+        json_object_put(current_response.m_json_resp);
+        current_response.m_json_resp = NULL;
+        setCurrentResponse(ERR_JSON, message, strlen(message));
+        return ERR_JSON;
+    }
+    return 0;
+}
+
+int create_route_breaks_v5(enum RouteBreakAuth auth, const char *json_body)
+{
+    json_object *object;
+    int result = parse_object_body(json_body, &object);
+    if (result)
+        return result;
+    json_object *ids = NULL, *rules = NULL, *replace = NULL;
+    bool valid = json_object_object_get_ex(object, "route_id", &ids) && json_array_contains_only(ids, json_type_string) &&
+                 json_object_object_get_ex(object, "breaks", &rules) && json_object_is_type(rules, json_type_array) &&
+                 json_object_object_get_ex(object, "replace_existing_breaks", &replace) &&
+                 json_object_is_type(replace, json_type_boolean);
+    if (valid) {
+        size_t count = json_object_array_length(rules);
+        for (size_t i = 0; i < count && valid; ++i)
+            valid = valid_route_break(json_object_array_get_idx(rules, i));
+    }
+    json_object_put(object);
+    return valid ? post_route_breaks(auth, json_body) : ERR_PARAM;
+}
+
+/* Consumes value on success or failure, like add_json_member. */
+static bool append_json_item(json_object *array, json_object *value)
+{
+    if (!value)
+        return false;
+    if (json_object_array_add(array, value) != 0) {
+        json_object_put(value);
+        return false;
+    }
+    return true;
+}
+
+int insert_route_break_v5(enum RouteBreakAuth auth, enum RouteBreakRule rule, int duration, int amount,
+                          int replace_existing_breaks, const char *const *route_ids, size_t route_count)
+{
+    if ((unsigned)rule > ROUTE_BREAK_AFTER_TRAVEL_TIME || (route_count && !route_ids) ||
+        (replace_existing_breaks != 0 && replace_existing_breaks != 1))
+        return ERR_PARAM;
+    json_object *body = json_object_new_object(), *entry = json_object_new_object();
+    json_object *ids = json_object_new_array(), *rules = json_object_new_array(), *params = json_object_new_array();
+    int result = ERR_CURL;
+    if (!body || !entry || !ids || !rules || !params)
+        goto done;
+    for (size_t i = 0; i < route_count; ++i) {
+        if (!route_ids[i]) {
+            result = ERR_PARAM;
+            goto done;
+        }
+        if (!append_json_item(ids, json_object_new_string(route_ids[i])) ||
+            !append_json_item(params, json_object_new_int(amount)))
+            goto done;
+    }
+    if (add_json_member(entry, "type", json_object_new_string(route_break_types[rule])) &&
+        add_json_member(entry, "duration", json_object_new_int(duration)) &&
+        add_json_member(entry, "params", json_object_get(params)) && append_json_item(rules, json_object_get(entry)) &&
+        add_json_member(body, "route_id", json_object_get(ids)) &&
+        add_json_member(body, "breaks", json_object_get(rules)) &&
+        add_json_member(body, "replace_existing_breaks", json_object_new_boolean(replace_existing_breaks))) {
+        const char *payload = json_object_to_json_string_ext(body, JSON_C_TO_STRING_PLAIN);
+        if (payload)
+            result = post_route_breaks(auth, payload);
+    }
+done:
+    json_object_put(params);
+    json_object_put(rules);
+    json_object_put(ids);
+    json_object_put(entry);
+    json_object_put(body);
+    return result;
 }
 
 static const char CUSTOM_NOTE_TYPE_URL[] = "https://wh.route4me.com/modules/api/v5.0/custom-note-type";

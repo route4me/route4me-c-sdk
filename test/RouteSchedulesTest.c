@@ -6,6 +6,7 @@
 
 #define BASE "https://wh.route4me.com/modules/api/v5.0/recurring-routes"
 #define CALENDAR "https://api.route4me.com/api/schedule_calendar_data.php"
+#define ROUTE_BREAKS "https://wh.route4me.com/modules/api/v5.0/route-breaks"
 
 static const char *endpoint, *method, *payload, *reply;
 static const char *url, *verb, *body;
@@ -15,6 +16,8 @@ static struct curl_slist *headers;
 static curl_write_callback writer;
 static void *writer_data;
 static int calls, failed, expect_accept;
+static int expect_bearer, compare_json;
+static long http_status;
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
 {
@@ -38,6 +41,8 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
 
 static int url_matches(void)
 {
+    if (!count)
+        return url && !strcmp(endpoint, url);
     const char *p = url ? strchr(url, '?') : NULL;
     if (!p || strlen(endpoint) != (size_t)(p - url) || strncmp(url, endpoint, (size_t)(p - url)))
         return 0;
@@ -56,6 +61,32 @@ static int url_matches(void)
     return seen == (1u << count) - 1;
 }
 
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    if (info != CURLINFO_RESPONSE_CODE)
+        return CURLE_UNKNOWN_OPTION;
+    va_list args;
+    va_start(args, info);
+    *va_arg(args, long *) = http_status;
+    va_end(args);
+    return CURLE_OK;
+}
+
+static int payload_matches(void)
+{
+    if (!body)
+        return 0;
+    if (!compare_json)
+        return !strcmp(body, payload);
+    json_object *actual = json_tokener_parse(body);
+    json_object *expected = json_tokener_parse(payload);
+    int equal = actual && expected && json_object_equal(actual, expected);
+    json_object_put(actual);
+    json_object_put(expected);
+    return equal;
+}
+
 CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
@@ -65,11 +96,15 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         return CURLE_OK;
     }
     struct curl_slist *accept = headers;
-    if (payload) {
-        if (!body || strcmp(body, payload) || !headers ||
-            strcmp(headers->data, "Content-Type: application/json"))
+    if (expect_bearer) {
+        if (!accept || strcmp(accept->data, "Authorization: Bearer demo&key"))
             failed = 1;
-        accept = headers ? headers->next : NULL;
+        accept = accept ? accept->next : NULL;
+    }
+    if (payload) {
+        if (!payload_matches() || !accept || strcmp(accept->data, "Content-Type: application/json"))
+            failed = 1;
+        accept = accept ? accept->next : NULL;
     } else if (body)
         failed = 1;
     if (expect_accept && (!accept || !accept->data || strcmp(accept->data, "Accept: application/json") || accept->next))
@@ -91,6 +126,8 @@ static void expect(const char *path, const char *http_method, const char *const 
     url = body = NULL;
     verb = "GET";
     calls = failed = expect_accept = 0;
+    expect_bearer = compare_json = 0;
+    http_status = 200;
     writer = NULL;
     writer_data = NULL;
 }
@@ -114,6 +151,91 @@ static int matched(void)
 } } while (0)
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
+static void expect_breaks(enum RouteBreakAuth auth, const char *json, const char *response, long status)
+{
+    static const char *const key_query[] = {"api_key=demo%26key"};
+    int bearer = auth == ROUTE_BREAK_BEARER;
+    expect_write(ROUTE_BREAKS, "POST", bearer ? NULL : key_query, bearer ? 0 : 1, json, response);
+    expect_bearer = bearer;
+    http_status = status;
+}
+
+static int check_route_breaks(enum RouteBreakAuth auth)
+{
+    int result = 0;
+    const char raw[] = "{ \"breaks\" : [{\"type\":\"approximate_time_of_day\",\"duration\":15,\"params\":[8,30]},"
+                       "{\"type\":\"certain_number_of_locations\",\"duration\":5,\"params\":[2]}],"
+                       " \"route_id\":[\"west/1\",\"east & 2\"], \"replace_existing_breaks\":false,\"extra\":true }\n";
+    const char empty[] = "{\"route_id\":[],\"breaks\":[],\"replace_existing_breaks\":false}";
+    const char success[] = "{\"status\":true,\"accepted\":2}";
+    const char *const ids[] = {"west/1", "east \"dock\""};
+    const struct {
+        enum RouteBreakRule rule;
+        const char *type;
+    } rules[] = {
+        {ROUTE_BREAK_AFTER_ELAPSED_TIME, "certain_number_of_total_elapsed_time"},
+        {ROUTE_BREAK_AFTER_LOCATIONS, "certain_number_of_locations"},
+        {ROUTE_BREAK_AFTER_SERVICE_TIME, "certain_number_of_service_time"},
+        {ROUTE_BREAK_AFTER_TRAVEL_TIME, "certain_number_of_travel_time"}
+    };
+    json_object *field = NULL;
+
+    expect_breaks(auth, raw, success, 200);
+    CHECK(create_route_breaks_v5(auth, raw) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "accepted", &field) && json_object_get_int(field) == 2);
+    expect_breaks(auth, empty, "{}", 200);
+    CHECK(create_route_breaks_v5(auth, empty) == 0 && matched());
+
+    for (size_t i = 0; i < COUNT(rules); ++i) {
+        char generated[320];
+        int replace = (int)(i % 2);
+        int size = snprintf(generated, sizeof(generated),
+                            "{\"route_id\":[\"west/1\",\"east \\\"dock\\\"\"],"
+                            "\"breaks\":[{\"type\":\"%s\",\"duration\":15,\"params\":[7,7]}],"
+                            "\"replace_existing_breaks\":%s}", rules[i].type, replace ? "true" : "false");
+        CHECK(size > 0 && (size_t)size < sizeof(generated));
+        expect_breaks(auth, generated, "{\"status\":false}", 200);
+        compare_json = 1;
+        CHECK(insert_route_break_v5(auth, rules[i].rule, 15, 7, replace, ids, COUNT(ids)) == 0 && matched());
+        CHECK(json_object_object_get_ex(getJSONResponse(), "status", &field) &&
+              json_object_is_type(field, json_type_boolean) && !json_object_get_boolean(field));
+    }
+    const char no_ids[] = "{\"route_id\":[],\"breaks\":[{\"type\":\"certain_number_of_locations\","
+                          "\"duration\":0,\"params\":[]}],\"replace_existing_breaks\":false}";
+    expect_breaks(auth, no_ids, success, 200);
+    compare_json = 1;
+    CHECK(insert_route_break_v5(auth, ROUTE_BREAK_AFTER_LOCATIONS, 0, 0, 0, NULL, 0) == 0 && matched());
+
+    expect_breaks(auth, raw, "{\"status\":false,\"code\":406}", 406);
+    CHECK(create_route_breaks_v5(auth, raw) == ERR_CURL_RESP && calls == 1 && !failed && !headers && !getJSONResponse());
+    expect_breaks(auth, raw, success, 201);
+    CHECK(create_route_breaks_v5(auth, raw) == ERR_CURL_RESP && calls == 1 && !failed && !headers && !getJSONResponse());
+    const char *const malformed[] = {"", "[]", "{\"status\":1}", "{} trailing"};
+    for (size_t i = 0; i < COUNT(malformed); ++i) {
+        expect_breaks(auth, raw, malformed[i], 200);
+        CHECK(create_route_breaks_v5(auth, raw) == ERR_JSON && calls == 1 && !failed && !headers && !getJSONResponse());
+    }
+    expect_breaks(auth, raw, success, 200);
+    CHECK(create_route_breaks_v5(auth, raw) == 0 && matched() && !getErrorCode());
+
+    const char *const invalid[] = {
+        "{}", "{\"route_id\":[1],\"breaks\":[],\"replace_existing_breaks\":false}",
+        "{\"route_id\":[],\"breaks\":[],\"replace_existing_breaks\":0}",
+        "{\"route_id\":[],\"breaks\":[{\"type\":\"unlisted\",\"duration\":1,\"params\":[]}],\"replace_existing_breaks\":true}",
+        "{\"route_id\":[],\"breaks\":[{\"type\":\"certain_number_of_locations\",\"duration\":\"1\",\"params\":[]}],\"replace_existing_breaks\":true}",
+        "{\"route_id\":[],\"breaks\":[{\"type\":\"certain_number_of_locations\",\"duration\":1,\"params\":[\"7\"]}],\"replace_existing_breaks\":true}"
+    };
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    for (size_t i = 0; i < COUNT(invalid); ++i)
+        CHECK(create_route_breaks_v5(auth, invalid[i]) == ERR_PARAM);
+    CHECK(create_route_breaks_v5((enum RouteBreakAuth)99, raw) == ERR_PARAM);
+    CHECK(insert_route_break_v5(auth, (enum RouteBreakRule)99, 15, 7, 1, ids, COUNT(ids)) == ERR_PARAM);
+    CHECK(insert_route_break_v5(auth, ROUTE_BREAK_AFTER_LOCATIONS, 15, 7, 2, ids, COUNT(ids)) == ERR_PARAM);
+    CHECK(insert_route_break_v5(auth, ROUTE_BREAK_AFTER_LOCATIONS, 15, 7, 0, NULL, 1) == ERR_PARAM && !calls);
+done:
+    return result;
+}
+
 int main(void)
 {
     const char key_field[] = "api_key=demo%26key";
@@ -134,7 +256,16 @@ int main(void)
         .timezone_offset_minutes = -240, .orders = 1, .ab = 0, .routes_count = 1
     };
     int result = 0;
+    char empty_key[] = "";
+    const char empty_breaks[] = "{\"route_id\":[],\"breaks\":[],\"replace_existing_breaks\":false}";
+    init(empty_key, 0);
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(create_route_breaks_v5(ROUTE_BREAK_QUERY_KEY, empty_breaks) == ERR_PARAM);
+    CHECK(create_route_breaks_v5(ROUTE_BREAK_BEARER, empty_breaks) == ERR_PARAM && !calls);
+    cleanUp();
     init(key, 0);
+    CHECK(check_route_breaks(ROUTE_BREAK_QUERY_KEY) == 0);
+    CHECK(check_route_breaks(ROUTE_BREAK_BEARER) == 0);
     expect(CALENDAR, "GET", full, COUNT(full), NULL, calendar_reply);
     CHECK(get_schedule_calendar(&q) == 0 && matched());
     q.member_id = NULL;

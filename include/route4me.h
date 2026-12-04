@@ -338,6 +338,28 @@ int delete_routes_v4(const char *const route_ids[], size_t count);
  * The configured API key is used as a bearer token. */
 int delete_routes_v5(const char *const route_ids[], size_t count);
 
+enum RouteBreakAuth { ROUTE_BREAK_BEARER, ROUTE_BREAK_QUERY_KEY };
+enum RouteBreakRule {
+    ROUTE_BREAK_AFTER_ELAPSED_TIME,
+    ROUTE_BREAK_AFTER_LOCATIONS,
+    ROUTE_BREAK_AFTER_SERVICE_TIME,
+    ROUTE_BREAK_AFTER_TRAVEL_TIME
+};
+
+/** Send a caller-owned V5 route-break JSON object verbatim. It contains a
+ * route_id array of strings, a breaks array of objects, and a boolean
+ * replace_existing_breaks. Each break has a type string, an integer duration
+ * and a params array of integers. Both methods use the
+ * configured API key via the specified authentication method. Read the full
+ * HTTP 200 JSON object, including any service status, through the SDK getters. */
+int create_route_breaks_v5(enum RouteBreakAuth auth, const char *json_body);
+
+/** Insert one break rule. The builder repeats amount once per supplied
+ * route ID in input order. Pass 0 or 1 for replace_existing_breaks.
+ * route_ids is borrowed and may be NULL when route_count is zero. */
+int insert_route_break_v5(enum RouteBreakAuth auth, enum RouteBreakRule rule, int duration, int amount,
+                          int replace_existing_breaks, const char *const *route_ids, size_t route_count);
+
 /** \brief Merge two or more routes at a depot.
 * \param route_ids Comma-separated route IDs in merge order.
 * \param depot_address Address of the combined route's depot.
