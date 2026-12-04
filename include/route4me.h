@@ -1498,6 +1498,26 @@ enum AddressJobAuth {
     ADDRESS_JOB_BEARER
 };
 
+enum AddressBookJobOperation {
+    ADDRESS_BOOK_EXPORT_IDS,      /**< POST an object with ids and filename. */
+    ADDRESS_BOOK_EXPORT_AREA_IDS, /**< POST an object with territory_ids and filename. */
+    ADDRESS_BOOK_EXPORT_AREAS,    /**< POST an object with a filter containing selected_areas. */
+    ADDRESS_BOOK_UPDATE_AREAS     /**< PUT an object with filter and data. */
+};
+
+struct AddressBookJobResult {
+    long http_status;      /**< Zero until an HTTP response is available. */
+    const char *location;  /**< Optional final Location on HTTP 2xx, borrowed from the SDK. */
+};
+
+/** Submit one V5 address-book job with a nonempty caller-owned JSON body.
+ * The required job output is reset on each call. Copy location before another
+ * SDK request or cleanUp(). The SDK does not request this URL automatically.
+ * JSON bodies are available through the standard response getters. A bodyless
+ * HTTP 202 also succeeds with an empty raw reply and a NULL JSON response. */
+int submit_address_book_job_v5(enum AddressBookJobOperation operation, enum AddressJobAuth auth,
+                               const char *json_body, struct AddressBookJobResult *job);
+
 /** Read a V5 address-book job's progress or its result. Pass NULL to omit
  * http_status. When supplied it receives the HTTP status, or zero before a
  * response is available. JSON replies remain available through the SDK getters.

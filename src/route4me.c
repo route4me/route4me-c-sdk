@@ -196,7 +196,7 @@ static const char *json_payload(json_object *body)
 
 enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON, ACCOUNT_REGISTRATION_RESPONSE,
                        WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
-                       BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE };
+                       BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE, ADDRESS_JOB_SUBMISSION };
 
 static const char *response_status_error(enum response_format format)
 {
@@ -276,7 +276,7 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
         strcpy(current_response.m_err_msg, curl_easy_strerror(res));
         return ERR_CURL_RESP;
     }
-    if(method == REQ_PUT)
+    if(method == REQ_PUT && format != ADDRESS_JOB_SUBMISSION)
     {
         // if server responds with HTTP 303, we should use GET and CURLOPT_FOLLOWLOCATION does not help
         char *redirect_url = 0;
@@ -3847,6 +3847,30 @@ int get_address_job_result_v5(const char *job_id)
     return request_with_api_key(REQ_GET, V5_ADDRESSES_URL "/job-tracker/result/", job_id, "?", NULL);
 }
 
+static int finish_address_job(int result, long *http_status, bool allow_empty_204)
+{
+    /* Only these outcomes followed a completed transfer. Setup errors may leave
+     * the previous transfer's status on the shared handle. */
+    if (result != 0 && result != ERR_CURL_EMPTY && result != ERR_JSON)
+        return result;
+    long code = 0;
+    if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK || code == 0)
+        return ERR_CURL_RESP;
+    if (http_status)
+        *http_status = code;
+    if (code < 200 || code >= 300) {
+        const char message[] = "Address book job returned an unsuccessful HTTP status";
+        setCurrentResponse(ERR_CURL_RESP, message, sizeof(message) - 1);
+        return ERR_CURL_RESP;
+    }
+    if (result == ERR_CURL_EMPTY && (code == 202 || (allow_empty_204 && code == 204))) {
+        cleanCurrentResponse();
+        current_response.m_raw_resp = calloc(1, 1);
+        return current_response.m_raw_resp ? 0 : ERR_CURL;
+    }
+    return result;
+}
+
 static int read_address_job(enum AddressJobAuth auth, const char *prefix, const char *job_id, long *http_status)
 {
     if (http_status)
@@ -3869,25 +3893,50 @@ static int read_address_job(enum AddressJobAuth auth, const char *prefix, const 
     int result = auth == ADDRESS_JOB_BEARER ? route_bearer_request(REQ_GET, url, NULL, true) :
                                               request_json_url(REQ_GET, url, NULL, STRICT_JSON, true);
     curl_free(url);
-    /* Only these outcomes followed a completed transfer. Setup errors may leave
-     * the previous transfer's status on the shared handle. */
-    if (result != 0 && result != ERR_CURL_EMPTY && result != ERR_JSON)
+    return finish_address_job(result, http_status, true);
+}
+
+int submit_address_book_job_v5(enum AddressBookJobOperation operation, enum AddressJobAuth auth,
+                               const char *json_body, struct AddressBookJobResult *job)
+{
+    if (!job)
+        return ERR_PARAM;
+    *job = (struct AddressBookJobResult){0};
+    if (str_empty(json_body) || (auth != ADDRESS_JOB_QUERY_KEY && auth != ADDRESS_JOB_BEARER))
+        return ERR_PARAM;
+
+    const char *endpoint;
+    enum ReqType method = REQ_POST;
+    switch (operation) {
+        case ADDRESS_BOOK_EXPORT_IDS: endpoint = V5_ADDRESSES_URL "/export"; break;
+        case ADDRESS_BOOK_EXPORT_AREA_IDS: endpoint = V5_ADDRESSES_URL "/export-by-area-ids"; break;
+        case ADDRESS_BOOK_EXPORT_AREAS: endpoint = V5_ADDRESSES_URL "/export-by-areas"; break;
+        case ADDRESS_BOOK_UPDATE_AREAS:
+            endpoint = V5_ADDRESSES_URL "/update-by-areas";
+            method = REQ_PUT;
+            break;
+        default: return ERR_PARAM;
+    }
+
+    cleanCurrentResponse();
+    int result;
+    if (auth == ADDRESS_JOB_BEARER) {
+        result = bearer_request_format(method, endpoint, json_body, true, ADDRESS_JOB_SUBMISSION);
+    } else {
+        char *url = url_with_api_key(endpoint, NULL, "?");
+        result = request_json_url(method, url, json_body, ADDRESS_JOB_SUBMISSION, true);
+        curl_free(url);
+    }
+    result = finish_address_job(result, &job->http_status, false);
+    if (job->http_status < 200 || job->http_status >= 300)
         return result;
-    long code = 0;
-    if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK || code == 0)
-        return ERR_CURL_RESP;
-    if (http_status)
-        *http_status = code;
-    if (code < 200 || code >= 300) {
-        const char message[] = "Address book job returned an unsuccessful HTTP status";
-        setCurrentResponse(ERR_CURL_RESP, message, sizeof(message) - 1);
-        return ERR_CURL_RESP;
-    }
-    if (result == ERR_CURL_EMPTY && (code == 202 || code == 204)) {
-        cleanCurrentResponse();
-        current_response.m_raw_resp = calloc(1, 1);
-        return current_response.m_raw_resp ? 0 : ERR_CURL;
-    }
+
+    struct curl_header *header = NULL;
+    CURLHcode found = curl_easy_header(curl, "Location", 0, CURLH_HEADER, -1, &header);
+    if (found == CURLHE_OK)
+        job->location = header->value;
+    else if (found != CURLHE_MISSING && found != CURLHE_NOHEADERS && !result)
+        return ERR_CURL;
     return result;
 }
 
