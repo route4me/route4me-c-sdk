@@ -104,8 +104,9 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         if (headers || !body || strcmp(body, expected_body))
             mismatch = 1;
     } else if (expected_body) {
-        accept = headers ? headers->next : NULL;
-        if (!headers || !headers->data || strcmp(headers->data, "Content-Type: application/json") || !body)
+        const struct curl_slist *content_type = accept;
+        accept = accept ? accept->next : NULL;
+        if (!content_type || !content_type->data || strcmp(content_type->data, "Content-Type: application/json") || !body)
             mismatch = 1;
         else if (!expect_json_accept && !strcmp(expected_verb, "DELETE")) {
             if (!matches_delete_body())
@@ -271,6 +272,22 @@ int main(void)
     CHECK(json_object_is_type(data, json_type_array) && json_object_array_length(data) == 1);
     expect(V5_ADDRESSES "/job-tracker/result/a%2F7%20%26%22?" KEY, NULL, "GET", NULL, success);
     CHECK(get_address_job_result_v5(id) == 0 && matched());
+
+    const char selected_ids[] = "{ \"address_ids\": [4294967301,3,4294967301] }\n";
+    const char selected[] = "{\"fields\":[\"address_id\"],\"results\":[{\"address_id\":4294967301}],\"total\":1}";
+    expect_json(V5_ADDRESSES "/show", "POST", selected_ids, selected);
+    expect_bearer = 1;
+    CHECK(get_address_book_contacts_by_ids_bearer_v5(selected_ids) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "results", &data) && json_object_array_length(data) == 1);
+    json_object *selected_id = NULL;
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(data, 0), "address_id", &selected_id) &&
+          json_object_get_int64(selected_id) == INT64_C(4294967301));
+    expect_json(V5_ADDRESSES "/show", "POST", selected_ids, "{} trailing");
+    expect_bearer = 1;
+    CHECK(get_address_book_contacts_by_ids_bearer_v5(selected_ids) == ERR_JSON && matched() && !getJSONResponse());
+    expect(NULL, NULL, NULL, NULL, NULL);
+    CHECK(get_address_book_contacts_by_ids_bearer_v5(NULL) == ERR_PARAM &&
+          get_address_book_contacts_by_ids_bearer_v5("") == ERR_PARAM && !transfers);
 
     const char save_url[] = "https://api.route4me.com/api/address_book/save_geocoded.php?" KEY;
     const char save_body[] = "{\"optimization_problem_id\":\"region \\\"A\\\" & 2\"}";

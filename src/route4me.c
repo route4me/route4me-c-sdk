@@ -3832,6 +3832,13 @@ int get_address_book_contacts_by_ids_v5(const char *json_body)
     return request_v5_json_body(REQ_POST, V5_ADDRESSES_URL "/show", json_body);
 }
 
+int get_address_book_contacts_by_ids_bearer_v5(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return route_bearer_request(REQ_POST, V5_ADDRESSES_URL "/show", json_body, true);
+}
+
 int save_geocoded_addresses(const char *optimization_problem_id)
 {
     if (str_empty(optimization_problem_id))

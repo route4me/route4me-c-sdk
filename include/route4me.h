@@ -1483,6 +1483,10 @@ int search_address_book_page_v5(const char *json_body);
 /** Look up contacts using a JSON object with a numeric address_ids array. */
 int get_address_book_contacts_by_ids_v5(const char *json_body);
 
+/** Look up contacts by their numeric address_ids using bearer authentication.
+ * The caller supplies a JSON object and can read the full fields/results/total response. */
+int get_address_book_contacts_by_ids_bearer_v5(const char *json_body);
+
 /** Get the V5 address book's custom field definitions. */
 int get_address_custom_fields_v5(void);
 
