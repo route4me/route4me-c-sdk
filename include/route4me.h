@@ -312,14 +312,18 @@ int duplicate_route(const char* route_id, const char* to);
 */
 int delete_route(const char *route_id);
 
-/** \brief Merge routes
-* \param route_ids - comma separated list of routes
-* \param depot_address
-* \param point - lattitide and longtitude of depot
-* \param remove_origin
+/** \brief Merge two or more routes at a depot.
+* \param route_ids Comma-separated route IDs in merge order.
+* \param depot_address Address of the combined route's depot.
+* \param point Latitude and longitude of the depot in degrees.
+* \param remove_origin Pass 1 to remove the original routes or 0 to keep them.
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
 int merge_routes(const char* route_ids, const char* depot_address, struct MapPoint point, int remove_origin);
+
+/** Merge routes using the action's JSON array form. Supply a caller-owned array
+ * of at least two nonempty string IDs in merge order. */
+int merge_routes_by_ids(json_object *route_ids);
 
 /** \brief Share route
 * \param route_id route ID
