@@ -186,9 +186,9 @@ int main(void)
     expect(filter_url, NULL, "POST", group_filter, projection);
     expect_default_post_type = 1;
     CHECK(search_address_book_groups_v4(group_filter, NULL) == 0 && matched() && !headers);
-    json_object *columns = NULL, *total = NULL;
+    json_object *columns = NULL, *search_total = NULL;
     CHECK(json_object_object_get_ex(getJSONResponse(), "fields", &columns) && json_object_array_length(columns) == 2);
-    CHECK(json_object_object_get_ex(getJSONResponse(), "total", &total) && json_object_get_int(total) == 1);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "total", &search_total) && json_object_get_int(search_total) == 1);
     CHECK(json_object_object_get_ex(getJSONResponse(), "results", &results));
     row = json_object_array_get_idx(results, 0);
     CHECK(json_object_array_length(row) == 2 && !strcmp(json_object_get_string(json_object_array_get_idx(row, 1)), "North"));
