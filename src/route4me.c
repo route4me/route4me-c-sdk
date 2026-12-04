@@ -195,12 +195,13 @@ static const char *json_payload(json_object *body)
 }
 
 enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON, ACCOUNT_REGISTRATION_RESPONSE,
-                       WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE };
+                       WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE };
 
 static const char *response_status_error(enum response_format format)
 {
     switch (format) {
         case DEVICE_LICENSE_RESPONSE: return "Device license request returned an unsuccessful HTTP status";
+        case USER_LICENSE_RESPONSE: return "User license request returned an unsuccessful HTTP status";
         case ACCOUNT_REGISTRATION_RESPONSE: return "Account registration returned an unsuccessful HTTP status";
         case WEBINAR_FORM_RESPONSE:
         case WEBINAR_JSON_RESPONSE: return "Webinar registration returned an unsuccessful HTTP status";
@@ -2061,6 +2062,23 @@ int asset_tracking(const char *id)
 }
 
 #define USER_LOCATIONS_URL "https://api.route4me.com/api/track/view_user_locations.php"
+
+int purchase_user_license(json_object *purchase)
+{
+    static const char *const required[] = {
+        "member_id", "session_guid", "device_id", "device_type",
+        "subscription_name", "token", "payload", "format"
+    };
+    if (!json_object_is_type(purchase, json_type_object))
+        return ERR_PARAM;
+    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i) {
+        if (!json_object_object_get_ex(purchase, required[i], NULL))
+            return ERR_PARAM;
+    }
+    const char *body = json_payload(purchase);
+    return body ? request_with_api_key_format(REQ_POST, "https://api.route4me.com/api/member/user_license.php",
+                                              NULL, "?", body, USER_LICENSE_RESPONSE) : ERR_CURL;
+}
 
 int verify_device_license(const char *device_id, const char *device_type, const char *format)
 {
