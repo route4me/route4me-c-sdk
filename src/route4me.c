@@ -2249,7 +2249,7 @@ int batch_update_address_book_contacts_v5(const char *json_body)
     return request_with_api_key(REQ_PUT, V5_ADDRESSES_URL "/batch-update", NULL, "?", json_body);
 }
 
-static int post_address_book_json(const char *endpoint, const char *json_body)
+static int address_book_json(enum ReqType method, const char *endpoint, const char *json_body)
 {
     if (str_empty(json_body))
         return ERR_PARAM;
@@ -2261,7 +2261,7 @@ static int post_address_book_json(const char *endpoint, const char *json_body)
     struct curl_slist *with_accept = headers ? curl_slist_append(headers, "Accept: application/json") : NULL;
     if (with_accept) {
         headers = with_accept;
-        result = transfer_request(REQ_POST, url, json_body, NULL, headers, STRICT_JSON);
+        result = transfer_request(method, url, json_body, NULL, headers, STRICT_JSON);
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
     }
     curl_slist_free_all(headers);
@@ -2269,14 +2269,28 @@ static int post_address_book_json(const char *endpoint, const char *json_body)
     return result;
 }
 
+int update_address_book_contact_v5(int64_t address_id, const char *json_body)
+{
+    if (address_id <= 0)
+        return ERR_PARAM;
+    char endpoint[sizeof(V5_ADDRESSES_URL "/") + sizeof(address_id) * CHAR_BIT];
+    snprintf(endpoint, sizeof(endpoint), V5_ADDRESSES_URL "/%" PRId64, address_id);
+    return address_book_json(REQ_PUT, endpoint, json_body);
+}
+
+int remove_address_book_contacts_by_areas_v5(const char *json_body)
+{
+    return address_book_json(REQ_DELETE, V5_ADDRESSES_URL "/delete-by-areas", json_body);
+}
+
 int export_address_book_by_area_ids_v5(const char *json_body)
 {
-    return post_address_book_json(V5_ADDRESSES_URL "/export-by-area-ids", json_body);
+    return address_book_json(REQ_POST, V5_ADDRESSES_URL "/export-by-area-ids", json_body);
 }
 
 int export_address_book_by_areas_v5(const char *json_body)
 {
-    return post_address_book_json(V5_ADDRESSES_URL "/export-by-areas", json_body);
+    return address_book_json(REQ_POST, V5_ADDRESSES_URL "/export-by-areas", json_body);
 }
 
 int get_address_book_depots_v5(void)
@@ -2330,17 +2344,17 @@ int get_address_book_page_v5(const struct AddressBookPageQuery *query)
 
 int search_address_book_index_v5(const char *json_body)
 {
-    return post_address_book_json(V5_ADDRESSES_URL "/index/all", json_body);
+    return address_book_json(REQ_POST, V5_ADDRESSES_URL "/index/all", json_body);
 }
 
 int search_address_book_page_v5(const char *json_body)
 {
-    return post_address_book_json(V5_ADDRESSES_URL "/index/pagination", json_body);
+    return address_book_json(REQ_POST, V5_ADDRESSES_URL "/index/pagination", json_body);
 }
 
 int get_address_book_contacts_by_ids_v5(const char *json_body)
 {
-    return post_address_book_json(V5_ADDRESSES_URL "/show", json_body);
+    return address_book_json(REQ_POST, V5_ADDRESSES_URL "/show", json_body);
 }
 
 int get_address_custom_fields_v5(void)
@@ -2444,6 +2458,16 @@ int add_address_book_contact(const char *json_body)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     return request(REQ_POST, ADDRESS_BOOK_HOST, props, json_body, NULL);
+}
+
+int add_address_book_contact_for_member_v4(int64_t member_id, const char *json_body)
+{
+    if (member_id <= 0 || str_empty(json_body))
+        return ERR_PARAM;
+    char member[sizeof(member_id) * CHAR_BIT + 1];
+    snprintf(member, sizeof(member), "%" PRId64, member_id);
+    return request_with_api_key(REQ_POST, "https://api.route4me.com/api.v4/address_book.php?member_id=",
+                                member, "&", json_body);
 }
 
 int get_address_book_by_text(const char *text, const struct Limit* pLimit)

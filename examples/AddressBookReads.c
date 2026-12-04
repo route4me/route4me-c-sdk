@@ -1,7 +1,20 @@
 #include <route4me.h>
+#include <errno.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static int positive_id(const char *text, int64_t *out)
+{
+    char *end;
+    errno = 0;
+    intmax_t value = strtoimax(text, &end, 10);
+    if (end == text || *end || errno == ERANGE || value <= 0 || value > INT64_MAX)
+        return 0;
+    *out = (int64_t)value;
+    return 1;
+}
 
 int main(int argc, char **argv)
 {
@@ -12,6 +25,7 @@ int main(int argc, char **argv)
     }
     init(key, 0);
     int result = ERR_PARAM;
+    int64_t id;
     if (argc == 2 && !strcmp(argv[1], "fields"))
         result = get_address_custom_fields_v5();
     else if ((argc == 2 || argc == 3) && !strcmp(argv[1], "locations-v4")) {
@@ -55,6 +69,12 @@ int main(int argc, char **argv)
         result = batch_create_address_book_contacts_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "batch-update"))
         result = batch_update_address_book_contacts_v5(argv[2]);
+    else if (argc == 4 && !strcmp(argv[1], "add-for-member-v4") && positive_id(argv[2], &id))
+        result = add_address_book_contact_for_member_v4(id, argv[3]);
+    else if (argc == 4 && !strcmp(argv[1], "update-address") && positive_id(argv[2], &id))
+        result = update_address_book_contact_v5(id, argv[3]);
+    else if (argc == 3 && !strcmp(argv[1], "remove-by-areas"))
+        result = remove_address_book_contacts_by_areas_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "export-by-area-ids"))
         result = export_address_book_by_area_ids_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "export-by-areas"))
@@ -66,6 +86,7 @@ int main(int argc, char **argv)
               "       AddressBookReads depots | index [SEARCH] (first 25 addresses)\n"
               "       AddressBookReads page [SEARCH] | search-index JSON | search-page JSON | by-ids JSON\n"
               "       AddressBookReads batch-create CREATE_JSON | batch-update UPDATE_JSON\n"
+              "       AddressBookReads add-for-member-v4 MEMBER_ID JSON | update-address ADDRESS_ID JSON | remove-by-areas JSON\n"
               "       AddressBookReads export-by-area-ids JSON | export-by-areas JSON\n"
               "Use a data array for creation, or address_ids and shared changes for updates.\n", stderr);
     else if (result)

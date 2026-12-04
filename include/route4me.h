@@ -937,6 +937,10 @@ int get_territories_with_addresses(void);
 */
 int add_address_book_contact(const char* json_body);
 
+/** Create a V4 address book contact for a member using its positive member ID
+ * and an address book contact JSON object. */
+int add_address_book_contact_for_member_v4(int64_t member_id, const char *json_body);
+
 /** \brief Get contact from address book by id
  * \param id
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
@@ -979,6 +983,14 @@ int batch_create_address_book_contacts_v5(const char *json_body);
 /** Update V5 address book contacts by ID. Supply a JSON object containing
  * address_ids and the fields to set on every selected contact. */
 int batch_update_address_book_contacts_v5(const char *json_body);
+
+/** Update one V5 address book contact using its positive address ID and a JSON
+ * object of contact fields. The complete contact reply is available to the caller. */
+int update_address_book_contact_v5(int64_t address_id, const char *json_body);
+
+/** Remove V5 contacts using a JSON object containing a filter with selected_areas.
+ * The operation status is available through the standard response accessors. */
+int remove_address_book_contacts_by_areas_v5(const char *json_body);
 
 /** Request an address book export for territory_ids and filename in the supplied
  * JSON object. Read the JSON operation status with getJSONResponse(). */
