@@ -39,6 +39,8 @@ int main(int argc, char **argv)
         result = list_address_book_groups(NULL);
     else if (argc == 3 && !strcmp(argv[1], "get"))
         result = get_address_book_group(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "search-contacts"))
+        result = search_address_book_group_contacts(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "create"))
         result = create_address_book_group(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "update"))
@@ -49,6 +51,7 @@ int main(int argc, char **argv)
     if (result == ERR_PARAM)
         fputs("Usage: AddressBookGroups contacts | list | get GROUP_ID\n"
               "       AddressBookGroups delete-contacts CONTACT_ID [CONTACT_ID ...]\n"
+              "       AddressBookGroups search-contacts '{\"group_id\":\"7\",\"fields\":[\"address_id\"]}'\n"
               "       AddressBookGroups create GROUP_JSON | update GROUP_JSON | delete GROUP_ID\n"
               "Include group_id in the JSON object for an update.\n", stderr);
     else if (result)

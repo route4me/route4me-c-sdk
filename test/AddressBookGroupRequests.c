@@ -122,6 +122,18 @@ int main(void)
     expect(GROUPS "?group_id=a%2F7%20%26%22&" KEY, GROUPS "?" KEY "&group_id=a%2F7%20%26%22", "GET", NULL, group);
     CHECK(get_address_book_group(id) == 0 && matched());
 
+    const char search_url[] = "https://api.route4me.com/api/address_book/get_search_group_addresses.php?" KEY;
+    const char search[] = "{ \"fields\" : [\"address_id\"], \"group_id\" : \"a/7 &\\\"\" }\n";
+    const char found[] = "{\"results\":[[42]],\"total\":1,\"index_query\":\"\"}";
+    expect(search_url, NULL, "POST", search, found);
+    CHECK(search_address_book_group_contacts(search) == 0 && matched() && !headers);
+    json_object *results = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "results", &results) && json_object_array_length(results) == 1);
+    json_object *row = json_object_array_get_idx(results, 0);
+    CHECK(json_object_is_type(row, json_type_array) && json_object_get_int(json_object_array_get_idx(row, 0)) == 42);
+    expect(search_url, NULL, "POST", search, "{} trailing");
+    CHECK(search_address_book_group_contacts(search) == ERR_JSON && matched() && !getJSONResponse() && !headers);
+
     expect(GROUPS "?" KEY, NULL, "POST", create, group);
     CHECK(create_address_book_group(create) == 0 && matched());
     expect(GROUPS "?" KEY, NULL, "PUT", update, group);
@@ -211,6 +223,7 @@ int main(void)
     CHECK(list_address_book_groups(&negative_offset) == ERR_PARAM);
     CHECK(list_address_book_groups(&zero_limit) == ERR_PARAM);
     CHECK(get_address_book_group(NULL) == ERR_PARAM && get_address_book_group("") == ERR_PARAM);
+    CHECK(search_address_book_group_contacts(NULL) == ERR_PARAM && search_address_book_group_contacts("") == ERR_PARAM);
     CHECK(create_address_book_group(NULL) == ERR_PARAM && create_address_book_group("") == ERR_PARAM);
     CHECK(update_address_book_group(NULL) == ERR_PARAM && update_address_book_group("") == ERR_PARAM);
     CHECK(remove_address_book_group(NULL) == ERR_PARAM && remove_address_book_group("") == ERR_PARAM);

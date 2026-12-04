@@ -2254,6 +2254,14 @@ int get_address_book_group(const char *group_id)
     return request_with_api_key(REQ_GET, ADDRESS_BOOK_GROUP_URL "?group_id=", group_id, "&", NULL);
 }
 
+int search_address_book_group_contacts(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, "https://api.route4me.com/api/address_book/get_search_group_addresses.php",
+                                NULL, "?", json_body);
+}
+
 int create_address_book_group(const char *json_body)
 {
     if (str_empty(json_body))
