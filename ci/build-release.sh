@@ -21,3 +21,5 @@ cmake -S ci/consumer-footprint -B "$build/consumer" -G Ninja -DCMAKE_C_COMPILER=
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$prefix" -DBUILD_TESTING=OFF
 cmake --build "$build/consumer"
 ctest --test-dir "$build/consumer" --no-tests=error --output-on-failure
+
+bash ci/compare-sdk-requests.sh "$prefix" "$build"

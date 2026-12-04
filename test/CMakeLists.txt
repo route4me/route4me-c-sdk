@@ -11,6 +11,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(CheckLinkerFlag)
     check_linker_flag(C "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform" ROUTE4ME_HAVE_LD_WRAP)
     if(ROUTE4ME_HAVE_LD_WRAP)
+        add_executable(SdkRequestBenchmark EXCLUDE_FROM_ALL SdkRequestBenchmark.c)
+        target_link_libraries(SdkRequestBenchmark PRIVATE route4me CURL::libcurl)
+        target_link_options(SdkRequestBenchmark PRIVATE
+            "LINKER:--wrap=curl_easy_reset,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_mime_name,--wrap=curl_mime_data")
         foreach(name IN ITEMS AddressBookGroupRequests StreetRequestTest RequestBodyTest OptimizationRequestTest MimeRequestTest QueryArgumentTest TerritoryCoverageTest ActivityFeedReadsTest RouteSchedulesTest
                               UserLocationsRequestTest OrderCustomFieldsTest OrderReadsTest RouteDataTableTest RouteDestinationAddressTest)
             add_executable(${name} "${name}.c")

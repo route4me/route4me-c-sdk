@@ -125,6 +125,12 @@ The historical service-facing test programs can be built explicitly with `-DROUT
 
 The Linux CI job uses Fedora 45, GCC 16.2 and the pinned CMake, libcurl, json-c and cmocka releases. The source build uses the target platform's libc and does not impose that CI image's glibc version on downstream builds. [Pinned dependencies](ci/install-build-deps.sh)
 
+### Offline request benchmark
+
+On Linux with a linker that supports `--wrap`, the Release test build provides an opt-in `SdkRequestBenchmark` target. Build it with `cmake --build build-test --target SdkRequestBenchmark` and run `build-test/test/SdkRequestBenchmark`. The columns give the workload, warm call count, first call in nanoseconds after initialization, and mean warm wall and CPU nanoseconds per call. The fixture exercises a control, a small GET, a JSON PATCH, a multipart request and a 16 KiB response delivered in 257-byte pieces. It sets up the real libcurl request and supplies response bytes in process.
+
+Hosted CI also links the same C11 caller built with the pinned baseline header against each archive. It checks wire fields, response ownership, error behavior, existing symbols and public struct layouts. A separate instrumented executable counts allocations made directly by the SDK and their peak live requested bytes. The comparison alternates execution order and reports timing spread. Timing is informational. [Comparison driver](ci/compare-sdk-requests.sh)
+
 ## Making sequential requests
 
 Call `init(api_key, 0)` before the first request in a series that uses the same API key, and call `cleanUp()` after the last response. Keeping the SDK initialized lets successive requests reuse its libcurl handle.
