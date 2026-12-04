@@ -5,6 +5,9 @@ TARGET_LINK_LIBRARIES(GetVehicles route4me)
 ADD_EXECUTABLE(VehicleProfiles VehicleProfiles.c)
 TARGET_LINK_LIBRARIES(VehicleProfiles route4me)
 
+ADD_EXECUTABLE(AccountRegistration AccountRegistration.c)
+TARGET_LINK_LIBRARIES(AccountRegistration route4me)
+
 ADD_EXECUTABLE(VehicleReads VehicleReads.c)
 TARGET_LINK_LIBRARIES(VehicleReads route4me)
 
@@ -127,6 +130,9 @@ TARGET_LINK_LIBRARIES(AuthenticateUser route4me)
 
 ADD_EXECUTABLE(AssetTracking AssetTracking.c)
 TARGET_LINK_LIBRARIES(AssetTracking route4me)
+
+ADD_EXECUTABLE(RouteDeviceHistory RouteDeviceHistory.c)
+TARGET_LINK_LIBRARIES(RouteDeviceHistory route4me)
 
 ADD_EXECUTABLE(VerifyDeviceLicense VerifyDeviceLicense.c)
 TARGET_LINK_LIBRARIES(VerifyDeviceLicense route4me)

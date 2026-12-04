@@ -186,6 +186,22 @@ int get_route_by_id(const char *route_id);
 /** Retrieve the full V4 route response, including its device tracking history. */
 int get_route_tracking_history(const char *route_id);
 
+/** Unix timestamps in seconds for a custom device history period. */
+struct DeviceHistoryDateRange {
+    int64_t start_date;
+    int64_t end_date;
+};
+
+/** Read route device history from the root tracking endpoint. For a named
+ * period such as "today", pass NULL for range. For "custom", pass both dates. */
+int get_route_device_history(const char *route_id, const char *time_period,
+                             const struct DeviceHistoryDateRange *range);
+
+/** Read JSON device history for one member and route from the tracking API.
+ * The time period and range follow the same rules as get_route_device_history. */
+int get_member_route_device_history(int64_t member_id, const char *route_id, const char *time_period,
+                                    const struct DeviceHistoryDateRange *range);
+
 /** Read the current V5 status of a route. */
 int get_route_status_v5(const char *route_id);
 
@@ -658,6 +674,22 @@ int bulk_create_team_users(const char *json_body, const char *conflicts);
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
 int authenticate_user(const struct Member*);
+
+enum AccountRegistrationEncoding {
+    REGISTRATION_MULTIPART,
+    REGISTRATION_URLENCODED
+};
+
+/** Register an account with a plan and a caller-owned object of string form fields.
+ * Supply wire names such as strFirstName, strLastName, strEmail, strIndustry,
+ * device_type, format, strPassword_1 and strPassword_2. Pass accept_terms as
+ * 0 or 1. The SDK supplies chkTerms from that choice.
+ * The multipart request sends only plan in the query. The URL-encoded variant
+ * accepts an optional member_type and includes the configured API key when present.
+ * Read the registration result with getRawResponse() and, for JSON, getJSONResponse().
+ */
+int register_account(enum AccountRegistrationEncoding encoding, const char *plan,
+                     const int *member_type, int accept_terms, const json_object *fields);
 
 /** \brief Modify user
  * \param member data
