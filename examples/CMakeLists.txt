@@ -122,6 +122,9 @@ TARGET_LINK_LIBRARIES(LocationLookup route4me)
 ADD_EXECUTABLE(TelematicsVendors TelematicsVendors.c)
 TARGET_LINK_LIBRARIES(TelematicsVendors route4me)
 
+ADD_EXECUTABLE(TelematicsGateway TelematicsGateway.c)
+TARGET_LINK_LIBRARIES(TelematicsGateway route4me)
+
 ADD_EXECUTABLE(GetStreetAddress GetStreetAddress.c)
 TARGET_LINK_LIBRARIES(GetStreetAddress route4me)
 

@@ -16,7 +16,7 @@
 static const char *endpoint, *reply;
 static const char *const *parameters;
 static size_t parameter_count;
-static const char *url;
+static const char *url, *method, *body, *want_method, *want_body;
 static int want_accept, transfers, mismatch, releases;
 static struct curl_slist *headers, *owned_headers;
 static curl_write_callback writer;
@@ -85,6 +85,8 @@ static void expect(const char *base, const char *const *query, size_t count,
     reply = response;
     want_accept = accept;
     url = NULL;
+    method = want_method = "GET";
+    body = want_body = NULL;
     writer = NULL;
     context = NULL;
     transfers = mismatch = releases = 0;
@@ -123,16 +125,10 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
             building = 0;
 #endif
             break;
-        case CURLOPT_POST: mismatch |= va_arg(args, long) != 0; break;
-        case CURLOPT_POSTFIELDS:
-        case CURLOPT_MIMEPOST:
-            mismatch = 1;
-            break;
-        case CURLOPT_CUSTOMREQUEST: {
-            const char *method = va_arg(args, const char *);
-            mismatch |= method && strcmp(method, "GET");
-            break;
-        }
+        case CURLOPT_POST: method = va_arg(args, long) ? "POST" : "GET"; break;
+        case CURLOPT_POSTFIELDS: body = va_arg(args, const char *); break;
+        case CURLOPT_MIMEPOST: mismatch = 1; break;
+        case CURLOPT_CUSTOMREQUEST: method = va_arg(args, const char *); break;
         case CURLOPT_HTTPHEADER:
             headers = va_arg(args, struct curl_slist *);
             if (headers) {
@@ -168,8 +164,11 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     ++transfers;
     if (!timing && !url_matches())
         mismatch = 1;
-    if (want_accept) {
-        if (!headers || !headers->data || strcmp(headers->data, "Accept: application/json") || headers->next)
+    if (!method || strcmp(method, want_method) || (want_body ? !body || strcmp(body, want_body) : body != NULL))
+        mismatch = 1;
+    const char *header = want_body ? "Content-Type: application/json" : want_accept ? "Accept: application/json" : NULL;
+    if (header) {
+        if (!headers || !headers->data || strcmp(headers->data, header) || headers->next)
             mismatch = 1;
     } else if (headers) {
         mismatch = 1;
@@ -185,7 +184,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
 static int received(enum json_type type)
 {
     return transfers == 1 && !mismatch && !headers && !owned_headers &&
-           releases == want_accept && getRawResponse() && !strcmp(getRawResponse(), reply) &&
+           releases == (want_accept || want_body != NULL) && getRawResponse() && !strcmp(getRawResponse(), reply) &&
            json_object_is_type(getJSONResponse(), type);
 }
 
@@ -396,6 +395,28 @@ int main(int argc, char **argv)
     CHECK(get_telematics_gateway_vendors("demo/& token") == 0 && received(json_type_array));
     CHECK(json_object_array_length(getJSONResponse()) == 1);
 
+    const char *const member_query[] = {"member_id=4294967297", "api_key=offline"};
+    const char *const write_api[] = {"api_token=gateway%2F%3F%26%20a"};
+    const char *const write_both[] = {"api_token=gateway%2F%3F%26%20a", "connection_token=unit%20%2B%26"};
+    const char create_json[] = "{\"vendor_id\":17,\"name\":\"A & B\"}";
+    const char update_json[] = "{ \"vendor_id\":17, \"name\":\"B\" }";
+    expect("https://api.route4me.com/api.v4/telematics/register.php", member_query, COUNT(member_query),
+           "{\"id\":4294967297,\"api_token\":\"sample\"}", 0);
+    CHECK(register_telematics_member(INT64_C(4294967297)) == 0 && received(json_type_object));
+    expect(connections, write_api, COUNT(write_api), "{\"id\":7}", 0);
+    want_method = "POST"; want_body = create_json;
+    CHECK(create_telematics_connection("gateway/?& a", create_json) == 0 && received(json_type_object));
+    expect(connections, write_both, COUNT(write_both), "{\"id\":7,\"name\":\"B\"}", 0);
+    want_method = "PUT"; want_body = update_json;
+    CHECK(update_telematics_connection("gateway/?& a", "unit +&", update_json) == 0 && received(json_type_object));
+    expect(connections, write_both, COUNT(write_both), "{\"id\":7}", 0);
+    want_method = "DELETE";
+    CHECK(delete_telematics_connection("gateway/?& a", "unit +&") == 0 && received(json_type_object));
+    expect(connections, write_api, COUNT(write_api), "broken", 0);
+    want_method = "POST"; want_body = create_json;
+    CHECK(create_telematics_connection("gateway/?& a", create_json) == ERR_JSON && !mismatch && transfers == 1);
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), "broken") && !getJSONResponse());
+    CHECK(!headers && !owned_headers && releases == 1);
     expect(catalog, key_only, COUNT(key_only), "{\"vendors\":[]}", 0);
     CHECK(get_telematics_vendors(NULL) == 0 && received(json_type_object));
 
@@ -423,6 +444,19 @@ int main(int argc, char **argv)
     CHECK(get_telematics_connection(NULL, "unit") == ERR_PARAM && get_telematics_connection("", "unit") == ERR_PARAM);
     CHECK(get_telematics_connection("demo", NULL) == ERR_PARAM && get_telematics_connection("demo", "") == ERR_PARAM);
     CHECK(get_telematics_gateway_vendors(NULL) == ERR_PARAM && get_telematics_gateway_vendors("") == ERR_PARAM);
+    CHECK(register_telematics_member(0) == ERR_PARAM && register_telematics_member(-1) == ERR_PARAM);
+    CHECK(create_telematics_connection(NULL, "{}") == ERR_PARAM && create_telematics_connection("api", "") == ERR_PARAM);
+    CHECK(update_telematics_connection("api", "", "{}") == ERR_PARAM && update_telematics_connection("api", "connection", NULL) == ERR_PARAM);
+    CHECK(delete_telematics_connection("", "connection") == ERR_PARAM && delete_telematics_connection("api", NULL) == ERR_PARAM);
+#ifdef VENDOR_COUNTERS
+    building = 1;
+    escapes = 0;
+    fail_escape = 2;
+    CHECK(update_telematics_connection("api", "connection", "{}") == ERR_CURL);
+    building = 0;
+    fail_escape = 0;
+#endif
+    CHECK(getRawResponse() == prior_raw && getJSONResponse() == prior_json);
     CHECK(transfers == 0 && !mismatch);
 done:
     cleanUp();

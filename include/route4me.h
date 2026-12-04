@@ -853,6 +853,18 @@ int get_telematics_vendors(const struct VendorQuery *query);
 /** Read the OA vendor list. The response is available through the SDK getters. */
 int get_oa_vendors(void);
 
+/** Register a V4 telematics member by positive ID with the configured API key. */
+int register_telematics_member(int64_t member_id);
+
+/** Create a V4 gateway connection with its API token and caller-supplied JSON body. */
+int create_telematics_connection(const char *api_token, const char *json_body);
+
+/** Update a V4 gateway connection with both tokens and caller-supplied JSON body. */
+int update_telematics_connection(const char *api_token, const char *connection_token, const char *json_body);
+
+/** Delete a V4 gateway connection identified by its API and connection tokens. */
+int delete_telematics_connection(const char *api_token, const char *connection_token);
+
 /** Read telematics connections using a nonempty connection API token. */
 int get_telematics_connections(const char *api_token);
 
