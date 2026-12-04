@@ -558,6 +558,35 @@ int get_route_data_table_config(enum RouteDataTableSource source)
     return route_table_request(REQ_GET, url, NULL);
 }
 
+static int build_route_query(struct byte_buffer *url, const char *endpoint, const json_object *query)
+{
+    if (!append_text(url, endpoint))
+        return ERR_CURL;
+    const char *separator = "?";
+    json_object_object_foreach(query, name, value) {
+        if (!*name || !strcmp(name, "api_key") ||
+            strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789_") != strlen(name))
+            return ERR_PARAM;
+        enum json_type type = json_object_get_type(value);
+        if (type != json_type_string && type != json_type_int && type != json_type_boolean)
+            return ERR_PARAM;
+        const char *text = type == json_type_boolean ? (json_object_get_boolean(value) ? "1" : "0") :
+                                                      json_object_get_string(value);
+        if (!text)
+            return ERR_CURL;
+        if (type == json_type_string && strlen(text) != (size_t)json_object_get_string_len(value))
+            return ERR_PARAM;
+        char *escaped = curl_easy_escape(curl, text, 0);
+        bool added = escaped && append_text(url, separator) && append_text(url, name) &&
+                     append_text(url, "=") && append_text(url, escaped);
+        curl_free(escaped);
+        if (!added)
+            return ERR_CURL;
+        separator = "&";
+    }
+    return 0;
+}
+
 int get_route_data_table_page(enum RouteDataTableSource source, const json_object *query)
 {
     const char *endpoint = route_table_url(source, ROUTES_V5_URL "/paginate",
@@ -568,39 +597,59 @@ int get_route_data_table_page(enum RouteDataTableSource source, const json_objec
         return route_table_request(REQ_GET, endpoint, NULL);
 
     struct byte_buffer url = {0};
-    if (!append_text(&url, endpoint))
-        return ERR_CURL;
-    int result = ERR_PARAM;
-    const char *separator = "?";
-    json_object_object_foreach(query, name, value) {
-        if (!*name || !strcmp(name, "api_key") ||
-            strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789_") != strlen(name))
-            goto done;
-        enum json_type type = json_object_get_type(value);
-        if (type != json_type_string && type != json_type_int && type != json_type_boolean)
-            goto done;
-        const char *text = type == json_type_boolean ? (json_object_get_boolean(value) ? "1" : "0") :
-                                                      json_object_get_string(value);
-        if (!text) {
-            result = ERR_CURL;
-            goto done;
-        }
-        if (type == json_type_string && strlen(text) != (size_t)json_object_get_string_len(value))
-            goto done;
-        char *escaped = curl_easy_escape(curl, text, 0);
-        bool added = escaped && append_text(&url, separator) && append_text(&url, name) &&
-                     append_text(&url, "=") && append_text(&url, escaped);
-        curl_free(escaped);
-        if (!added) {
-            result = ERR_CURL;
-            goto done;
-        }
-        separator = "&";
-    }
-    result = route_table_request(REQ_GET, url.memory, NULL);
-done:
+    int result = build_route_query(&url, endpoint, query);
+    if (!result)
+        result = route_table_request(REQ_GET, url.memory, NULL);
     free(url.memory);
     return result;
+}
+
+static int route_collection_request(enum ReqType method, const char *endpoint, const json_object *query,
+                                    const char *body)
+{
+    if ((body && !*body) || (query && !json_object_is_type(query, json_type_object)))
+        return ERR_PARAM;
+    if (!query || json_object_object_length(query) == 0)
+        return request_with_api_key(method, endpoint, NULL, "?", body);
+
+    struct byte_buffer url = {0};
+    int result = build_route_query(&url, endpoint, query);
+    if (!result)
+        result = request_with_api_key(method, url.memory, NULL, "&", body);
+    free(url.memory);
+    return result;
+}
+
+int get_route_list_v4(const json_object *query)
+{
+    return route_collection_request(REQ_GET, "https://api.route4me.com/api.v4/route.php", query, NULL);
+}
+
+int get_routes_v5(const json_object *query, const char *json_filters)
+{
+    return route_collection_request(REQ_POST, ROUTES_V5_URL, query, json_filters);
+}
+
+int get_fallback_routes_v5(const json_object *query)
+{
+    return route_collection_request(REQ_GET, ROUTES_V5_URL "/fallback", query, NULL);
+}
+
+int get_route_list_v5(const json_object *query, const char *json_filters)
+{
+    return route_collection_request(REQ_POST, ROUTES_V5_URL "/list", query, json_filters);
+}
+
+int get_addon_routes_v5(const json_object *query)
+{
+    return route_collection_request(REQ_GET, "https://wh.route4me.com/modules/webapi/v5.0/routes", query, NULL);
+}
+
+int filter_routes_v51(const char *json_filters)
+{
+    if (str_empty(json_filters))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, "https://wh.route4me.com/modules/api/v5.1/routes", NULL, "?", json_filters);
 }
 
 int get_route_data_table(enum RouteDataTableSource source, const char *filters_json)

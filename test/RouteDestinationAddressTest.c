@@ -11,6 +11,8 @@
 #define MEMBER "&member_id=4294967301"
 #define FLAG_QUERY "https://api.route4me.com/api.v4/address.php?route_id=zone%2F4%20%26%3F&route_destination_id=9223372036854775807"
 #define AUTH "&api_key=off%26line"
+#define LIST_QUERY "?offset=0&limit=20&route_id=one%20%26%20two&notes=1" AUTH
+#define LIST_V5 "https://wh.route4me.com/modules/api/v5.0/routes"
 #define REOPT_V3 "https://api.route4me.com/api.v3/route/reoptimize_2.php?route_id=zone%2F4%20%26%3F"
 #define REOPT_V4 "https://api.route4me.com/api.v4/route.php?route_id=zone%2F4%20%26%3F"
 #define STATUS_BASE "https://wh.route4me.com/modules/api/v5.0/route-status/"
@@ -103,7 +105,7 @@ int main(void)
     const char route[] = "zone/4 &?";
     const char payload[] = "{ \"alias\" : \"North gate\", \"custom_fields\" : {\"bay\":\"A&B\"} }\n";
     const char address[] = "{\"route_destination_id\":9223372036854775807,\"alias\":\"North gate\"}";
-    json_object *id = NULL;
+    json_object *id = NULL, *options = NULL;
     int result = 0;
     init(legacy_key, 0);
     expect("https://www.route4me.com/api.v4/route.php?api_key=offline&route_id=r7&route_destination_id=17",
@@ -114,6 +116,36 @@ int main(void)
     CHECK(remove_address_from_optimization("17", "opt7") == 0 && matched());
     cleanUp();
     init(key, 0);
+
+    const char collection[] = "[{\"route_id\":\"one\"}]";
+    const char envelope[] = "{\"data\":[{\"route_id\":\"one\"}],\"links\":{},\"meta\":{}}";
+    const char filter[] = "{ \"filters\" : { \"route_id\":\"one\" } }\n";
+    const char by_date[] = "{\"page\":1,\"per_page\":10,\"filters\":{\"created_date\":[\"2026-11-01\",\"2026-11-02\"]}}";
+    options = json_tokener_parse("{\"offset\":0,\"limit\":20,\"route_id\":\"one & two\",\"notes\":true}");
+    CHECK(options != NULL);
+    expect("https://api.route4me.com/api.v4/route.php" LIST_QUERY, "GET", NULL, collection);
+    CHECK(get_route_list_v4(options) == 0 && matched() && json_object_array_length(getJSONResponse()) == 1);
+    expect(LIST_V5 LIST_QUERY, "POST", filter, collection);
+    CHECK(get_routes_v5(options, filter) == 0 && matched());
+    expect(LIST_V5 STATUS_AUTH, "POST", NULL, collection);
+    CHECK(get_routes_v5(NULL, NULL) == 0 && matched());
+    expect(LIST_V5 "/fallback" LIST_QUERY, "GET", NULL, collection);
+    CHECK(get_fallback_routes_v5(options) == 0 && matched());
+    expect(LIST_V5 "/list" LIST_QUERY, "POST", filter, envelope);
+    CHECK(get_route_list_v5(options, filter) == 0 && matched());
+    expect("https://wh.route4me.com/modules/webapi/v5.0/routes" LIST_QUERY, "GET", NULL, envelope);
+    CHECK(get_addon_routes_v5(options) == 0 && matched() && json_object_object_get_ex(getJSONResponse(), "meta", &id));
+    expect("https://wh.route4me.com/modules/api/v5.1/routes" STATUS_AUTH, "POST", by_date, "{} trailing");
+    CHECK(filter_routes_v51(by_date) == ERR_JSON && matched() && !getJSONResponse());
+    expect("https://wh.route4me.com/modules/api/v5.1/routes" STATUS_AUTH, "POST", by_date, envelope);
+    CHECK(filter_routes_v51(by_date) == 0 && matched());
+    expect(NULL, NULL, NULL, NULL);
+    CHECK(get_routes_v5(options, "") == ERR_PARAM && filter_routes_v51(NULL) == ERR_PARAM);
+    json_object_object_add(options, "api_key", json_object_new_string("second"));
+    CHECK(get_route_list_v5(options, filter) == ERR_PARAM && get_addon_routes_v5(options) == ERR_PARAM);
+    json_object_object_del(options, "api_key");
+    json_object_object_add(options, "bad", json_object_new_array());
+    CHECK(get_fallback_routes_v5(options) == ERR_PARAM && transfers == 0);
 
     expect(DESTINATION, "GET", NULL, address);
     CHECK(get_route_destination_address(route, INT64_MAX) == 0 && matched());
@@ -279,6 +311,7 @@ int main(void)
     CHECK(update_route_destination_address(route, 17, NULL) == ERR_PARAM && update_route_destination_address(route, 17, "") == ERR_PARAM);
     CHECK(transfers == 0);
 done:
+    json_object_put(options);
     cleanUp();
     return result;
 }
