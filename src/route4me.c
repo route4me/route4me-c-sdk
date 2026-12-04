@@ -973,6 +973,27 @@ int update_route_destination_address(const char *route_id, int64_t destination_i
     return destination_address_request(REQ_PUT, route_id, destination_id, json_body);
 }
 
+int remove_optimization_destination_v4(const char *optimization_id, int64_t destination_id)
+{
+    if (str_empty(optimization_id) || destination_id <= 0)
+        return ERR_PARAM;
+    char suffix[sizeof("&route_destination_id=9223372036854775807&")];
+    snprintf(suffix, sizeof(suffix), "&route_destination_id=%" PRId64 "&", destination_id);
+    return request_with_api_key(REQ_DELETE, DESTINATION_ADDRESS_URL "?optimization_problem_id=",
+                                optimization_id, suffix, NULL);
+}
+
+int resequence_route_v4(const char *route_id, const int64_t *destination_id, const char *json_body)
+{
+    if (str_empty(route_id) || (destination_id && *destination_id <= 0) || str_empty(json_body))
+        return ERR_PARAM;
+    char suffix[sizeof("&route_destination_id=9223372036854775807&")] = "&";
+    if (destination_id)
+        snprintf(suffix, sizeof(suffix), "&route_destination_id=%" PRId64 "&", *destination_id);
+    return request_with_api_key(REQ_PUT, "https://api.route4me.com/api.v4/route.php?route_id=",
+                                route_id, suffix, json_body);
+}
+
 static int set_route_address_flag(const char *endpoint, const char *flag, const char *route_id,
                                   int64_t address_id, int value, const int64_t *member_id)
 {
@@ -1771,6 +1792,16 @@ int delete_vehicle_v5(const char *vehicle_id)
 int search_vehicles_v5(const char *json_body)
 {
     return post_vehicle_json(VEHICLES_V5_URL "/search", json_body);
+}
+
+int bulk_update_vehicles_v5(const char *json_body)
+{
+    return post_vehicle_json(VEHICLES_V5_URL "/bulk/update", json_body);
+}
+
+int execute_vehicle_order_v5(const char *json_body)
+{
+    return post_vehicle_json(VEHICLES_V5_URL "/execute", json_body);
 }
 
 int assign_vehicle_to_member_v5(const char *json_body)

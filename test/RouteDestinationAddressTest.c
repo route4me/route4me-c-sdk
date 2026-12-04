@@ -177,7 +177,27 @@ int main(void)
     expect_accept = 1;
     CHECK(update_route_stop_status_v5(empty_status) == ERR_JSON && matched() && !getJSONResponse());
 
+    const int64_t destination = INT64_MAX, zero = 0;
+    const char sequence[] = "{ \"addresses\":[{\"route_destination_id\":22,\"sequence_no\":1},"
+                            "{\"route_destination_id\":11,\"sequence_no\":2}] }\n";
+    expect("https://api.route4me.com/api.v4/address.php?optimization_problem_id=zone%2F4%20%26%3F"
+           "&route_destination_id=9223372036854775807" AUTH, "DELETE", NULL, "{\"status\":true}");
+    CHECK(remove_optimization_destination_v4(route, destination) == 0 && matched());
+    expect("https://api.route4me.com/api.v4/route.php?route_id=zone%2F4%20%26%3F" AUTH,
+           "PUT", sequence, "{\"addresses\":[]}");
+    CHECK(resequence_route_v4(route, NULL, sequence) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "addresses", &status) && json_object_is_type(status, json_type_array));
+    expect("https://api.route4me.com/api.v4/route.php?route_id=zone%2F4%20%26%3F&route_destination_id=9223372036854775807"
+           AUTH, "PUT", sequence, "broken");
+    CHECK(resequence_route_v4(route, &destination, sequence) == ERR_JSON && matched() && !getJSONResponse());
+    expect("https://api.route4me.com/api.v4/route.php?route_id=zone%2F4%20%26%3F&route_destination_id=9223372036854775807"
+           AUTH, "PUT", sequence, "{\"addresses\":[]}");
+    CHECK(resequence_route_v4(route, &destination, sequence) == 0 && matched());
+
     expect(NULL, NULL, NULL, NULL);
+    CHECK(remove_optimization_destination_v4(NULL, destination) == ERR_PARAM && remove_optimization_destination_v4(route, 0) == ERR_PARAM);
+    CHECK(resequence_route_v4("", NULL, sequence) == ERR_PARAM && resequence_route_v4(route, &zero, sequence) == ERR_PARAM);
+    CHECK(resequence_route_v4(route, NULL, NULL) == ERR_PARAM && resequence_route_v4(route, NULL, "") == ERR_PARAM);
     range.order_by = "sideways";
     CHECK(get_route_status_v5("") == ERR_PARAM && get_route_status_history_v5(route, &range) == ERR_PARAM);
     CHECK(get_route_status_history_v5(NULL, NULL) == ERR_PARAM && rollback_route_status_v5("..") == ERR_PARAM);

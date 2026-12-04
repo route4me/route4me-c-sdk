@@ -221,6 +221,23 @@ int main(void)
     CHECK(json_object_is_type(getJSONResponse(), json_type_array));
     expect(VEHICLES "/assign", "POST", plain, 1, assignment, "{\"order_id\":17}");
     CHECK(assign_vehicle_to_member_v5(assignment) == 0 && matched());
+    const char bulk_changes[] = "{ \"vehicles\": [ {\"vehicle_id\":\"v1\",\"vehicle_alias\":\"New van\"},"
+                                "{\"vehicle_id\":\"v2\",\"vehicle_model_year\":2020} ] }\n";
+    expect(VEHICLES "/bulk/update", "POST", plain, 1, bulk_changes, "{}");
+    CHECK(bulk_update_vehicles_v5(bulk_changes) == 0 && matched() && json_object_is_type(getJSONResponse(), json_type_object));
+    const char *const orders[] = {"{ \"vehicle_id\" : \"v1\", \"lat\" : 71, \"lng\" : 72 }",
+                                  "{\"vehicle_ids\":[\"v1\",\"v2\"],\"lat\":71,\"lng\":72}\n"};
+    const char order[] = "{\"vehicle_id\":\"v1\",\"order_id\":7000000000}";
+    for (size_t i = 0; i < sizeof(orders) / sizeof(orders[0]); ++i) {
+        expect(VEHICLES "/execute", "POST", plain, 1, orders[i], order);
+        CHECK(execute_vehicle_order_v5(orders[i]) == 0 && matched());
+        json_object *order_id = NULL;
+        CHECK(json_object_object_get_ex(getJSONResponse(), "order_id", &order_id) &&
+              json_object_get_int64(order_id) == INT64_C(7000000000));
+    }
+    expect(VEHICLES "/bulk/update", "POST", plain, 1, bulk_changes, "{} trailing");
+    CHECK(bulk_update_vehicles_v5(bulk_changes) == ERR_JSON && !mismatch && transfers == 1 &&
+          !getJSONResponse() && getRawResponse() && !strcmp(getRawResponse(), reply));
     expect(item, "GET", plain, 1, NULL, "{} trailing");
     CHECK(get_vehicle_v5(id) == ERR_JSON && !mismatch && transfers == 1 && !getJSONResponse());
 
@@ -305,6 +322,8 @@ int main(void)
     CHECK(create_vehicle_v5(NULL) == ERR_PARAM && create_vehicle_v5("") == ERR_PARAM);
     CHECK(update_vehicle_v5(id, NULL) == ERR_PARAM && update_vehicle_v5(id, "") == ERR_PARAM);
     CHECK(search_vehicles_v5(NULL) == ERR_PARAM && search_vehicles_v5("") == ERR_PARAM);
+    CHECK(bulk_update_vehicles_v5(NULL) == ERR_PARAM && bulk_update_vehicles_v5("") == ERR_PARAM);
+    CHECK(execute_vehicle_order_v5(NULL) == ERR_PARAM && execute_vehicle_order_v5("") == ERR_PARAM);
     CHECK(assign_vehicle_to_member_v5(NULL) == ERR_PARAM && assign_vehicle_to_member_v5("") == ERR_PARAM);
     CHECK(get_vehicles_by_state(NULL) == ERR_PARAM && get_vehicles_by_state("") == ERR_PARAM);
     page.page = -1;
