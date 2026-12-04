@@ -1756,6 +1756,29 @@ int get_device_location(const char *route_id, int start_date, int end_date, cons
     return request(REQ_GET, LOCATION_HOST, props, NULL, NULL);
 }
 
+int geocode_address(const char *address, const int *detailed)
+{
+    if (str_empty(address) || (detailed && *detailed != 0 && *detailed != 1))
+        return ERR_PARAM;
+    const char *query = "&format=json&";
+    if (detailed)
+        query = *detailed ? "&format=json&detailed=true&" : "&format=json&detailed=false&";
+    return request_with_api_key(REQ_GET, "https://api.route4me.com/api/address.php?address=",
+                                address, query, NULL);
+}
+
+int autocomplete_address(const char *address, int include_address_book, int include_orders)
+{
+    if (str_empty(address) || (include_address_book != 0 && include_address_book != 1) ||
+        (include_orders != 0 && include_orders != 1))
+        return ERR_PARAM;
+    char query[sizeof("&include_ab=false&include_orders=false&")];
+    snprintf(query, sizeof(query), "&include_ab=%s&include_orders=%s&",
+             include_address_book ? "true" : "false", include_orders ? "true" : "false");
+    return request_with_api_key(REQ_GET, "https://api.route4me.com/autocomplete.php?address=",
+                                address, query, NULL);
+}
+
 int batch_geocoding(const char *addresses, const char *format)
 {
     json_object* props = json_object_new_object();
