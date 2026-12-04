@@ -992,6 +992,9 @@ int list_address_book_groups(const struct Limit *page);
 /** Get an address book group by ID. */
 int get_address_book_group(const char *group_id);
 
+/** Search address book contacts with a group_id and optional fields in a JSON body. */
+int search_address_book_group_contacts(const char *json_body);
+
 /** Create an address book group from a JSON document containing its properties. */
 int create_address_book_group(const char *json_body);
 
