@@ -19,6 +19,7 @@ static struct curl_slist *headers, *owned;
 static curl_write_callback writer;
 static void *writer_data;
 static int bearer, mismatch, transfers, releases;
+static long config_status = 200;
 
 static void expect(const char *endpoint, const char *verb, const char *payload, int require_bearer,
                    const char *response)
@@ -102,6 +103,18 @@ static int matched(void)
            getRawResponse() && !strcmp(getRawResponse(), reply);
 }
 
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    if (info != CURLINFO_RESPONSE_CODE)
+        return CURLE_UNKNOWN_OPTION;
+    va_list args;
+    va_start(args, info);
+    *va_arg(args, long *) = config_status;
+    va_end(args);
+    return CURLE_OK;
+}
+
 #define CHECK(condition) do { if (!(condition)) { \
     fprintf(stderr, "Account/team check failed at line %d: %s\n", __LINE__, #condition); \
     result = 1; goto done; \
@@ -132,6 +145,17 @@ int main(void)
     CHECK(json_object_object_get_ex(getJSONResponse(), "LicensedModules", &value) && json_object_is_type(value, json_type_array));
     expect(CAPABILITIES KEY, "GET", NULL, 0, "{} trailing");
     CHECK(get_member_capabilities() == ERR_JSON && matched() && !getJSONResponse());
+    const char *config_url = BASE "/auth-history/apiconf" KEY;
+    expect(config_url, "GET", NULL, 0, "{\"api_capabilities\":{\"sample\":true},\"api_preferences\":{}}");
+    CHECK(get_auth_history_config_v5() == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "api_capabilities", &value) && json_object_object_length(value) == 1);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "api_preferences", &value) && json_object_object_length(value) == 0);
+    expect(config_url, "GET", NULL, 0, "{} trailing");
+    CHECK(get_auth_history_config_v5() == ERR_JSON && matched() && !getJSONResponse());
+    config_status = 403;
+    expect(config_url, "GET", NULL, 0, "{\"error\":\"denied\"}");
+    CHECK(get_auth_history_config_v5() == ERR_CURL_RESP && !mismatch && transfers == 1 && !getJSONResponse());
+    config_status = 200;
     expect(TEAM KEY, "GET", NULL, 0, "[{\"member_id\":27}]");
     CHECK(list_team_users() == 0 && matched());
     CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 1);
