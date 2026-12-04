@@ -102,6 +102,8 @@ int main(int argc, char **argv)
         result = search_address_book_page_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "by-ids"))
         result = get_address_book_contacts_by_ids_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "by-ids-bearer"))
+        result = get_address_book_contacts_by_ids_bearer_v5(argv[2]);
     else if ((argc == 2 || argc == 3) && !strcmp(argv[1], "index")) {
         const int offset = 0, limit = 25;
         const struct AddressBookIndexQuery page = {
@@ -150,6 +152,7 @@ int main(int argc, char **argv)
               "       AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n"
               "       AddressBookReads job-status|job-result key|bearer JOB_ID\n"
               "       AddressBookReads save-geocoded TEMPORARY_OPTIMIZATION_ID\n"
+              "       AddressBookReads by-ids-bearer '{\"address_ids\":[12,42]}'\n"
               "       AddressBookReads depots | index [SEARCH] (first 25 addresses)\n"
               "       AddressBookReads page [SEARCH] | search-index JSON | search-page JSON | by-ids JSON\n"
               "       AddressBookReads add-address CONTACT_JSON | batch-create CREATE_JSON | batch-update UPDATE_JSON\n"
