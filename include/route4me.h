@@ -1402,6 +1402,27 @@ struct AddressBookLocationQuery {
  * fields, text and range filters. Pass NULL for the unfiltered list. */
 int get_address_book_locations_v4(const struct AddressBookLocationQuery *query);
 
+/** List V5 customers with bearer authentication. Pass a JSON object ({} for the
+ * default list) containing any filters, order_by, page, per_page and fields.
+ * The full reply, including the items array, is available through the response getters. */
+int list_customers_v5(const char *json_body);
+
+/** V4 address-book listing filters. Zero numbers and NULL or empty strings are omitted.
+ * address_ids and fields are comma-separated. The caller retains ownership. */
+struct CustomerContactQueryV4 {
+    const char *address_ids;
+    uint64_t limit;
+    uint64_t offset;
+    uint64_t start;
+    const char *query;
+    const char *fields;
+    const char *display;
+};
+
+/** List customer contacts from the V4 address book with format=json. A NULL query
+ * selects the default page. The reply contains a results array and total count. */
+int list_customer_contacts_v4(const struct CustomerContactQueryV4 *query);
+
 /** Create one V5 address book contact. Supply the contact fields as a JSON
  * object and read the created contact with the standard response accessors. */
 int add_address_book_contact_v5(const char *json_body);

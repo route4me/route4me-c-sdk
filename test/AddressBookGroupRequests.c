@@ -153,6 +153,27 @@ int main(void)
     int result = 0;
     init(key, 0);
 
+    const char customer_query[] = "{ \"filters\":{\"search_query\":\"North\"},\"order_by\":[\"name\"],"
+                                  "\"page\":1,\"per_page\":20,\"fields\":[\"customer_id\"] }";
+    const char customer_url[] = "https://wh.route4me.com/modules/api/v5.0/customers/list";
+    const char customers[] = "{\"items\":[{\"customer_id\":4294967301}]}";
+    json_object *items, *first_id;
+    expect_json(customer_url, "POST", customer_query, customers);
+    expect_bearer = 1;
+    CHECK(list_customers_v5(customer_query) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "items", &items) &&
+          json_object_is_type(items, json_type_array) && json_object_array_length(items) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(items, 0), "customer_id", &first_id) &&
+          json_object_get_int64(first_id) == INT64_C(4294967301));
+    expect_json(customer_url, "POST", "{}", "{} trailing");
+    expect_bearer = 1;
+    CHECK(list_customers_v5("{}") == ERR_JSON && matched() && !headers && !getJSONResponse());
+    expect_json(customer_url, "POST", "{}", "{\"items\":[]}");
+    expect_bearer = 1;
+    CHECK(list_customers_v5("{}") == 0 && matched() && !headers);
+    expect(NULL, NULL, NULL, NULL, NULL);
+    CHECK(list_customers_v5(NULL) == ERR_PARAM && list_customers_v5("") == ERR_PARAM && !transfers);
+
     expect(GROUPS "?" KEY, NULL, "GET", NULL, groups);
     CHECK(list_address_book_groups(NULL) == 0 && matched());
     CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 1);
@@ -349,6 +370,24 @@ int main(void)
     cleanUp();
     char escaped_key[] = "off&line";
     init(escaped_key, 0);
+
+    const char contacts_json[] = "{\"results\":[{\"address_id\":42}],\"total\":1}";
+    const char default_contacts[] = CONTACTS "?api_key=off%26line&format=json";
+    expect(default_contacts, NULL, "GET", NULL, contacts_json);
+    CHECK(list_customer_contacts_v4(NULL) == 0 && matched() && !headers);
+    json_object *contact_count;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "total", &contact_count) && json_object_get_int(contact_count) == 1);
+    struct CustomerContactQueryV4 contact_query = {.address_ids = "", .fields = ""};
+    expect(default_contacts, NULL, "GET", NULL, contacts_json);
+    CHECK(list_customer_contacts_v4(&contact_query) == 0 && matched() && !headers);
+    contact_query = (struct CustomerContactQueryV4){
+        .address_ids = "9,7,9", .limit = 17, .offset = UINT64_MAX, .start = 4,
+        .query = "A & B", .fields = "address_id,address_alias", .display = "unrouted"
+    };
+    const char selected_contacts[] = CONTACTS "?api_key=off%26line&format=json&address_id=9%2C7%2C9"
+        "&limit=17&offset=18446744073709551615&start=4&query=A%20%26%20B&fields=address_id%2Caddress_alias&display=unrouted";
+    expect(selected_contacts, NULL, "GET", NULL, contacts_json);
+    CHECK(list_customer_contacts_v4(&contact_query) == 0 && matched() && !headers);
     const char v5_groups_url[] = "https://wh.route4me.com/modules/api/v5.0/address-book/groups?api_key=off%26line";
     const char v5_filter_url[] = "https://wh.route4me.com/modules/api/v5.0/address-book/groups/filter/all?api_key=off%26line";
     const char v5_groups[] = "{\"results\":[{\"group_id\":\"g-7\",\"group_name\":\"North\",\"group_color\":\"blue\",\"filter\":{}}]}";

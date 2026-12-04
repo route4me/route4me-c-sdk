@@ -4115,6 +4115,42 @@ static const char *optional_query_int(const int *value, char buffer[query_int_ca
     return buffer;
 }
 
+int list_customers_v5(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return route_bearer_request(REQ_POST, "https://wh.route4me.com/modules/api/v5.0/customers/list",
+                                json_body, true);
+}
+
+static const char *nonzero_customer_number(uint64_t value, char *text, size_t size)
+{
+    if (!value)
+        return NULL;
+    snprintf(text, size, "%" PRIu64, value);
+    return text;
+}
+
+int list_customer_contacts_v4(const struct CustomerContactQueryV4 *query)
+{
+    const struct CustomerContactQueryV4 empty = {0};
+    if (!query)
+        query = &empty;
+    char limit[sizeof(uint64_t) * CHAR_BIT + 1], offset[sizeof(limit)], start[sizeof(limit)];
+    const struct query_filter filters[] = {
+        {"format", "json"},
+        {"address_id", str_empty(query->address_ids) ? NULL : query->address_ids},
+        {"limit", nonzero_customer_number(query->limit, limit, sizeof(limit))},
+        {"offset", nonzero_customer_number(query->offset, offset, sizeof(offset))},
+        {"start", nonzero_customer_number(query->start, start, sizeof(start))},
+        {"query", str_empty(query->query) ? NULL : query->query},
+        {"fields", str_empty(query->fields) ? NULL : query->fields},
+        {"display", str_empty(query->display) ? NULL : query->display}
+    };
+    return get_with_filters("https://www.route4me.com/api.v4/address_book.php", filters,
+                            sizeof(filters) / sizeof(filters[0]), false);
+}
+
 int get_address_book_locations_v4(const struct AddressBookLocationQuery *query)
 {
     const char *endpoint = "https://www.route4me.com/api.v4/address_book.php";
