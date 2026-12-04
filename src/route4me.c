@@ -197,11 +197,13 @@ static const char *json_payload(json_object *body)
 enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON, ACCOUNT_REGISTRATION_RESPONSE,
                        WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
-                       ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE };
+                       ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD };
 
 static const char *response_status_error(enum response_format format)
 {
     switch (format) {
+        case OA_ANALYSIS_JSON:
+        case OA_ANALYSIS_DOWNLOAD: return "Analysis request returned an unsuccessful HTTP status";
         case DEVICE_LICENSE_RESPONSE: return "Device license request returned an unsuccessful HTTP status";
         case USER_LICENSE_RESPONSE: return "User license request returned an unsuccessful HTTP status";
         case ACCOUNT_REGISTRATION_RESPONSE: return "Account registration returned an unsuccessful HTTP status";
@@ -218,6 +220,8 @@ static bool accepts_http_status(enum response_format format, long code)
     switch (format) {
         case WEBINAR_JSON_RESPONSE: return code == 200;
         case GROUP_SEARCH_RESPONSE: return code == 200 || code == 201 || code == 202 || code == 204;
+        case OA_ANALYSIS_JSON:
+        case OA_ANALYSIS_DOWNLOAD:
         case BARCODE_RESPONSE: return code >= 200 && code < 300;
         default: return code >= 200 && code < 400;
     }
@@ -234,8 +238,9 @@ static bool legacy_response_matches(const char *raw, json_object *parsed)
     return !strcmp(raw, json_object_get_string(parsed));
 }
 
-static int transfer_request(enum ReqType method, const char *url, const char *payload,
-                            curl_mime *form, struct curl_slist *headers, enum response_format format)
+static int transfer_request_with_size(enum ReqType method, const char *url, const char *payload,
+                                      curl_mime *form, struct curl_slist *headers, enum response_format format,
+                                      size_t *download_size)
 {
     struct byte_buffer chunk = {0};
     curl_easy_reset(curl);
@@ -283,6 +288,11 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
     if(res != CURLE_OK)
     {
         free(chunk.memory);
+        if (format == OA_ANALYSIS_JSON || format == OA_ANALYSIS_DOWNLOAD) {
+            cleanCurrentResponse();
+            setCurrentResponse(ERR_CURL_RESP, curl_easy_strerror(res), strlen(curl_easy_strerror(res)));
+            return ERR_CURL_RESP;
+        }
         current_response.m_err_code = ERR_CURL_RESP;
         current_response.m_err_msg = realloc(current_response.m_err_msg, strlen(curl_easy_strerror(res)));
         strcpy(current_response.m_err_msg, curl_easy_strerror(res));
@@ -337,7 +347,8 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
         }
     }
     const char *status_error = response_status_error(format);
-    bool require_json = format == BARCODE_RESPONSE || format == GROUP_SEARCH_RESPONSE || format == WEBINAR_JSON_RESPONSE;
+    bool require_json = format == BARCODE_RESPONSE || format == GROUP_SEARCH_RESPONSE ||
+                        format == WEBINAR_JSON_RESPONSE || format == OA_ANALYSIS_JSON;
     bool empty_ack = format == BARCODE_RESPONSE && method == REQ_POST;
     if (status_error) {
         long http_code = 0L;
@@ -350,6 +361,17 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
         }
         if (format == GROUP_SEARCH_RESPONSE && http_code == 204)
             empty_ack = true;
+        if (format == OA_ANALYSIS_DOWNLOAD) {
+            cleanCurrentResponse();
+            if (!chunk.size) {
+                free(chunk.memory);
+                setCurrentResponse(ERR_CURL_EMPTY, szEmptyResponse, strlen(szEmptyResponse));
+                return ERR_CURL_EMPTY;
+            }
+            current_response.m_raw_resp = chunk.memory;
+            *download_size = chunk.size;
+            return CURLE_OK;
+        }
         if (!chunk.memory) {
             chunk.memory = calloc(1, 1);
             if (!chunk.memory)
@@ -399,6 +421,12 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
         return ERR_JSON;
     }
     return CURLE_OK;
+}
+
+static int transfer_request(enum ReqType method, const char *url, const char *payload,
+                            curl_mime *form, struct curl_slist *headers, enum response_format format)
+{
+    return transfer_request_with_size(method, url, payload, form, headers, format, NULL);
 }
 
 static int perform_request(enum ReqType method, const char *service_path, json_object *props,
@@ -2939,6 +2967,136 @@ int get_oa_vendors(void)
 int get_oa_algorithms(void)
 {
     return get_with_filters("https://oa.route4me.com/api/v1/algos/", NULL, 0, true);
+}
+
+#define OA_ANALYSIS_URL "https://oa.route4me.com/api/v1/analysis"
+
+/* Owns the URL allocated by url_with_api_key, including on validation errors. */
+static int oa_analysis_get(char *url, const struct OaAnalysisSections *sections, size_t *download_size)
+{
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (sections) {
+        const struct {
+            const char *name;
+            const int *value;
+        } flags[] = {
+            {"show_savings", sections->show_savings},
+            {"show_business_summary", sections->show_business_summary},
+            {"show_location_analysis_summary", sections->show_location_analysis_summary},
+            {"show_location_analysis", sections->show_location_analysis},
+            {"show_detailed_routes_analysis", sections->show_detailed_routes_analysis}
+        };
+        for (size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); ++i) {
+            if (!flags[i].value)
+                continue;
+            int value = *flags[i].value;
+            if (value != 0 && value != 1) {
+                result = ERR_PARAM;
+                goto done;
+            }
+            if (!append_query_filter(&url, flags[i].name, value ? "1" : "0"))
+                goto done;
+        }
+    }
+    if (download_size) {
+        struct curl_slist *headers = curl_slist_append(NULL,
+            "Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        if (headers) {
+            result = transfer_request_with_size(REQ_GET, url, NULL, NULL, headers, OA_ANALYSIS_DOWNLOAD, download_size);
+            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+            curl_slist_free_all(headers);
+        }
+    } else {
+        result = request_json_url(REQ_GET, url, NULL, OA_ANALYSIS_JSON, true);
+    }
+done:
+    curl_free(url);
+    return result;
+}
+
+static int oa_analysis_item(const char *prefix, const char *id, const struct OaAnalysisSections *sections)
+{
+    if (!valid_path_id(id))
+        return ERR_PARAM;
+    return oa_analysis_get(url_with_api_key(prefix, id, "?"), sections, NULL);
+}
+
+int get_oa_analysis_report(const char *report_id, const struct OaAnalysisSections *sections)
+{
+    return oa_analysis_item(OA_ANALYSIS_URL "/report/", report_id, sections);
+}
+
+int get_oa_analysis_original_route_summary(const char *route_id, const struct OaAnalysisSections *sections)
+{
+    return oa_analysis_item(OA_ANALYSIS_URL "/summary/", route_id, sections);
+}
+
+int get_oa_analysis_route_summary(const char *route_id, const struct OaAnalysisSections *sections)
+{
+    return oa_analysis_item(OA_ANALYSIS_URL "/route/", route_id, sections);
+}
+
+static int oa_member_analysis(int64_t member_id, int64_t from_ts, int64_t trim_ts,
+                              const struct OaAnalysisSections *sections, size_t *download_size)
+{
+    if (member_id <= 0 || from_ts < 0 || trim_ts < from_ts)
+        return ERR_PARAM;
+    char *prefix = curl_maprintf("%s?member_id=%lld&from_ts=%lld&trim_ts=%lld%s",
+                                 download_size ? OA_ANALYSIS_URL "/download/report" : OA_ANALYSIS_URL "/summary",
+                                 (long long)member_id, (long long)from_ts, (long long)trim_ts,
+                                 download_size ? "&format=xls" : "");
+    if (!prefix)
+        return ERR_CURL;
+    char *url = url_with_api_key(prefix, NULL, "&");
+    curl_free(prefix);
+    return oa_analysis_get(url, sections, download_size);
+}
+
+int get_oa_analysis_member_summary(int64_t member_id, int64_t from_ts, int64_t trim_ts,
+                                   const struct OaAnalysisSections *sections)
+{
+    return oa_member_analysis(member_id, from_ts, trim_ts, sections, NULL);
+}
+
+int download_oa_analysis_report(int64_t member_id, int64_t from_ts, int64_t trim_ts, size_t *size)
+{
+    if (!size)
+        return ERR_PARAM;
+    *size = 0;
+    return oa_member_analysis(member_id, from_ts, trim_ts, NULL, size);
+}
+
+int download_oa_routes_comparison_report(const char *analyzed_route_id, size_t *size)
+{
+    if (!size)
+        return ERR_PARAM;
+    *size = 0;
+    if (!valid_path_id(analyzed_route_id))
+        return ERR_PARAM;
+    char *url = url_with_api_key(OA_ANALYSIS_URL "/routes_comparison/", analyzed_route_id,
+                                 "/download/report?format=xls&");
+    if (!url)
+        return ERR_CURL;
+    if (!append_query_filter(&url, "analyzed_route_id", analyzed_route_id)) {
+        curl_free(url);
+        return ERR_CURL;
+    }
+    return oa_analysis_get(url, NULL, size);
+}
+
+int get_oa_analysis_monitoring(int start, int length, int64_t ts_from, int64_t ts_to)
+{
+    if (start < 0 || length <= 0 || ts_from < 0 || ts_to < ts_from)
+        return ERR_PARAM;
+    char *prefix = curl_maprintf(OA_ANALYSIS_URL "/monitoring?start=%d&length=%d&ts_to=%lld&ts_from=%lld",
+                                 start, length, (long long)ts_to, (long long)ts_from);
+    if (!prefix)
+        return ERR_CURL;
+    char *url = url_with_api_key(prefix, NULL, "&");
+    curl_free(prefix);
+    return oa_analysis_get(url, NULL, NULL);
 }
 
 int list_telematics_connections_v5(int page, int per_page, const char *connection_token)
