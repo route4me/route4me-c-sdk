@@ -8,12 +8,15 @@
 int main(int argc, char **argv)
 {
     int profile = argc == 2 && !strcmp(argv[1], "profile");
+    int preferred = argc == 2 && !strcmp(argv[1], "preferred-unit");
+    int capabilities = argc == 2 && !strcmp(argv[1], "capabilities");
     int users = argc == 2 && !strcmp(argv[1], "users");
     int user = argc == 3 && !strcmp(argv[1], "user");
     int users_v4 = argc == 2 && !strcmp(argv[1], "users-v4");
     int user_v4 = argc == 3 && !strcmp(argv[1], "user-v4");
-    if (!profile && !users && !user && !users_v4 && !user_v4) {
-        fputs("Usage: AccountTeamReads profile | users | user MEMBER_ID | users-v4 | user-v4 MEMBER_ID\n", stderr);
+    if (!profile && !preferred && !capabilities && !users && !user && !users_v4 && !user_v4) {
+        fputs("Usage: AccountTeamReads profile | preferred-unit | capabilities | users | user MEMBER_ID"
+              " | users-v4 | user-v4 MEMBER_ID\n", stderr);
         return EXIT_FAILURE;
     }
     int64_t member_id = 0;
@@ -34,8 +37,10 @@ int main(int argc, char **argv)
     }
     init(key, 0);
     int status;
-    if (profile)
+    if (profile || preferred)
         status = get_account_profile();
+    else if (capabilities)
+        status = get_member_capabilities();
     else if (users)
         status = list_team_users();
     else if (users_v4)
@@ -44,15 +49,31 @@ int main(int argc, char **argv)
         status = get_user_v4(member_id);
     else
         status = get_team_user(member_id);
+    if (!status && preferred) {
+        json_object *owner = NULL;
+        if (!json_object_object_get_ex(getJSONResponse(), "root_member_id", &owner) ||
+            !json_object_is_type(owner, json_type_int) || json_object_get_int64(owner) <= 0) {
+            fputs("The profile did not supply a positive root member ID.\n", stderr);
+            cleanUp();
+            return EXIT_FAILURE;
+        }
+        status = get_user_v4(json_object_get_int64(owner));
+    }
     if (status != 0) {
         fprintf(stderr, "Request failed (SDK error %d).\n", status);
-    } else if (profile) {
+    } else if (profile || preferred) {
         json_object *unit = NULL;
         if (json_object_object_get_ex(getJSONResponse(), "preferred_units", &unit) &&
             json_object_is_type(unit, json_type_string))
-            printf("Profile preferred units: %s\n", json_object_get_string(unit));
-        else
+            printf("%s preferred units: %s\n", preferred ? "Root member" : "Profile", json_object_get_string(unit));
+        else if (preferred) {
+            fputs("The root member did not supply preferred units.\n", stderr);
+            cleanUp();
+            return EXIT_FAILURE;
+        } else
             puts("Profile received without a preferred unit.");
+    } else if (capabilities) {
+        puts("Member capabilities received.");
     } else if (users && json_object_is_type(getJSONResponse(), json_type_array)) {
         printf("Team users: %zu\n", json_object_array_length(getJSONResponse()));
     } else if (users_v4) {

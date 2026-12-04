@@ -9,6 +9,7 @@
 #define KEY "?" KEY_PARAM
 #define USERS_V4 "https://api.route4me.com/api.v4/user.php"
 #define PROFILE BASE "/profile-api"
+#define CAPABILITIES "https://api.route4me.com/api/member/capabilities.php"
 #define TEAM BASE "/team/users"
 #define BEARER "Authorization: Bearer offline+key/"
 
@@ -118,6 +119,19 @@ int main(void)
     CHECK(get_account_profile() == 0 && matched());
     CHECK(json_object_object_get_ex(getJSONResponse(), "preferred_units", &value));
     CHECK(json_object_is_type(value, json_type_string) && !strcmp(json_object_get_string(value), "mi"));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "root_member_id", &value));
+    CHECK(json_object_is_type(value, json_type_int));
+    int64_t owner = json_object_get_int64(value);
+    expect(USERS_V4 "?member_id=27&" KEY_PARAM, "GET", NULL, 0, "{\"member_id\":27,\"preferred_units\":\"km\"}");
+    CHECK(get_user_v4(owner) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "preferred_units", &value));
+    CHECK(json_object_is_type(value, json_type_string) && !strcmp(json_object_get_string(value), "km"));
+    expect(CAPABILITIES KEY, "GET", NULL, 0, "{\"features\":{},\"travelModes\":{},\"LicensedModules\":[]}");
+    CHECK(get_member_capabilities() == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "features", &value) && json_object_is_type(value, json_type_object));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "LicensedModules", &value) && json_object_is_type(value, json_type_array));
+    expect(CAPABILITIES KEY, "GET", NULL, 0, "{} trailing");
+    CHECK(get_member_capabilities() == ERR_JSON && matched() && !getJSONResponse());
     expect(TEAM KEY, "GET", NULL, 0, "[{\"member_id\":27}]");
     CHECK(list_team_users() == 0 && matched());
     CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 1);
