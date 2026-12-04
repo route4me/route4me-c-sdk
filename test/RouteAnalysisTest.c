@@ -9,7 +9,7 @@
 #define JSON_ACCEPT "Accept: application/json"
 #define XLS_ACCEPT "Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-static const char *path, *query, *accept, *url;
+static const char *path, *query, *expected_accept, *url;
 static const char *reply;
 static size_t reply_size;
 static long http_status;
@@ -23,7 +23,7 @@ static void expect(const char *endpoint, const char *fields, const char *header,
 {
     path = endpoint;
     query = fields;
-    accept = header;
+    expected_accept = header;
     reply = data;
     reply_size = size;
     http_status = status;
@@ -87,7 +87,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     (void)handle;
     ++transfers;
     if (!matches_url() || !headers || !headers->data ||
-        strcmp(headers->data, accept) || headers->next || !writer) {
+        strcmp(headers->data, expected_accept) || headers->next || !writer) {
         mismatch = 1;
         return CURLE_OK;
     }
