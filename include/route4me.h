@@ -671,6 +671,28 @@ enum AccountRegistrationEncoding {
 int register_account(enum AccountRegistrationEncoding encoding, const char *plan,
                      const int *member_type, int accept_terms, const json_object *fields);
 
+enum WebinarRegistrationEncoding {
+    WEBINAR_REGISTRATION_FORM,
+    WEBINAR_REGISTRATION_JSON
+};
+
+/** Webinar registration fields are borrowed strings. All pointers must be
+ * present. The date is sent with the service's wire name webiinar_date. */
+struct WebinarRegistration {
+    const char *email_address;
+    const char *first_name;
+    const char *last_name;
+    const char *phone_number;
+    const char *company_name;
+    const char *member_id;
+    const char *webinar_date;
+};
+
+/** Register via the API-host URL-encoded form or the www-host JSON request.
+ * Both send the configured API key in the query. The JSON request asks for a
+ * JSON response. The form also preserves a successful plain-text reply. */
+int register_for_webinar(enum WebinarRegistrationEncoding encoding, const struct WebinarRegistration *registration);
+
 /** \brief Modify user
  * \param member data
  * \param type of http request
