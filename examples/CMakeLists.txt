@@ -227,3 +227,6 @@ TARGET_LINK_LIBRARIES(LocationResources route4me)
 ADD_EXECUTABLE(RemoveAddressFromOptimization RemoveAddressFromOptimization.c)
 TARGET_LINK_LIBRARIES(RemoveAddressFromOptimization route4me)
 
+ADD_EXECUTABLE(OptimizationProfiles OptimizationProfiles.c)
+TARGET_LINK_LIBRARIES(OptimizationProfiles route4me)
+

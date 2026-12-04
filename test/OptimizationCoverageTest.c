@@ -19,6 +19,7 @@ static curl_write_callback write_response;
 static void *response_data;
 static int post, options, transfers, attached, detached, released, mismatch;
 static int fail_header_attachment;
+static int expect_accept;
 
 void __real_curl_slist_free_all(struct curl_slist *);
 
@@ -99,8 +100,8 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     if (strcmp(expected_method, "GET") == 0) {
         if (method || post || body)
             mismatch = 1;
-    } else if (strcmp(expected_method, "PUT") == 0) {
-        if (!method || strcmp(method, "PUT") != 0 || post)
+    } else if (strcmp(expected_method, "PUT") == 0 || strcmp(expected_method, "DELETE") == 0) {
+        if (!method || strcmp(method, expected_method) != 0 || post)
             mismatch = 1;
     } else if (strcmp(expected_method, "POST") == 0) {
         if (method || !post)
@@ -108,13 +109,22 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     } else {
         mismatch = 1;
     }
+    struct curl_slist *header = headers;
     if (expected_body) {
-        if (!body || strcmp(body, expected_body) != 0 || !headers || headers->next ||
-            strcmp(headers->data, "Content-Type: application/json") != 0 || attached != 1)
+        if (!body || strcmp(body, expected_body) != 0 || !header ||
+            strcmp(header->data, "Content-Type: application/json") != 0)
             mismatch = 1;
-    } else if (body || headers || attached) {
+        header = header ? header->next : NULL;
+    } else if (body) {
         mismatch = 1;
     }
+    if (expect_accept) {
+        if (!header || strcmp(header->data, "Accept: application/json") != 0)
+            mismatch = 1;
+        header = header ? header->next : NULL;
+    }
+    if (header || attached != (expected_body != NULL || expect_accept))
+        mismatch = 1;
     size_t length = strlen(reply);
     if (!write_response || write_response((char *)reply, 1, length, response_data) != length)
         mismatch = 1;
@@ -147,14 +157,23 @@ static void expect_request(const char *endpoint, const char *verb,
     write_response = NULL;
     response_data = NULL;
     post = options = transfers = attached = detached = released = mismatch = 0;
-    fail_header_attachment = 0;
+    fail_header_attachment = expect_accept = 0;
+}
+
+static void expect_profile_request(const char *endpoint, const char *verb, const char *payload,
+                                   const char *response)
+{
+    static const char *const key_query[] = {"api_key=offline"};
+    expect_request(endpoint, verb, key_query, 1, payload, response);
+    expect_accept = 1;
 }
 
 static int request_matched(void)
 {
     if (mismatch || transfers != 1)
         return 0;
-    if (expected_body ? (released != 1 || detached != 1) : (released != 0 || detached != 0))
+    int header_lists = expected_body != NULL || expect_accept;
+    if (released != header_lists || detached != header_lists)
         return 0;
     struct response_data response = getCurrentResponse();
     return getRawResponse() && strcmp(getRawResponse(), reply) == 0 &&
@@ -183,6 +202,63 @@ static int route_id_matches(json_object *route, const char *id)
     CHECK((call) == ERR_PARAM); \
     CHECK(options == 0 && transfers == 0 && released == 0); \
 } while (0)
+
+#define PROFILES "https://wh.route4me.com/modules/api/v5.0/optimization-profiles"
+
+static int check_profile_requests(void)
+{
+    int result = 0;
+    const char item[] = PROFILES "/A%2FB%20%26C";
+    const char id[] = "A/B &C";
+    const char profile[] = "{ \"profile_name\" : \"Morning\", \"append_date_to_route_name\" : false }\n";
+    const char profile_reply[] = "{\"data\":{\"optimization_profile_id\":\"p1\",\"profile_name\":\"Morning\"}}";
+    const char saved[] = "{\"items\":[{\"guid\":\"g1\",\"id\":\"p1\",\"parts\":[{\"data\":{\"append_date_to_route_name\":false}}]}]}";
+    const char deleted[] = "{ \"items\": [ { \"id\": \"p1\" } ] }";
+    const char status[] = "{\"status\":true}";
+    const char assign_url[] = "https://wh.route4me.com/modules/api/v5.0/orders/aggregation/assign-optimization-profile";
+    json_object *field = NULL;
+    json_object *assignment = json_tokener_parse("{\"group_id\":\"G\\\"1\",\"optimization_profile_id\":\"P\\\\1\"}");
+    CHECK(assignment);
+
+    expect_profile_request(PROFILES "/data-list", "GET", NULL, "{\"items\":[{\"optimization_profile_id\":\"p1\"}]}");
+    CHECK(list_optimization_profiles_v5() == 0 && request_matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "items", &field) &&
+          json_object_is_type(field, json_type_array) && json_object_array_length(field) == 1);
+    expect_profile_request(PROFILES, "POST", profile, profile_reply);
+    CHECK(create_optimization_profile_v5(profile) == 0 && request_matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &field));
+    CHECK(json_object_object_get_ex(field, "optimization_profile_id", &field) &&
+          strcmp(json_object_get_string(field), "p1") == 0);
+    expect_profile_request(item, "PUT", profile, profile_reply);
+    CHECK(update_optimization_profile_v5(id, profile) == 0 && request_matched());
+    expect_profile_request(item, "GET", NULL, profile_reply);
+    CHECK(get_optimization_profile_v5(id) == 0 && request_matched());
+    expect_profile_request(item, "DELETE", NULL, status);
+    CHECK(delete_optimization_profile_v5(id) == 0 && request_matched());
+    expect_profile_request(PROFILES "/save-entities", "POST", saved, saved);
+    CHECK(save_optimization_profile_entities_v5(saved) == 0 && request_matched());
+    expect_profile_request(PROFILES "/delete-entities", "POST", deleted, "{\"items\":[]}");
+    CHECK(delete_optimization_profile_entities_v5(deleted) == 0 && request_matched());
+    expect_profile_request(assign_url, "POST", json_object_to_json_string(assignment), status);
+    CHECK(assign_optimization_profile_to_order_group_v5("G\"1", "P\\1") == 0 && request_matched());
+
+    expect_profile_request(item, "GET", NULL, "{} trailing");
+    CHECK(get_optimization_profile_v5(id) == ERR_JSON && !mismatch && transfers == 1);
+    CHECK(detached == 1 && released == 1 && !getJSONResponse());
+    INVALID(get_optimization_profile_v5(NULL));
+    INVALID(get_optimization_profile_v5(".."));
+    INVALID(delete_optimization_profile_v5("."));
+    INVALID(update_optimization_profile_v5("", profile));
+    INVALID(update_optimization_profile_v5(id, NULL));
+    INVALID(create_optimization_profile_v5(""));
+    INVALID(save_optimization_profile_entities_v5(NULL));
+    INVALID(delete_optimization_profile_entities_v5(""));
+    INVALID(assign_optimization_profile_to_order_group_v5("", id));
+    INVALID(assign_optimization_profile_to_order_group_v5("group", NULL));
+done:
+    json_object_put(assignment);
+    return result;
+}
 
 int main(void)
 {
@@ -217,6 +293,7 @@ int main(void)
     memcpy(original, payload, sizeof(payload));
     json_object *routes = NULL;
     init(key, 0);
+    CHECK(check_profile_requests() == 0);
 
     expect_request(optimization_endpoint, "GET", final_query, COUNT(final_query), NULL, two_routes);
     CHECK(get_optimization_final_state("optimization") == 0 && request_matched());

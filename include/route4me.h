@@ -459,6 +459,30 @@ int get_optimization_prediction(const char *body);
  */
 int update_optimization_destination(const char *id, const char *destination_id, const char *body);
 
+/** Lists V5 profiles. The full JSON reply contains an items array. */
+int list_optimization_profiles_v5(void);
+
+/** Creates a profile from caller-owned JSON such as {"profile_name":"Morning"}. */
+int create_optimization_profile_v5(const char *json_body);
+
+/** Fetches one profile by ID. The profile is in the data member of the full reply. */
+int get_optimization_profile_v5(const char *profile_id);
+
+/** Updates one profile using the caller's JSON object as the request body. */
+int update_optimization_profile_v5(const char *profile_id, const char *json_body);
+
+/** Deletes one profile by ID. The full reply includes the service status. */
+int delete_optimization_profile_v5(const char *profile_id);
+
+/** Saves profile entities from caller-owned JSON containing an items array. */
+int save_optimization_profile_entities_v5(const char *json_body);
+
+/** Deletes profile entities from caller-owned JSON containing items with IDs. */
+int delete_optimization_profile_entities_v5(const char *json_body);
+
+/** Assigns a profile to an orders group using their nonempty string IDs. */
+int assign_optimization_profile_to_order_group_v5(const char *group_id, const char *profile_id);
+
 /** \brief Returns optimization problem.
 * \param states list of addresses for the optimization problem
 * \param offset
