@@ -9,6 +9,9 @@
 #define LEGACY "https://www.route4me.com/api.v4/status.php"
 #define KEY "api_key=off%26line"
 #define QUERY "query=A%26B%20%23%2F"
+#define DEVICE_ARGS "?route_id=r%2F7%20%26%23&" KEY
+#define ROUTE_DEVICE "https://api.route4me.com/get_device_location.php" DEVICE_ARGS
+#define MEMBER_DEVICE "https://api.route4me.com/api/track/get_device_location.php" DEVICE_ARGS
 #define HISTORY "https://api.route4me.com/api.v4/route.php?device_tracking_history=1&route_id=r%2F7%20%26%23&" KEY
 #define VEHICLES "https://wh.route4me.com/modules/api/v5.0/vehicles/location?"
 #define TRACK "https://wh.route4me.com/modules/api/v5.0/vehicles/v%2F7%20%26/track?" KEY
@@ -175,6 +178,31 @@ int main(void)
     CHECK(json_object_is_type(history, json_type_array) && json_object_array_length(history) == 2);
     expect(HISTORY, NULL, "{} trailing");
     CHECK(get_route_tracking_history("r/7 &#") == ERR_JSON && matched() && !getJSONResponse());
+
+    struct DeviceHistoryDateRange range = {0, INT64_C(4294967317)};
+    const char sample[] = "[{\"lt\":40.25,\"lg\":-75.5,\"ts\":\"4294967317\"}]";
+    const char member_query[] = MEMBER_DEVICE "&time_period=custom&member_id=4294967301&format=json"
+                                "&start_date=0&end_date=4294967317";
+    expect(ROUTE_DEVICE "&time_period=today", NULL, sample);
+    CHECK(get_route_device_history("r/7 &#", "today", NULL) == 0 && matched());
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 1);
+    expect(ROUTE_DEVICE "&time_period=custom&start_date=0&end_date=4294967317", NULL, "[]");
+    CHECK(get_route_device_history("r/7 &#", "custom", &range) == 0 && matched());
+    expect(MEMBER_DEVICE "&time_period=last%20%26%207&member_id=4294967301&format=json", NULL, sample);
+    CHECK(get_member_route_device_history(INT64_C(4294967301), "r/7 &#", "last & 7", NULL) == 0 && matched());
+    expect(member_query, NULL, "[] trailing");
+    CHECK(get_member_route_device_history(INT64_C(4294967301), "r/7 &#", "custom", &range) == ERR_JSON &&
+          matched() && !getJSONResponse());
+    expect(member_query, NULL, sample);
+    CHECK(get_member_route_device_history(INT64_C(4294967301), "r/7 &#", "custom", &range) == 0 && matched());
+    expect(NULL, NULL, NULL);
+    CHECK(get_route_device_history(NULL, "today", NULL) == ERR_PARAM);
+    CHECK(get_route_device_history("r", "", NULL) == ERR_PARAM);
+    CHECK(get_route_device_history("r", "custom", NULL) == ERR_PARAM);
+    CHECK(get_route_device_history("r", "today", &range) == ERR_PARAM);
+    CHECK(get_member_route_device_history(0, "r", "today", NULL) == ERR_PARAM);
+    range.start_date = range.end_date + 1;
+    CHECK(get_route_device_history("r", "custom", &range) == ERR_PARAM && transfers == 0);
 
     expect(ENDPOINT "?" KEY, NULL, "[] trailing");
     CHECK(get_user_locations() == ERR_JSON && matched() && !getJSONResponse());

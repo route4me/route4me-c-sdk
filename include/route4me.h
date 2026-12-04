@@ -186,6 +186,22 @@ int get_route_by_id(const char *route_id);
 /** Retrieve the full V4 route response, including its device tracking history. */
 int get_route_tracking_history(const char *route_id);
 
+/** Unix timestamps in seconds for a custom device history period. */
+struct DeviceHistoryDateRange {
+    int64_t start_date;
+    int64_t end_date;
+};
+
+/** Read route device history from the root tracking endpoint. For a named
+ * period such as "today", pass NULL for range. For "custom", pass both dates. */
+int get_route_device_history(const char *route_id, const char *time_period,
+                             const struct DeviceHistoryDateRange *range);
+
+/** Read JSON device history for one member and route from the tracking API.
+ * The time period and range follow the same rules as get_route_device_history. */
+int get_member_route_device_history(int64_t member_id, const char *route_id, const char *time_period,
+                                    const struct DeviceHistoryDateRange *range);
+
 /** Read the current V5 status of a route. */
 int get_route_status_v5(const char *route_id);
 

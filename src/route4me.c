@@ -938,6 +938,50 @@ int get_route_tracking_history(const char *route_id)
         route_id, "&", NULL);
 }
 
+static int route_device_history_request(const char *endpoint, const char *route_id, const char *period,
+                                        const struct DeviceHistoryDateRange *range, int64_t member_id)
+{
+    if (str_empty(route_id) || str_empty(period) || (strcmp(period, "custom") == 0) != (range != NULL) ||
+        (range && range->start_date > range->end_date))
+        return ERR_PARAM;
+
+    char *url = url_with_api_key(endpoint, route_id, "&");
+    if (!url)
+        return ERR_CURL;
+    char member[32], start[32], end[32];
+    if (member_id)
+        snprintf(member, sizeof(member), "%" PRId64, member_id);
+    if (range) {
+        snprintf(start, sizeof(start), "%" PRId64, range->start_date);
+        snprintf(end, sizeof(end), "%" PRId64, range->end_date);
+    }
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "time_period", period) &&
+        append_query_filter(&url, "member_id", member_id ? member : NULL) &&
+        append_query_filter(&url, "format", member_id ? "json" : NULL) &&
+        append_query_filter(&url, "start_date", range ? start : NULL) &&
+        append_query_filter(&url, "end_date", range ? end : NULL))
+        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
+    curl_free(url);
+    return result;
+}
+
+int get_route_device_history(const char *route_id, const char *time_period,
+                             const struct DeviceHistoryDateRange *range)
+{
+    return route_device_history_request("https://api.route4me.com/get_device_location.php?route_id=",
+                                        route_id, time_period, range, 0);
+}
+
+int get_member_route_device_history(int64_t member_id, const char *route_id, const char *time_period,
+                                    const struct DeviceHistoryDateRange *range)
+{
+    if (member_id <= 0)
+        return ERR_PARAM;
+    return route_device_history_request("https://api.route4me.com/api/track/get_device_location.php?route_id=",
+                                        route_id, time_period, range, member_id);
+}
+
 int get_route_path_points(const char *route_id, const char *route_path_output)
 {
     json_object* props = json_object_new_object();
