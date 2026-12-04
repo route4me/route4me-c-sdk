@@ -1111,6 +1111,14 @@ int get_automatic_territories_job_result(const char *job_id);
  */
 int get_territories_with_addresses(void);
 
+/** Create a V5 facility from a JSON object with its alias, address, coordinates
+ * and facility types. The response accessors expose the created facility. */
+int create_facility_v5(const char *json_body);
+
+/** Create a V5 address book location type from a JSON object containing name,
+ * and optionally description and parent/child flags. */
+int create_location_type_v5(const char *json_body);
+
 /** \brief Add contact to address book
  * \param JSON body
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
