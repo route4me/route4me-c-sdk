@@ -3489,6 +3489,84 @@ int get_oa_depot(const char *depot_id)
     return result;
 }
 
+#define DEPOT_APP_URL "https://apps.route4me.com/depots"
+#define DEPOT_API_URL DEPOT_APP_URL "/api/v0.1"
+
+enum depot_reply { DEPOT_JOBS, DEPOT_ROUTES, DEPOT_DOCS };
+
+static int read_depot_json(const char *url, enum depot_reply expected)
+{
+    int result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, false);
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse(), *field = NULL;
+    const char *message = NULL;
+    if (expected == DEPOT_JOBS) {
+        if (!json_object_is_type(reply, json_type_array)) {
+            message = "Expected an array of depot jobs";
+        } else {
+            size_t count = json_object_array_length(reply);
+            for (size_t i = 0; i < count; ++i) {
+                if (!json_object_is_type(json_object_array_get_idx(reply, i), json_type_object)) {
+                    message = "Expected a depot job object";
+                    break;
+                }
+            }
+        }
+    } else if (expected == DEPOT_ROUTES) {
+        if (!json_object_object_get_ex(reply, "routes", &field) || !json_object_is_type(field, json_type_array))
+            message = "Expected a depot response with a routes array";
+    } else if (!json_object_object_get_ex(reply, "swagger", &field) || !json_object_is_type(field, json_type_string) ||
+               !json_object_object_get_ex(reply, "paths", &field) || !json_object_is_type(field, json_type_object)) {
+        message = "Expected a depot API description with a Swagger version and paths";
+    }
+    if (message) {
+        json_object_put(current_response.m_json_resp);
+        current_response.m_json_resp = NULL;
+        setCurrentResponse(ERR_JSON, message, strlen(message));
+        return ERR_JSON;
+    }
+    return 0;
+}
+
+static int read_depot_resource(const char *endpoint, const char *id, const char *page, enum depot_reply expected)
+{
+    if (!*m_key || (page && !*page))
+        return ERR_PARAM;
+    char *url = url_with_api_key(endpoint, id, "?");
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "page", page))
+        result = read_depot_json(url, expected);
+    curl_free(url);
+    return result;
+}
+
+int list_depot_jobs(void)
+{
+    return read_depot_resource(DEPOT_API_URL "/jobs/", NULL, NULL, DEPOT_JOBS);
+}
+
+int get_depot_job(const char *id, const char *page)
+{
+    if (!valid_path_id(id))
+        return ERR_PARAM;
+    return read_depot_resource(DEPOT_API_URL "/jobs/", id, page, DEPOT_JOBS);
+}
+
+int get_depot_routes(const char *id)
+{
+    if (!valid_path_id(id))
+        return ERR_PARAM;
+    return read_depot_resource(DEPOT_API_URL "/routes/", id, NULL, DEPOT_ROUTES);
+}
+
+int get_depot_docs(void)
+{
+    return read_depot_json(DEPOT_APP_URL "/docs/", DEPOT_DOCS);
+}
+
 #define OA_ANALYSIS_URL "https://oa.route4me.com/api/v1/analysis"
 
 /* Owns the URL allocated by url_with_api_key, including on validation errors. */
