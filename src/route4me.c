@@ -389,10 +389,9 @@ static char *url_with_api_key(const char *prefix, const char *id, const char *qu
     return url;
 }
 
-static int request_with_api_key_format(enum ReqType method, const char *prefix, const char *id,
-                                       const char *query_separator, const char *body, enum response_format format)
+static int request_json_url(enum ReqType method, const char *url, const char *body,
+                            enum response_format format)
 {
-    char *url = url_with_api_key(prefix, id, query_separator);
     struct curl_slist *headers = NULL;
     int result = ERR_CURL;
     if (!url)
@@ -407,6 +406,14 @@ static int request_with_api_key_format(enum ReqType method, const char *prefix, 
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
 done:
     curl_slist_free_all(headers);
+    return result;
+}
+
+static int request_with_api_key_format(enum ReqType method, const char *prefix, const char *id,
+                                       const char *query_separator, const char *body, enum response_format format)
+{
+    char *url = url_with_api_key(prefix, id, query_separator);
+    int result = request_json_url(method, url, body, format);
     curl_free(url);
     return result;
 }
@@ -1816,6 +1823,51 @@ int get_oa_vendors(void)
 }
 
 #define TELEMATICS_CONNECTIONS_URL "https://api.route4me.com/api.v4/telematics/connections.php"
+
+int register_telematics_member(int64_t member_id)
+{
+    if (member_id <= 0)
+        return ERR_PARAM;
+    char id[32];
+    snprintf(id, sizeof(id), "%" PRId64, member_id);
+    return request_with_api_key(REQ_GET, "https://api.route4me.com/api.v4/telematics/register.php?member_id=",
+                                id, "&", NULL);
+}
+
+static int write_telematics_connection(enum ReqType method, const char *api_token,
+                                       const char *connection_token, const char *body)
+{
+    if (str_empty(api_token) || (method != REQ_POST && str_empty(connection_token)) ||
+        (method != REQ_DELETE && str_empty(body)))
+        return ERR_PARAM;
+
+    char *api = curl_easy_escape(curl, api_token, 0);
+    char *connection = connection_token ? curl_easy_escape(curl, connection_token, 0) : NULL;
+    char *url = NULL;
+    if (api && (!connection_token || connection))
+        url = curl_maprintf("%s?api_token=%s%s%s", TELEMATICS_CONNECTIONS_URL, api,
+                            connection ? "&connection_token=" : "", connection ? connection : "");
+    curl_free(connection);
+    curl_free(api);
+    int result = request_json_url(method, url, body, STRICT_JSON);
+    curl_free(url);
+    return result;
+}
+
+int create_telematics_connection(const char *api_token, const char *json_body)
+{
+    return write_telematics_connection(REQ_POST, api_token, NULL, json_body);
+}
+
+int update_telematics_connection(const char *api_token, const char *connection_token, const char *json_body)
+{
+    return write_telematics_connection(REQ_PUT, api_token, connection_token, json_body);
+}
+
+int delete_telematics_connection(const char *api_token, const char *connection_token)
+{
+    return write_telematics_connection(REQ_DELETE, api_token, connection_token, NULL);
+}
 
 int get_telematics_connections(const char *api_token)
 {
