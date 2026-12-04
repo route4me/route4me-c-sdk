@@ -660,6 +660,10 @@ int get_account_profile(void);
 /** Read the configured member's capabilities as a JSON object using the SDK response getters. */
 int get_member_capabilities(void);
 
+/** Read the V5 auth-history configuration using the configured API key.
+ * The JSON object contains api_capabilities and api_preferences. */
+int get_auth_history_config_v5(void);
+
 /** Read the V5 team user collection, available through the response getters. */
 int list_team_users(void);
 

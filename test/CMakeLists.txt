@@ -27,7 +27,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(AccountTeamReadsTest AccountTeamReadsTest.c)
         target_link_libraries(AccountTeamReadsTest PRIVATE route4me CURL::libcurl)
         target_link_options(AccountTeamReadsTest PRIVATE
-            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_slist_free_all")
+            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo,--wrap=curl_slist_free_all")
         add_test(NAME AccountTeamReadsTest COMMAND AccountTeamReadsTest)
         set_tests_properties(AccountTeamReadsTest PROPERTIES LABELS offline)
         add_executable(DeserializeFailureTest DeserializeFailureTest.c)

@@ -1874,6 +1874,23 @@ int get_member_capabilities(void)
                                 NULL, "?", NULL);
 }
 
+int get_auth_history_config_v5(void)
+{
+    cleanCurrentResponse();
+    int result = request_with_api_key(REQ_GET, "https://wh.route4me.com/modules/api/v5.0/auth-history/apiconf",
+                                      NULL, "?", NULL);
+    if (result != 0 && result != ERR_CURL_EMPTY && result != ERR_JSON)
+        return result;
+    long code = 0;
+    if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK || code < 200 || code >= 300) {
+        const char message[] = "Account configuration request returned an unsuccessful HTTP status";
+        cleanCurrentResponse();
+        setCurrentResponse(ERR_CURL_RESP, message, sizeof(message) - 1);
+        return ERR_CURL_RESP;
+    }
+    return result;
+}
+
 static int team_user_request(enum ReqType method, int64_t member_id, const char *body)
 {
     if (member_id <= 0 || (method == REQ_PATCH && str_empty(body)))
