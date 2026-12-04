@@ -8,6 +8,7 @@
 #define CONTACTS "https://www.route4me.com/api.v4/address_book.php"
 #define V5_ADDRESSES "https://wh.route4me.com/modules/api/v5.0/address-book/addresses"
 #define CLUSTERS V5_ADDRESSES "/index/clustering"
+#define V5_LOCATIONS "https://wh.route4me.com/modules/api/v5.0/address-book/locations"
 #define CUSTOMERS "https://wh.route4me.com/modules/api/v5.0/customers"
 #define FACILITIES "https://wh.route4me.com/modules/api/v5.0/facilities"
 #define INDEX V5_ADDRESSES "/index/all?api_key=off%26line"
@@ -222,6 +223,64 @@ done:
     return result;
 }
 
+static int check_location_queries(void)
+{
+    int result = 0;
+    const char query[] = "{ \"filters\":{\"search_query\":\"North & South / %2F\"}, \"page\":2,"
+                         " \"order_by\":[[\"name\",\"asc\"]] }\n";
+    const char export_body[] = "{ \"columns\":[\"address_id\"], \"address_ids\":[17], \"filename\":\"North & South.csv\" }";
+    const struct {
+        int (*call)(const char *);
+        const char *url, *body, *response, *field;
+        enum json_type field_type;
+    } cases[] = {
+        {get_locations_combined_v5, V5_LOCATIONS "/list/combined", query, "{\"data\":{},\"config\":{}}", "data", json_type_object},
+        {list_locations_v5, V5_LOCATIONS "/list", query, "{\"items\":[],\"total_items_count\":0}", "items", json_type_array},
+        {get_locations_clustering_v5, V5_LOCATIONS "/clustering", "{}", "{\"clusters\":[],\"locations\":[]}", "clusters", json_type_array},
+        {get_locations_heatmap_v5, V5_LOCATIONS "/heatmap", "{}", "{\"data\":[[1,2]],\"fields\":[]}", "data", json_type_array},
+        {get_locations_territories_v5, V5_LOCATIONS "/territories", "{}", "{\"items\":[],\"current_page_index\":1}", "items", json_type_array}
+    };
+    json_object *field = NULL;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        expect_bearer_json(cases[i].url, "POST", cases[i].body, cases[i].response, 200);
+        CHECK(cases[i].call(cases[i].body) == 0 && matched() && !headers);
+        CHECK(json_object_object_get_ex(getJSONResponse(), cases[i].field, &field) &&
+              json_object_is_type(field, cases[i].field_type));
+    }
+    expect_bearer_json(V5_LOCATIONS "/export/columns", "POST", "{}",
+                       "[{\"field_name\":\"address_id\",\"field_title\":\"Address ID\"}]", 200);
+    CHECK(get_locations_export_columns_v5("{}") == 0 && matched() && !headers);
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(getJSONResponse(), 0), "field_name", &field) &&
+          json_object_is_type(field, json_type_string) && !strcmp(json_object_get_string(field), "address_id"));
+
+    expect_bearer_json(V5_LOCATIONS "/export", "POST", export_body, "{\"status\":false}", 200);
+    CHECK(export_locations_v5(export_body) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &field) &&
+          json_object_is_type(field, json_type_boolean) && !json_object_get_boolean(field));
+    expect_bearer_json(V5_LOCATIONS "/list", "POST", query, "{\"error\":true}", 403);
+    CHECK(list_locations_v5(query) == ERR_CURL_RESP && transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    expect_bearer_json(V5_LOCATIONS "/clustering", "POST", "{}", "{} trailing", 200);
+    CHECK(get_locations_clustering_v5("{}") == ERR_JSON && matched() && !getJSONResponse());
+    expect_bearer_json(V5_LOCATIONS "/heatmap", "POST", "{}", "[]", 200);
+    CHECK(get_locations_heatmap_v5("{}") == ERR_JSON && matched() && !getJSONResponse());
+    expect_bearer_json(V5_LOCATIONS "/export/columns", "POST", "{}", "{}", 200);
+    CHECK(get_locations_export_columns_v5("{}") == ERR_JSON && matched() && !getJSONResponse());
+    expect_bearer_json(V5_LOCATIONS "/export", "POST", export_body, "{\"status\":1}", 200);
+    CHECK(export_locations_v5(export_body) == ERR_JSON && matched() && !getJSONResponse());
+    expect_bearer_json(V5_LOCATIONS "/export", "POST", export_body, "{\"status\":true}", 200);
+    CHECK(export_locations_v5(export_body) == 0 && matched() && !headers && !getErrorCode());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &field) && json_object_get_boolean(field));
+
+    expect(NULL, NULL, NULL, NULL, NULL);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+        CHECK(cases[i].call("[]") == ERR_PARAM);
+    CHECK(get_locations_export_columns_v5(NULL) == ERR_PARAM && export_locations_v5("{} trailing") == ERR_PARAM);
+    CHECK(!transfers && !headers);
+done:
+    return result;
+}
+
 int main(void)
 {
     char key[] = "offline";
@@ -237,6 +296,7 @@ int main(void)
     int result = 0;
     init(key, 0);
 
+    CHECK(check_location_queries() == 0);
     CHECK(check_facility_resources() == 0);
 
     const char customer_query[] = "{ \"filters\":{\"search_query\":\"North\"},\"order_by\":[\"name\"],"

@@ -1531,6 +1531,22 @@ int create_location_type_v5(const char *json_body);
 */
 int add_address_book_contact(const char* json_body);
 
+/** Query V5 address-book locations using bearer authentication. Each operation
+ * takes a caller-owned JSON object, including any filters, paging, selection
+ * or operation-specific fields, and exposes the reply via the response getters. */
+int get_locations_combined_v5(const char *json_body);
+int list_locations_v5(const char *json_body);
+int get_locations_clustering_v5(const char *json_body);
+int get_locations_heatmap_v5(const char *json_body);
+int get_locations_territories_v5(const char *json_body);
+
+/** Read the array of available location export column descriptors. */
+int get_locations_export_columns_v5(const char *json_body);
+
+/** Submit a location export. After a successful request, inspect the boolean
+ * status in the JSON response for the service's outcome. */
+int export_locations_v5(const char *json_body);
+
 /** Create a V4 address book contact for a member using its positive member ID
  * and an address book contact JSON object. */
 int add_address_book_contact_for_member_v4(int64_t member_id, const char *json_body);
