@@ -1059,6 +1059,14 @@ int bulk_update_vehicles_v5(const char *json_body);
  */
 int execute_vehicle_order_v5(const char *json_body);
 
+enum VehicleOrderAuthentication { VEHICLE_ORDER_QUERY_KEY, VEHICLE_ORDER_BEARER };
+
+/** Execute an order by GET with a 32-hex vehicle ID and coordinates. A 200 reply
+ * exposes vehicle_id and order_id through the response getters. HTTP errors
+ * return ERR_CURL_RESP and preserve the service's raw response body. */
+int execute_vehicle_order_at_v5(enum VehicleOrderAuthentication auth, const char *vehicle_id,
+                                double latitude, double longitude);
+
 /** Temporarily assign a V5 vehicle to a member. The JSON body identifies the
  * vehicle and includes assigned_member_id and expires_at (Unix seconds).
  */

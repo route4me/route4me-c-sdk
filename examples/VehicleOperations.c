@@ -1,7 +1,24 @@
 #include <route4me.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static int execute_at(const char *auth, const char *id, const char *lat, const char *lng)
+{
+    if (strcmp(auth, "query-key") && strcmp(auth, "bearer"))
+        return ERR_PARAM;
+    char *end;
+    errno = 0;
+    double latitude = strtod(lat, &end);
+    if (errno || end == lat || *end)
+        return ERR_PARAM;
+    double longitude = strtod(lng, &end);
+    if (errno || end == lng || *end)
+        return ERR_PARAM;
+    return execute_vehicle_order_at_v5(!strcmp(auth, "bearer") ? VEHICLE_ORDER_BEARER : VEHICLE_ORDER_QUERY_KEY,
+                                       id, latitude, longitude);
+}
 
 static int submit_bulk_action(const char *action, int count, char **args)
 {
@@ -86,6 +103,8 @@ int main(int argc, char **argv)
         result = bulk_update_vehicles_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "execute"))
         result = execute_vehicle_order_v5(argv[2]);
+    else if (argc == 6 && !strcmp(argv[1], "execute-at"))
+        result = execute_at(argv[2], argv[3], argv[4], argv[5]);
     else if (argc >= 3 && !strncmp(argv[1], "bulk-", 5))
         result = submit_bulk_action(argv[1], argc - 2, argv + 2);
 
@@ -96,6 +115,7 @@ int main(int argc, char **argv)
               "       VehicleOperations legacy-update ID VEHICLE_JSON\n"
               "       VehicleOperations search JSON | assign-member JSON\n"
               "       VehicleOperations bulk-update VEHICLES_JSON | execute ORDER_JSON\n"
+              "       VehicleOperations execute-at query-key|bearer VEHICLE_ID LAT LNG\n"
               "       VehicleOperations bulk-activate|bulk-deactivate|bulk-delete|bulk-restore --ids ID [ID ...]\n"
               "       VehicleOperations bulk-{activate,deactivate,delete,restore}-{query,json} --ids ID [ID ...]\n"
               "       VehicleOperations bulk-activate|bulk-deactivate|bulk-restore --unfiltered\n", stderr);
