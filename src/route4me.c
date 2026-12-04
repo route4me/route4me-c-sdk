@@ -511,14 +511,14 @@ static char *url_with_api_key(const char *prefix, const char *id, const char *qu
     return url;
 }
 
-static int request_json_url(enum ReqType method, const char *url, const char *body,
-                            enum response_format format, bool accept_json)
+static int request_json_url_with_headers(enum ReqType method, const char *url, const char *body,
+                                         enum response_format format, bool content_type_json, bool accept_json)
 {
     struct curl_slist *headers = NULL;
     int result = ERR_CURL;
     if (!url)
         return ERR_CURL;
-    if (body) {
+    if (content_type_json) {
         headers = curl_slist_append(NULL, "Content-Type: application/json");
         if (!headers)
             goto done;
@@ -535,6 +535,12 @@ static int request_json_url(enum ReqType method, const char *url, const char *bo
 done:
     curl_slist_free_all(headers);
     return result;
+}
+
+static int request_json_url(enum ReqType method, const char *url, const char *body,
+                            enum response_format format, bool accept_json)
+{
+    return request_json_url_with_headers(method, url, body, format, body != NULL, accept_json);
 }
 
 static int request_with_api_key_format(enum ReqType method, const char *prefix, const char *id,
@@ -1378,15 +1384,23 @@ int share_routes(const char *route_id, const char *email, const char *format)
 
 #define DESTINATION_ADDRESS_URL "https://api.route4me.com/api.v4/address.php"
 
+static char *destination_address_url(const char *route_id, int64_t destination_id)
+{
+    char prefix[sizeof(DESTINATION_ADDRESS_URL "?route_destination_id=9223372036854775807&route_id=")];
+    snprintf(prefix, sizeof(prefix), DESTINATION_ADDRESS_URL "?route_destination_id=%" PRId64 "&route_id=",
+             destination_id);
+    return url_with_api_key(prefix, route_id, "&");
+}
+
 static int destination_address_request(enum ReqType method, const char *route_id,
                                        int64_t destination_id, const char *json_body)
 {
     if (str_empty(route_id) || destination_id <= 0)
         return ERR_PARAM;
-    char prefix[sizeof(DESTINATION_ADDRESS_URL "?route_destination_id=9223372036854775807&route_id=")];
-    snprintf(prefix, sizeof(prefix), DESTINATION_ADDRESS_URL "?route_destination_id=%" PRId64 "&route_id=",
-             destination_id);
-    return request_with_api_key(method, prefix, route_id, "&", json_body);
+    char *url = destination_address_url(route_id, destination_id);
+    int result = request_json_url(method, url, json_body, STRICT_JSON, false);
+    curl_free(url);
+    return result;
 }
 
 int get_route_destination_address(const char *route_id, int64_t destination_id)
@@ -1522,24 +1536,33 @@ int optimize_route_by_criteria_v4(const char *route_id, const char *json_setting
     return request_with_api_key(REQ_PUT, V4_ROUTE_BY_ID_URL, route_id, "&", json_settings);
 }
 
-static int set_route_address_flag(enum ReqType method, const char *endpoint, const char *flag, const char *route_id,
-                                  int64_t address_id, int value, const int64_t *member_id)
+static char *route_address_flag_url(const char *endpoint, const char *flag, const char *route_id,
+                                    int64_t address_id, int value, const int64_t *member_id)
 {
-    if (str_empty(route_id) || address_id <= 0 || (value != 0 && value != 1) || (member_id && *member_id <= 0))
-        return ERR_PARAM;
-
     char member[sizeof("member_id=9223372036854775807&")] = "";
     if (member_id)
         snprintf(member, sizeof(member), "member_id=%" PRId64 "&", *member_id);
     char query[sizeof("&address_id=9223372036854775807&is_departed=1&") + sizeof(member)];
     snprintf(query, sizeof(query), "&address_id=%" PRId64 "&%s=%d&%s", address_id, flag, value, member);
-    return request_with_api_key(method, endpoint, route_id, query, NULL);
+    return url_with_api_key(endpoint, route_id, query);
 }
+
+static int set_route_address_flag(enum ReqType method, const char *endpoint, const char *flag, const char *route_id,
+                                  int64_t address_id, int value, const int64_t *member_id)
+{
+    if (str_empty(route_id) || address_id <= 0 || (value != 0 && value != 1) || (member_id && *member_id <= 0))
+        return ERR_PARAM;
+    char *url = route_address_flag_url(endpoint, flag, route_id, address_id, value, member_id);
+    int result = request_json_url(method, url, NULL, STRICT_JSON, false);
+    curl_free(url);
+    return result;
+}
+
+#define VISITED_ACTION_URL "https://api.route4me.com/actions/address/update_address_visited.php?route_id="
 
 int set_route_address_visited(const char *route_id, int64_t address_id, int visited, const int64_t *member_id)
 {
-    return set_route_address_flag(REQ_GET, "https://api.route4me.com/actions/address/update_address_visited.php?route_id=",
-                                  "is_visited", route_id, address_id, visited, member_id);
+    return set_route_address_flag(REQ_GET, VISITED_ACTION_URL, "is_visited", route_id, address_id, visited, member_id);
 }
 
 int set_route_address_departed(const char *route_id, int64_t address_id, int departed, const int64_t *member_id)
@@ -1571,6 +1594,52 @@ int set_route_destination_visited_v4(const char *route_id, int64_t destination_i
 int set_route_destination_departed_v4(const char *route_id, int64_t destination_id, int departed)
 {
     return update_destination_flag(route_id, destination_id, "is_departed", departed);
+}
+
+/* The bodyless action returns a status object. A JSON flag update returns the address. */
+static int put_destination_visit(char *url, const char *body)
+{
+    int result = request_json_url_with_headers(REQ_PUT, url, body, STRICT_2XX_JSON, true, true);
+    curl_free(url);
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse(), *status = NULL;
+    if (!json_object_is_type(reply, json_type_object) ||
+        (!body && (!json_object_object_get_ex(reply, "status", &status) || !json_object_is_type(status, json_type_boolean)))) {
+        const char *message = body ? "Expected an updated route destination object" : "Expected a boolean address visit status";
+        json_object_put(current_response.m_json_resp);
+        current_response.m_json_resp = NULL;
+        setCurrentResponse(ERR_JSON, message, strlen(message));
+        return ERR_JSON;
+    }
+    return 0;
+}
+
+int update_route_address_visit(const char *route_id, int64_t address_id, int visited, int64_t member_id)
+{
+    if (!*m_key || str_empty(route_id) || address_id <= 0 || member_id <= 0 || (visited != 0 && visited != 1))
+        return ERR_PARAM;
+    char *url = route_address_flag_url(VISITED_ACTION_URL, "is_visited", route_id, address_id, visited, &member_id);
+    return put_destination_visit(url, NULL);
+}
+
+static int put_detected_flag(const char *route_id, int64_t destination_id, int value, const char *flag)
+{
+    if (!*m_key || str_empty(route_id) || destination_id <= 0 || (value != 0 && value != 1))
+        return ERR_PARAM;
+    char body[sizeof("{\"is_departed\":false}")];
+    snprintf(body, sizeof(body), "{\"%s\":%s}", flag, value ? "true" : "false");
+    return put_destination_visit(destination_address_url(route_id, destination_id), body);
+}
+
+int mark_route_destination_detected_visited_v4(const char *route_id, int64_t destination_id, int visited)
+{
+    return put_detected_flag(route_id, destination_id, visited, "is_visited");
+}
+
+int mark_route_destination_detected_departed_v4(const char *route_id, int64_t destination_id, int departed)
+{
+    return put_detected_flag(route_id, destination_id, departed, "is_departed");
 }
 
 int get_address(const char *route_id, const char *destination_id)

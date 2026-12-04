@@ -467,6 +467,17 @@ int set_route_destination_departed_v4(const char *route_id, int64_t destination_
 /** Use the departure action's PUT form for a specific member and read its status object. */
 int update_route_address_departure(const char *route_id, int64_t address_id, int departed, int64_t member_id);
 
+/** Set the visited flag (0 or 1) using the visit action's bodyless PUT.
+ * Both address_id and member_id must be positive. Read the service's boolean
+ * status, including false, from the full JSON response object. */
+int update_route_address_visit(const char *route_id, int64_t address_id, int visited, int64_t member_id);
+
+/** Update a V4 destination's detected visit or departure using a JSON boolean
+ * body. Supply 0 or 1 and a positive destination ID. The SDK response getters
+ * retain the complete updated address. */
+int mark_route_destination_detected_visited_v4(const char *route_id, int64_t destination_id, int visited);
+int mark_route_destination_detected_departed_v4(const char *route_id, int64_t destination_id, int departed);
+
 /** \brief Add a route note using multipart form fields.
 * \param route_id route ID
 * \param destination_id route destination ID

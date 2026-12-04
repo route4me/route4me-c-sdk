@@ -28,10 +28,14 @@ int main(int argc, char **argv)
     int v4_visited = argc == 5 && !strcmp(argv[1], "visit-v4");
     int v4_departed = argc == 5 && !strcmp(argv[1], "depart-v4");
     int member_departure = argc == 6 && !strcmp(argv[1], "depart-member");
+    int member_visit = argc == 6 && !strcmp(argv[1], "visit-member");
+    int detected_visit = argc == 5 && !strcmp(argv[1], "detect-visit");
+    int detected_departure = argc == 5 && !strcmp(argv[1], "detect-departure");
     int remove = argc == 4 && !strcmp(argv[1], "remove-from-optimization");
     int move = (argc == 4 || argc == 5) && !strcmp(argv[1], "move");
     int resequence = (argc == 4 || argc == 5) && !strcmp(argv[1], "resequence");
-    if (!(remove || move || resequence || v4_visited || v4_departed || member_departure ||
+    if (!(remove || move || resequence || v4_visited || v4_departed || member_departure || member_visit ||
+          detected_visit || detected_departure ||
           (argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")) ||
           ((set_visited || set_departed) && (argc == 5 || argc == 6)))) {
         fputs("Usage: RouteDestinationAddress get ROUTE_ID DESTINATION_ID\n"
@@ -40,7 +44,8 @@ int main(int argc, char **argv)
               "       RouteDestinationAddress move TO_ROUTE_ID DESTINATION_ID [AFTER_DESTINATION_ID]\n"
               "       RouteDestinationAddress resequence ROUTE_ID JSON [DESTINATION_ID]\n"
               "       RouteDestinationAddress visit-v4|depart-v4 ROUTE_ID DESTINATION_ID 0|1\n"
-              "       RouteDestinationAddress depart-member ROUTE_ID ADDRESS_ID 0|1 MEMBER_ID\n"
+              "       RouteDestinationAddress visit-member|depart-member ROUTE_ID ADDRESS_ID 0|1 MEMBER_ID\n"
+              "       RouteDestinationAddress detect-visit|detect-departure ROUTE_ID DESTINATION_ID 0|1\n"
               "       RouteDestinationAddress set-visited|set-departed ROUTE_ID DESTINATION_ID 0|1 [MEMBER_ID]\n", stderr);
         return EXIT_FAILURE;
     }
@@ -50,7 +55,8 @@ int main(int argc, char **argv)
         fputs("Destination and member IDs must be positive 64-bit integers.\n", stderr);
         return EXIT_FAILURE;
     }
-    if ((set_visited || set_departed || v4_visited || v4_departed || member_departure) &&
+    if ((set_visited || set_departed || v4_visited || v4_departed || member_departure || member_visit ||
+         detected_visit || detected_departure) &&
         strcmp(argv[4], "0") && strcmp(argv[4], "1")) {
         fputs("Supply 0 to clear the flag or 1 to set it.\n", stderr);
         return EXIT_FAILURE;
@@ -70,6 +76,12 @@ int main(int argc, char **argv)
         result = set_route_destination_departed_v4(argv[2], id, argv[4][0] == '1');
     else if (member_departure)
         result = update_route_address_departure(argv[2], id, argv[4][0] == '1', member);
+    else if (member_visit)
+        result = update_route_address_visit(argv[2], id, argv[4][0] == '1', member);
+    else if (detected_visit)
+        result = mark_route_destination_detected_visited_v4(argv[2], id, argv[4][0] == '1');
+    else if (detected_departure)
+        result = mark_route_destination_detected_departed_v4(argv[2], id, argv[4][0] == '1');
     else if (set_visited)
         result = set_route_address_visited(argv[2], id, argv[4][0] == '1', member_id);
     else if (set_departed)
@@ -80,7 +92,16 @@ int main(int argc, char **argv)
         result = update_route_destination_address(argv[2], id, argv[4]);
     if (result)
         fprintf(stderr, "Destination request failed (SDK error %d).\n", result);
-    else if (getRawResponse())
+    else if (member_visit) {
+        json_object *status = NULL;
+        json_object_object_get_ex(getJSONResponse(), "status", &status);
+        if (json_object_get_boolean(status))
+            puts("Destination visit update acknowledged.");
+        else {
+            fputs("The service declined the destination visit update.\n", stderr);
+            result = 1;
+        }
+    } else if (getRawResponse())
         puts(getRawResponse());
     cleanUp();
     return result ? EXIT_FAILURE : EXIT_SUCCESS;
