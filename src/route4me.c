@@ -857,6 +857,16 @@ int set_planned_route_status_v5(const char *json_body)
     return request_with_api_key(REQ_POST, ROUTE_STATUS_URL "planned", NULL, "?", json_body);
 }
 
+int update_route_stop_status_v5(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    char *url = url_with_api_key("https://wh.route4me.com/modules/api/v5.0/route-stop-status", NULL, "?");
+    int result = request_json_url(REQ_POST, url, json_body, STRICT_JSON, true);
+    curl_free(url);
+    return result;
+}
+
 int get_route_tracking_history(const char *route_id)
 {
     if (str_empty(route_id))
@@ -1434,7 +1444,22 @@ int get_oa_activity_feed_event(const char *event_id)
 }
 
 /* USERS */
+#define USERS_V4_URL "https://api.route4me.com/api.v4/user.php"
 #define TEAM_USERS_URL "https://wh.route4me.com/modules/api/v5.0/team/users"
+
+int list_users_v4(void)
+{
+    return request_with_api_key(REQ_GET, USERS_V4_URL, NULL, "?", NULL);
+}
+
+int get_user_v4(int64_t member_id)
+{
+    if (member_id <= 0)
+        return ERR_PARAM;
+    char id[sizeof(int64_t) * CHAR_BIT + 1];
+    snprintf(id, sizeof(id), "%" PRId64, member_id);
+    return request_with_api_key(REQ_GET, USERS_V4_URL "?member_id=", id, "&", NULL);
+}
 
 int get_account_profile(void)
 {

@@ -19,7 +19,7 @@ static const char *url, *method, *body, *expected_url, *expected_method, *expect
 static struct curl_slist *headers;
 static curl_write_callback writer;
 static void *writer_data;
-static int mismatch, transfers;
+static int mismatch, transfers, expect_accept;
 
 static void expect(const char *endpoint, const char *verb, const char *payload, const char *response)
 {
@@ -31,7 +31,7 @@ static void expect(const char *endpoint, const char *verb, const char *payload, 
     method = "GET";
     writer = NULL;
     writer_data = NULL;
-    mismatch = transfers = 0;
+    mismatch = transfers = expect_accept = 0;
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -64,8 +64,15 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         return CURLE_OK;
     }
     if (expected_body) {
-        if (!headers || !headers->data || strcmp(headers->data, "Content-Type: application/json") || headers->next)
+        if (!headers || !headers->data || strcmp(headers->data, "Content-Type: application/json"))
             mismatch = 1;
+        struct curl_slist *accept = headers ? headers->next : NULL;
+        if (expect_accept) {
+            if (!accept || !accept->data || strcmp(accept->data, "Accept: application/json") || accept->next)
+                mismatch = 1;
+        } else if (accept) {
+            mismatch = 1;
+        }
     } else if (headers) {
         mismatch = 1;
     }
@@ -169,6 +176,19 @@ int main(void)
     expect(STATUS_BASE "planned" STATUS_AUTH, "POST", planned, history);
     CHECK(set_planned_route_status_v5(planned) == 0 && matched());
 
+    const char stop_status_url[] = "https://wh.route4me.com/modules/api/v5.0/route-stop-status" STATUS_AUTH;
+    const char completed[] = "{ \"destination_ids\" : [4294967301,17,4294967301], \"status\" : \"Completed\" }\n";
+    expect(stop_status_url, "POST", completed, "{ \"status\" : true, \"message\" : \"updated\" }\n");
+    expect_accept = 1;
+    CHECK(update_route_stop_status_v5(completed) == 0 && matched());
+    json_object *message = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "message", &message) &&
+          json_object_is_type(message, json_type_string) && !strcmp(json_object_get_string(message), "updated"));
+    const char empty_status[] = "{\"destination_ids\":[17],\"status\":\"Empty\"}";
+    expect(stop_status_url, "POST", empty_status, "{} trailing");
+    expect_accept = 1;
+    CHECK(update_route_stop_status_v5(empty_status) == ERR_JSON && matched() && !getJSONResponse());
+
     const int64_t destination = INT64_MAX, zero = 0;
     const char sequence[] = "{ \"addresses\":[{\"route_destination_id\":22,\"sequence_no\":1},"
                             "{\"route_destination_id\":11,\"sequence_no\":2}] }\n";
@@ -198,6 +218,7 @@ int main(void)
     CHECK(get_route_status_history_v5(NULL, NULL) == ERR_PARAM && rollback_route_status_v5("..") == ERR_PARAM);
     CHECK(update_route_status_v5(".", update) == ERR_PARAM && update_route_status_v5(route, "") == ERR_PARAM);
     CHECK(set_planned_route_status_v5(NULL) == ERR_PARAM);
+    CHECK(update_route_stop_status_v5(NULL) == ERR_PARAM && update_route_stop_status_v5("") == ERR_PARAM);
     CHECK(set_route_address_visited(NULL, 1, 1, NULL) == ERR_PARAM);
     CHECK(set_route_address_departed("", 1, 1, NULL) == ERR_PARAM);
     CHECK(set_route_address_visited(route, 0, 1, NULL) == ERR_PARAM);

@@ -5,7 +5,9 @@
 #include <string.h>
 
 #define BASE "https://wh.route4me.com/modules/api/v5.0"
-#define KEY "?api_key=offline%2Bkey%2F"
+#define KEY_PARAM "api_key=offline%2Bkey%2F"
+#define KEY "?" KEY_PARAM
+#define USERS_V4 "https://api.route4me.com/api.v4/user.php"
 #define PROFILE BASE "/profile-api"
 #define TEAM BASE "/team/users"
 #define BEARER "Authorization: Bearer offline+key/"
@@ -125,6 +127,25 @@ int main(void)
     CHECK(json_object_is_type(value, json_type_int) && json_object_get_int64(value) == INT64_C(4294967321));
     expect(PROFILE, "GET", NULL, 1, "{} trailing");
     CHECK(get_account_profile() == ERR_JSON && matched() && !getJSONResponse());
+
+    expect(USERS_V4 KEY, "GET", NULL, 0, "{\"results\":[{\"member_id\":27}],\"total\":1}");
+    CHECK(list_users_v4() == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "results", &value));
+    CHECK(json_object_is_type(value, json_type_array) && json_object_array_length(value) == 1);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "total", &value) && json_object_get_int(value) == 1);
+    expect(USERS_V4 "?member_id=4294967321&" KEY_PARAM, "GET", NULL, 0, "{\"member_id\":4294967321}");
+    CHECK(get_user_v4(INT64_C(4294967321)) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "member_id", &value));
+    CHECK(json_object_get_int64(value) == INT64_C(4294967321));
+    expect(USERS_V4 "?member_id=27&" KEY_PARAM, "GET", NULL, 0, "{} trailing");
+    CHECK(get_user_v4(27) == ERR_JSON && matched() && !getJSONResponse());
+    expect(USERS_V4 KEY, "GET", NULL, 0, "{\"results\":[],\"total\":0}");
+    CHECK(list_users_v4() == 0 && matched());
+    const char *last_raw = getRawResponse();
+    json_object *last_json = getJSONResponse();
+    expect(NULL, NULL, NULL, 0, NULL);
+    CHECK(get_user_v4(0) == ERR_PARAM && get_user_v4(-1) == ERR_PARAM);
+    CHECK(!transfers && !mismatch && getRawResponse() == last_raw && getJSONResponse() == last_json);
 
     const char create[] = "{ \"member_first_name\" : \"Example\", \"member_type\" : \"SUB_ACCOUNT_DRIVER\" }\n";
     const char change[] = "{ \"driving_rate\" : 5 }";
