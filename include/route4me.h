@@ -207,6 +207,11 @@ int update_route_status_v5(const char *route_id, const char *json_body);
 /** Set routes to planned using a JSON object with a route_ids array. */
 int set_planned_route_status_v5(const char *json_body);
 
+/** Set the status of one or more route stops. Supply a JSON object containing
+ * a numeric destination_ids array and status "Skipped", "Completed", "Failed"
+ * or "Empty". Read the complete reply with the standard response accessors. */
+int update_route_stop_status_v5(const char *json_body);
+
 /** Select the V5 routes service used for data table reads. */
 enum RouteDataTableSource {
     ROUTE_DATA_TABLE_DEFAULT,

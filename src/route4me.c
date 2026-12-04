@@ -857,6 +857,16 @@ int set_planned_route_status_v5(const char *json_body)
     return request_with_api_key(REQ_POST, ROUTE_STATUS_URL "planned", NULL, "?", json_body);
 }
 
+int update_route_stop_status_v5(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    char *url = url_with_api_key("https://wh.route4me.com/modules/api/v5.0/route-stop-status", NULL, "?");
+    int result = request_json_url(REQ_POST, url, json_body, STRICT_JSON, true);
+    curl_free(url);
+    return result;
+}
+
 int get_route_tracking_history(const char *route_id)
 {
     if (str_empty(route_id))
