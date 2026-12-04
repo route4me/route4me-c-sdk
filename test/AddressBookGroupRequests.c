@@ -8,6 +8,7 @@
 #define CONTACTS "https://www.route4me.com/api.v4/address_book.php"
 #define V5_ADDRESSES "https://wh.route4me.com/modules/api/v5.0/address-book/addresses"
 #define CLUSTERS V5_ADDRESSES "/index/clustering"
+#define INDEX V5_ADDRESSES "/index/all?api_key=off%26line"
 #define KEY "api_key=offline"
 
 static const char *url, *verb, *body, *reply;
@@ -228,6 +229,43 @@ int main(void)
     CHECK(update_address_book_group(NULL) == ERR_PARAM && update_address_book_group("") == ERR_PARAM);
     CHECK(remove_address_book_group(NULL) == ERR_PARAM && remove_address_book_group("") == ERR_PARAM);
     CHECK(transfers == 0);
+
+    cleanUp();
+    char escaped_key[] = "off&line";
+    init(escaped_key, 0);
+    const char depots[] = "[{\"address_id\":17,\"is_depot\":1}]\n";
+    expect(V5_ADDRESSES "/depots?api_key=off%26line", NULL, "GET", NULL, depots);
+    CHECK(get_address_book_depots_v5() == 0 && matched());
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 1);
+
+    const char indexed[] = "{ \"results\" : [{\"address_id\":27}], \"total\" : 1 }\n";
+    expect(INDEX, NULL, "GET", NULL, indexed);
+    CHECK(get_address_book_index_v5(NULL) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "results", &results) && json_object_array_length(results) == 1);
+    struct AddressBookIndexQuery index_query = {0};
+    expect(INDEX, NULL, "GET", NULL, indexed);
+    CHECK(get_address_book_index_v5(&index_query) == 0 && matched());
+    int zero = 0, count = 25;
+    const int negative = -1;
+    char phrase[] = "gate & A/B?";
+    index_query = (struct AddressBookIndexQuery){
+        .offset = &zero, .limit = &count, .display = "routed",
+        .fields = "address_id,address_alias", .query = phrase
+    };
+    expect(INDEX "&offset=0&limit=25&display=routed&fields=address_id%2Caddress_alias&query=gate%20%26%20A%2FB%3F",
+           NULL, "GET", NULL, indexed);
+    CHECK(get_address_book_index_v5(&index_query) == 0 && matched());
+    CHECK(index_query.query == phrase && !strcmp(phrase, "gate & A/B?") && zero == 0 && count == 25);
+    index_query = (struct AddressBookIndexQuery){.limit = &zero, .query = ""};
+    expect(INDEX "&limit=0&query=", NULL, "GET", NULL, "{} trailing");
+    CHECK(get_address_book_index_v5(&index_query) == ERR_JSON && matched() && !getJSONResponse());
+    expect(V5_ADDRESSES "/depots?api_key=off%26line", NULL, "GET", NULL, "[] trailing");
+    CHECK(get_address_book_depots_v5() == ERR_JSON && matched() && !getJSONResponse());
+    expect(NULL, NULL, NULL, NULL, NULL);
+    index_query = (struct AddressBookIndexQuery){.offset = &negative};
+    CHECK(get_address_book_index_v5(&index_query) == ERR_PARAM);
+    index_query = (struct AddressBookIndexQuery){.limit = &negative};
+    CHECK(get_address_book_index_v5(&index_query) == ERR_PARAM && transfers == 0);
 done:
     json_object_put(invalid);
     json_object_put(ids);

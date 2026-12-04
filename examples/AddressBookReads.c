@@ -14,6 +14,16 @@ int main(int argc, char **argv)
     int result = ERR_PARAM;
     if (argc == 2 && !strcmp(argv[1], "fields"))
         result = get_address_custom_fields_v5();
+    else if (argc == 2 && !strcmp(argv[1], "depots"))
+        result = get_address_book_depots_v5();
+    else if ((argc == 2 || argc == 3) && !strcmp(argv[1], "index")) {
+        const int offset = 0, limit = 25;
+        const struct AddressBookIndexQuery page = {
+            .offset = &offset, .limit = &limit, .display = "all",
+            .fields = "address_id,address_alias", .query = argc == 3 ? argv[2] : NULL
+        };
+        result = get_address_book_index_v5(&page);
+    }
     else if (argc == 3 && !strcmp(argv[1], "job"))
         result = get_address_job_result_v5(argv[2]);
     else if (argc >= 2 && argc <= 4 && !strcmp(argv[1], "clusters"))
@@ -27,6 +37,7 @@ int main(int argc, char **argv)
 
     if (result == ERR_PARAM)
         fputs("Usage: AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n"
+              "       AddressBookReads depots | index [SEARCH] (first 25 addresses)\n"
               "       AddressBookReads batch-create CREATE_JSON | batch-update UPDATE_JSON\n"
               "Use a data array for creation, or address_ids and shared changes for updates.\n", stderr);
     else if (result)
