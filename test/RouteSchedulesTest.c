@@ -15,7 +15,7 @@ static size_t count;
 static struct curl_slist *headers;
 static curl_write_callback writer;
 static void *writer_data;
-static int calls, failed, expect_accept;
+static int calls, failed, expect_accept, forbid_accept;
 static int expect_bearer, compare_json;
 static long http_status;
 
@@ -31,6 +31,7 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
         case CURLOPT_POSTFIELDS: body = va_arg(args, const char *); break;
         case CURLOPT_HTTPHEADER: headers = va_arg(args, struct curl_slist *); break;
         case CURLOPT_MIMEPOST: failed = 1; break;
+        case CURLOPT_FOLLOWLOCATION: if (va_arg(args, long) && expect_bearer) failed = 1; break;
         case CURLOPT_WRITEFUNCTION: writer = va_arg(args, curl_write_callback); break;
         case CURLOPT_WRITEDATA: writer_data = va_arg(args, void *); break;
         default: break;
@@ -64,11 +65,15 @@ static int url_matches(void)
 CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
 {
     (void)handle;
-    if (info != CURLINFO_RESPONSE_CODE)
-        return CURLE_UNKNOWN_OPTION;
     va_list args;
     va_start(args, info);
-    *va_arg(args, long *) = http_status;
+    switch (info) {
+        case CURLINFO_RESPONSE_CODE: *va_arg(args, long *) = http_status; break;
+        case CURLINFO_REDIRECT_URL:
+            *va_arg(args, char **) = http_status == 303 && calls == 1 ? "https://example.invalid/redirect" : NULL;
+            break;
+        default: va_end(args); return CURLE_UNKNOWN_OPTION;
+    }
     va_end(args);
     return CURLE_OK;
 }
@@ -109,6 +114,8 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         failed = 1;
     if (expect_accept && (!accept || !accept->data || strcmp(accept->data, "Accept: application/json") || accept->next))
         failed = 1;
+    if (forbid_accept && accept)
+        failed = 1;
     size_t bytes = strlen(reply);
     if (writer((char *)reply, 1, bytes, writer_data) != bytes) failed = 1;
     return CURLE_OK;
@@ -125,7 +132,7 @@ static void expect(const char *path, const char *http_method, const char *const 
     reply = response;
     url = body = NULL;
     verb = "GET";
-    calls = failed = expect_accept = 0;
+    calls = failed = expect_accept = forbid_accept = 0;
     expect_bearer = compare_json = 0;
     http_status = 200;
     writer = NULL;
@@ -236,6 +243,80 @@ done:
     return result;
 }
 
+static void expect_bearer_schedule(const char *path, const char *method_name, const char *json,
+                                   const char *response, long code)
+{
+    expect_write(path, method_name, NULL, 0, json, response);
+    expect_bearer = 1;
+    http_status = code;
+}
+
+static int check_schedule_copies_and_replacement(void)
+{
+    int result = 0;
+    const char *const key[] = {"api_key=demo%26key"};
+    const char copies_path[] = BASE "/scheduled-routes/get-copies";
+    const char replace_path[] = BASE "/route-schedules/replace/r%20%2F%2B%3F";
+    const char route_id[] = "r /+?";
+    const char php_copies[] = "{ \"route_id\":\"r /+?\", \"schedule_uid\":\"weekday\", \"route_date\":\"2027-01-07\" }\n";
+    const char net_copies[] = "{ \"route_id\":\"r /+?\", \"schedule_id\":\"weekday\", \"route_date\":\"2027-01-07\" }\n";
+    const char replacement[] = "{ \"schedule_uid\":\"weekday\", \"member_id\":4294967300, \"schedule_blacklist\":[],"
+                               " \"schedule\":[{\"enabled\":false}], \"timezone\":\"UTC\" }\n";
+    const char copies[] = "{\"parent_route_id\":\"r /+?\",\"scheduled_routes\":[{\"schedule_uid\":\"weekday\","
+                          "\"child_route_id\":\"copy-2\",\"route_date\":\"2027-01-07\"}]}";
+    const char wrapped[] = "{\"data\":[{\"route_id\":\"r /+?\",\"schedule_uid\":\"weekday\"}]}";
+    const char direct[] = "{\"route_id\":\"r /+?\",\"schedule_uid\":\"weekday\"}";
+    json_object *field = NULL, *value = NULL;
+
+    expect(copies_path, "POST", key, COUNT(key), php_copies, copies);
+    forbid_accept = 1;
+    CHECK(get_scheduled_route_copies(php_copies) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "parent_route_id", &field) && !strcmp(json_object_get_string(field), route_id));
+    expect_write(replace_path, "PUT", key, COUNT(key), replacement, wrapped);
+    CHECK(replace_route_schedule(route_id, replacement) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &field) && json_object_array_length(field) == 1);
+
+    expect_bearer_schedule(copies_path, "POST", net_copies, copies, 200);
+    CHECK(get_scheduled_route_copies_bearer_v5(net_copies) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "scheduled_routes", &field) &&
+          json_object_is_type(field, json_type_array) && json_object_array_length(field) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(field, 0), "child_route_id", &value) &&
+          !strcmp(json_object_get_string(value), "copy-2"));
+    expect_bearer_schedule(replace_path, "PUT", replacement, wrapped, 200);
+    CHECK(replace_route_schedule_bearer_v5(route_id, replacement) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &field) &&
+          json_object_object_get_ex(json_object_array_get_idx(field, 0), "schedule_uid", &value) &&
+          !strcmp(json_object_get_string(value), "weekday"));
+    expect_bearer_schedule(replace_path, "PUT", replacement, direct, 200);
+    CHECK(replace_route_schedule_bearer_v5(route_id, replacement) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "route_id", &field) && !strcmp(json_object_get_string(field), route_id));
+    expect_bearer_schedule(copies_path, "POST", "{}", "{}", 200);
+    CHECK(get_scheduled_route_copies_bearer_v5("{}") == 0 && matched());
+
+    expect_bearer_schedule(replace_path, "PUT", replacement, "{}", 303);
+    CHECK(replace_route_schedule_bearer_v5(route_id, replacement) == ERR_CURL_RESP &&
+          calls == 1 && !failed && !headers && !getJSONResponse());
+    expect_bearer_schedule(copies_path, "POST", net_copies, copies, 201);
+    CHECK(get_scheduled_route_copies_bearer_v5(net_copies) == ERR_CURL_RESP && calls == 1 && !failed && !headers && !getJSONResponse());
+    expect_bearer_schedule(copies_path, "POST", net_copies, "{\"scheduled_routes\":{}}", 200);
+    CHECK(get_scheduled_route_copies_bearer_v5(net_copies) == ERR_JSON && calls == 1 && !failed && !headers && !getJSONResponse());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), reply));
+    expect_bearer_schedule(replace_path, "PUT", replacement, "{\"data\":{}}", 200);
+    CHECK(replace_route_schedule_bearer_v5(route_id, replacement) == ERR_JSON && calls == 1 && !failed && !headers && !getJSONResponse());
+    expect_bearer_schedule(copies_path, "POST", net_copies, "{} trailing", 200);
+    CHECK(get_scheduled_route_copies_bearer_v5(net_copies) == ERR_JSON && calls == 1 && !failed && !headers && !getJSONResponse());
+    expect_bearer_schedule(copies_path, "POST", net_copies, copies, 200);
+    CHECK(get_scheduled_route_copies_bearer_v5(net_copies) == 0 && matched() && !getErrorCode());
+
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(get_scheduled_route_copies_bearer_v5(NULL) == ERR_PARAM && get_scheduled_route_copies_bearer_v5("[]") == ERR_PARAM);
+    CHECK(get_scheduled_route_copies_bearer_v5("{\"schedule_id\":7}") == ERR_PARAM);
+    CHECK(replace_route_schedule_bearer_v5("..", replacement) == ERR_PARAM &&
+          replace_route_schedule_bearer_v5(route_id, "{} trailing") == ERR_PARAM && !calls);
+done:
+    return result;
+}
+
 int main(void)
 {
     const char key_field[] = "api_key=demo%26key";
@@ -262,10 +343,13 @@ int main(void)
     expect(NULL, NULL, NULL, 0, NULL, NULL);
     CHECK(create_route_breaks_v5(ROUTE_BREAK_QUERY_KEY, empty_breaks) == ERR_PARAM);
     CHECK(create_route_breaks_v5(ROUTE_BREAK_BEARER, empty_breaks) == ERR_PARAM && !calls);
+    CHECK(get_scheduled_route_copies_bearer_v5("{}") == ERR_PARAM &&
+          replace_route_schedule_bearer_v5("route", "{}") == ERR_PARAM && !calls);
     cleanUp();
     init(key, 0);
     CHECK(check_route_breaks(ROUTE_BREAK_QUERY_KEY) == 0);
     CHECK(check_route_breaks(ROUTE_BREAK_BEARER) == 0);
+    CHECK(check_schedule_copies_and_replacement() == 0);
     expect(CALENDAR, "GET", full, COUNT(full), NULL, calendar_reply);
     CHECK(get_schedule_calendar(&q) == 0 && matched());
     q.member_id = NULL;

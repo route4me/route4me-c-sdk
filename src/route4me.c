@@ -1011,6 +1011,91 @@ int replace_route_schedule(const char *route_id, const char *json_body)
                                     route_id, "?", json_body);
 }
 
+static bool optional_schedule_field(const json_object *record, const char *name, enum json_type type)
+{
+    json_object *field = NULL;
+    return !json_object_object_get_ex(record, name, &field) || json_object_is_type(field, type);
+}
+
+static bool valid_schedule_record(const json_object *record, bool copy)
+{
+    if (!json_object_is_type(record, json_type_object) || !optional_schedule_field(record, "schedule_uid", json_type_string))
+        return false;
+    if (copy)
+        return optional_schedule_field(record, "child_route_id", json_type_string) &&
+               optional_schedule_field(record, "route_date", json_type_string);
+    return optional_schedule_field(record, "route_id", json_type_string) &&
+           optional_schedule_field(record, "route_name", json_type_string) &&
+           optional_schedule_field(record, "member_id", json_type_int) &&
+           optional_schedule_field(record, "vehicle_id", json_type_string) &&
+           optional_schedule_field(record, "schedule", json_type_object);
+}
+
+static bool valid_bearer_schedule_reply(const json_object *reply, bool copies)
+{
+    if (!json_object_is_type(reply, json_type_object))
+        return false;
+    if (copies && !optional_schedule_field(reply, "parent_route_id", json_type_string))
+        return false;
+    json_object *items = NULL;
+    if (!json_object_object_get_ex(reply, copies ? "scheduled_routes" : "data", &items))
+        return copies || valid_schedule_record(reply, false);
+    if (!json_object_is_type(items, json_type_array))
+        return false;
+    size_t count = json_object_array_length(items);
+    for (size_t i = 0; i < count; ++i) {
+        if (!valid_schedule_record(json_object_array_get_idx(items, i), copies))
+            return false;
+    }
+    return true;
+}
+
+static int bearer_schedule_request(enum ReqType method, const char *url, const char *body)
+{
+    int result = bearer_request_format(method, url, body, true, STRICT_200_JSON);
+    if (result || valid_bearer_schedule_reply(getJSONResponse(), method == REQ_POST))
+        return result;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char *message = "Unexpected recurring schedule response";
+    setCurrentResponse(ERR_JSON, message, strlen(message));
+    return ERR_JSON;
+}
+
+int get_scheduled_route_copies_bearer_v5(const char *json_query)
+{
+    json_object *query;
+    int result = parse_object_body(json_query, &query);
+    if (result)
+        return result;
+    bool valid = optional_schedule_field(query, "route_id", json_type_string) &&
+                 optional_schedule_field(query, "schedule_id", json_type_string) &&
+                 optional_schedule_field(query, "route_date", json_type_string);
+    json_object_put(query);
+    if (!valid)
+        return ERR_PARAM;
+    return bearer_schedule_request(REQ_POST, RECURRING_ROUTES_URL "/scheduled-routes/get-copies", json_query);
+}
+
+int replace_route_schedule_bearer_v5(const char *route_id, const char *json_body)
+{
+    if (!valid_path_id(route_id))
+        return ERR_PARAM;
+    int result = validate_object_body(json_body, NULL);
+    if (result)
+        return result;
+    char *id = curl_easy_escape(curl, route_id, 0);
+    if (!id)
+        return ERR_CURL;
+    char *url = curl_maprintf(RECURRING_ROUTES_URL "/route-schedules/replace/%s", id);
+    curl_free(id);
+    if (!url)
+        return ERR_CURL;
+    result = bearer_schedule_request(REQ_PUT, url, json_body);
+    curl_free(url);
+    return result;
+}
+
 int get_route_q(int offset, int limit)
 {
     json_object* props = json_object_new_object();
