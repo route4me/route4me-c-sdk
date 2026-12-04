@@ -15,6 +15,7 @@ static int write_failed;
 static int redirect_leg, refuse_resize, resize_requests;
 static CURLcode redirect_result;
 static const char final_body[] = "{\"sequence\":41}";
+static const char *legacy_body;
 
 void __real_free(void *pointer);
 void *__real_malloc(size_t);
@@ -54,6 +55,12 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
 CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
+    if (legacy_body) {
+        size_t length = strlen(legacy_body);
+        if (!write_response || write_response((char *)legacy_body, 1, length, response_data) != length)
+            write_failed = 1;
+        return CURLE_OK;
+    }
     if (redirect_leg == 1 || redirect_leg == 2) {
         static char first[128 * 1024];
         const char *body = final_body;
@@ -205,6 +212,26 @@ int main(void)
     retained = NULL;
     CHECK(released[1] == 1 && transfers == 4);
     CHECK(status_reads == 0);
+
+    init(key, 0);
+    initialized = 1;
+    legacy_body = "\t{\"sequence\":7}";
+    CHECK(get_route_path_points("offline", "Points") == 0 && !strcmp(getRawResponse(), legacy_body));
+    CHECK(has_sequence(getJSONResponse(), 7));
+    retained = json_object_get(getJSONResponse());
+    legacy_body = json_object_to_json_string(retained);
+    CHECK(get_route_path_points("offline", "Points") == ERR_JSON && has_sequence(getJSONResponse(), 7));
+    CHECK(!strcmp(getRawResponse(), legacy_body));
+    legacy_body = "\n[1] trailing";
+    CHECK(get_route_path_points("offline", "Points") == 0 && !strcmp(getRawResponse(), legacy_body));
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array));
+    legacy_body = "true";
+    CHECK(get_route_path_points("offline", "Points") == ERR_JSON && json_object_get_boolean(getJSONResponse()));
+    legacy_body = " broken";
+    CHECK(get_route_path_points("offline", "Points") == ERR_JSON && !getJSONResponse() && !write_failed);
+    cleanUp();
+    initialized = 0;
+    CHECK(!getRawResponse() && !getJSONResponse() && has_sequence(retained, 7));
 
 done:
     if (initialized)
