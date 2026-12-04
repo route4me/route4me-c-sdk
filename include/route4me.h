@@ -1144,6 +1144,10 @@ struct AddressBookLocationQuery {
  * fields, text and range filters. Pass NULL for the unfiltered list. */
 int get_address_book_locations_v4(const struct AddressBookLocationQuery *query);
 
+/** Create one V5 address book contact. Supply the contact fields as a JSON
+ * object and read the created contact with the standard response accessors. */
+int add_address_book_contact_v5(const char *json_body);
+
 /** Create V5 address book contacts. Supply a JSON object with a data array
  * containing one object per contact. */
 int batch_create_address_book_contacts_v5(const char *json_body);

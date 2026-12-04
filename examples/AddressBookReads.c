@@ -65,6 +65,8 @@ int main(int argc, char **argv)
         result = get_address_clusters_v5(argc >= 3 ? argv[2] : NULL, argc == 4 ? argv[3] : NULL);
     else if (argc == 3 && !strcmp(argv[1], "clusters-json"))
         result = query_address_clusters_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "add-address"))
+        result = add_address_book_contact_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "batch-create"))
         result = batch_create_address_book_contacts_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "batch-update"))
@@ -85,10 +87,10 @@ int main(int argc, char **argv)
               "       AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n"
               "       AddressBookReads depots | index [SEARCH] (first 25 addresses)\n"
               "       AddressBookReads page [SEARCH] | search-index JSON | search-page JSON | by-ids JSON\n"
-              "       AddressBookReads batch-create CREATE_JSON | batch-update UPDATE_JSON\n"
+              "       AddressBookReads add-address CONTACT_JSON | batch-create CREATE_JSON | batch-update UPDATE_JSON\n"
               "       AddressBookReads add-for-member-v4 MEMBER_ID JSON | update-address ADDRESS_ID JSON | remove-by-areas JSON\n"
               "       AddressBookReads export-by-area-ids JSON | export-by-areas JSON\n"
-              "Use a data array for creation, or address_ids and shared changes for updates.\n", stderr);
+              "For batch creation use a data array. For batch updates use address_ids and shared changes.\n", stderr);
     else if (result)
         fprintf(stderr, "Address book request failed (SDK error %d).\n", result);
     else if (getRawResponse())

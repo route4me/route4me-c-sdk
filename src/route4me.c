@@ -2704,6 +2704,11 @@ static int address_book_json(enum ReqType method, const char *endpoint, const ch
     return result;
 }
 
+int add_address_book_contact_v5(const char *json_body)
+{
+    return address_book_json(REQ_POST, V5_ADDRESSES_URL, json_body);
+}
+
 int update_address_book_contact_v5(int64_t address_id, const char *json_body)
 {
     if (address_id <= 0)
