@@ -35,6 +35,11 @@ int main(int argc, char **argv)
         result = get_vehicle_job_result(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "state"))
         result = get_vehicles_by_state(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "locations")) {
+        json_object *ids = json_tokener_parse(argv[2]);
+        result = get_vehicle_locations_v5(ids);
+        json_object_put(ids);
+    }
     else if (argc == 2 && !strcmp(argv[1], "page"))
         result = get_paginated_vehicles(NULL);
     else if (argc == 4 && !strcmp(argv[1], "page") &&
@@ -42,7 +47,8 @@ int main(int argc, char **argv)
         result = get_paginated_vehicles(&query);
 
     if (result == ERR_PARAM)
-        fputs("Usage: VehicleReads status JOB_ID | result JOB_ID | state STATE | page [PAGE PER_PAGE]\n", stderr);
+        fputs("Usage: VehicleReads status JOB_ID | result JOB_ID | state STATE | page [PAGE PER_PAGE]\n"
+              "       VehicleReads locations '[\"VEHICLE_ID_1\",\"VEHICLE_ID_2\"]'\n", stderr);
     else if (result)
         fprintf(stderr, "Vehicle request failed (SDK error %d).\n", result);
     else if (getRawResponse())
