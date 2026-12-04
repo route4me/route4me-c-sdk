@@ -80,6 +80,9 @@ TARGET_LINK_LIBRARIES(MergeRoutes route4me)
 ADD_EXECUTABLE(RouteStatusV5 RouteStatusV5.c)
 TARGET_LINK_LIBRARIES(RouteStatusV5 route4me)
 
+ADD_EXECUTABLE(DriverReviews DriverReviews.c)
+TARGET_LINK_LIBRARIES(DriverReviews route4me)
+
 ADD_EXECUTABLE(AddRouteNotes AddRouteNotes.c)
 TARGET_LINK_LIBRARIES(AddRouteNotes route4me)
 
