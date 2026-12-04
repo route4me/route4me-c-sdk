@@ -1769,6 +1769,83 @@ int authenticate_user(const struct Member *pMember)
     return result;
 }
 
+static bool add_registration_field(curl_mime *form, struct byte_buffer *body,
+                                   const char *name, const char *value)
+{
+    if (form) {
+        curl_mimepart *part = curl_mime_addpart(form);
+        return part && curl_mime_name(part, name) == CURLE_OK &&
+               curl_mime_data(part, value, CURL_ZERO_TERMINATED) == CURLE_OK;
+    }
+
+    char *escaped = curl_easy_escape(curl, value, 0);
+    if (!escaped)
+        return false;
+    /* Form encoders represent spaces with '+' and literal plus signs with "%2B". */
+    char *dst = escaped;
+    for (const char *src = escaped; *src; ++src) {
+        if (strncmp(src, "%20", 3) == 0) {
+            *dst++ = '+';
+            src += 2;
+        } else {
+            *dst++ = *src;
+        }
+    }
+    *dst = '\0';
+    bool added = (!body->size || append_text(body, "&")) && append_text(body, name) &&
+                 append_text(body, "=") && append_text(body, escaped);
+    curl_free(escaped);
+    return added;
+}
+
+int register_account(enum AccountRegistrationEncoding encoding, const char *plan,
+                     const int *member_type, int accept_terms, const json_object *fields)
+{
+    static const char endpoint[] = "https://api.route4me.com/actions/register_action.php";
+    bool multipart = encoding == REGISTRATION_MULTIPART;
+    if ((!multipart && encoding != REGISTRATION_URLENCODED) || str_empty(plan) ||
+        (multipart && member_type) || (accept_terms != 0 && accept_terms != 1) ||
+        !json_object_is_type(fields, json_type_object) || !json_object_object_length(fields))
+        return ERR_PARAM;
+
+    char *url = curl_maprintf("%s", endpoint);
+    char selector[32];
+    if (member_type)
+        snprintf(selector, sizeof(selector), "%d", *member_type);
+    curl_mime *form = NULL;
+    struct byte_buffer body = {0};
+    int result = ERR_CURL;
+    if (!url || !append_query_filter(&url, "plan", plan) ||
+        !append_query_filter(&url, "member_type", member_type ? selector : NULL) ||
+        (!multipart && *m_key && !append_query_filter(&url, "api_key", m_key)))
+        goto done;
+    if (multipart && !(form = curl_mime_init(curl)))
+        goto done;
+    if (!add_registration_field(form, &body, "chkTerms", accept_terms ? "1" : "0"))
+        goto done;
+
+    json_object_object_foreach(fields, name, value) {
+        if (!*name || !strcmp(name, "chkTerms") ||
+            name[strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")] ||
+            !json_object_is_type(value, json_type_string) ||
+            strlen(json_object_get_string(value)) != (size_t)json_object_get_string_len(value)) {
+            result = ERR_PARAM;
+            goto done;
+        }
+        if (!add_registration_field(form, &body, name, json_object_get_string(value)))
+            goto done;
+    }
+    /* libcurl sets the URL-encoded content type for POSTFIELDS and the boundary for MIMEPOST. */
+    result = transfer_request(REQ_POST, url, body.memory, form, NULL, JSON_OR_TEXT);
+    if (form)
+        curl_easy_setopt(curl, CURLOPT_MIMEPOST, (curl_mime *)NULL);
+done:
+    curl_mime_free(form);
+    free(body.memory);
+    curl_free(url);
+    return result;
+}
+
 int modify_user(const char *data, enum ReqType req)
 {
     json_object* props = json_object_new_object();
