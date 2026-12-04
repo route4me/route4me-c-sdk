@@ -379,6 +379,25 @@ int main(void)
           json_object_is_type(data, json_type_string) && !strcmp(json_object_get_string(data), "Depot"));
     expect_json(single_url, "POST", contact, "{} trailing");
     CHECK(add_address_book_contact_v5(contact) == ERR_JSON && matched() && !getJSONResponse() && !headers);
+
+    const char facility_url[] = "https://wh.route4me.com/modules/api/v5.0/facilities?api_key=off%26line";
+    const char facility[] = "{ \"facility_alias\":\"East\", \"address\":\"1 Main St\","
+        " \"coordinates\":{\"lat\":1.25,\"lng\":-2.5}, \"facility_types\":[{\"facility_type_id\":3,\"is_default\":true}] }\n";
+    expect_json(facility_url, "POST", facility, "{\"facility_id\":\"f-7\",\"facility_alias\":\"East\"}");
+    CHECK(create_facility_v5(facility) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "facility_id", &data) &&
+          json_object_is_type(data, json_type_string) && !strcmp(json_object_get_string(data), "f-7"));
+    const char type_url[] = "https://wh.route4me.com/modules/api/v5.0/address-book/locations/types?api_key=off%26line";
+    const char location_type[] = "{ \"name\":\"Gate\", \"description\":\"Receiving & dispatch\","
+        " \"is_parent_type\":false, \"is_child_type\":true }\n";
+    expect_json(type_url, "POST", location_type, "{\"location_type_id\":\"t-2\",\"is_parent_type\":false}");
+    CHECK(create_location_type_v5(location_type) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "location_type_id", &data) &&
+          json_object_is_type(data, json_type_string) && !strcmp(json_object_get_string(data), "t-2"));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "is_parent_type", &data) &&
+          json_object_is_type(data, json_type_boolean) && !json_object_get_boolean(data));
+    expect_json(type_url, "POST", location_type, "{} trailing");
+    CHECK(create_location_type_v5(location_type) == ERR_JSON && matched() && !getJSONResponse() && !headers);
     expect(member_url, NULL, "POST", contact, saved);
     CHECK(add_address_book_contact_for_member_v4(INT64_C(4294967301), contact) == 0 && matched() && !headers);
     CHECK(json_object_object_get_ex(getJSONResponse(), "address_id", &data) && json_object_get_int64(data) == INT64_C(4294967301));
@@ -400,6 +419,8 @@ int main(void)
     CHECK(add_address_book_contact_for_member_v4(0, contact) == ERR_PARAM &&
           add_address_book_contact_for_member_v4(1, NULL) == ERR_PARAM && add_address_book_contact_for_member_v4(1, "") == ERR_PARAM);
     CHECK(add_address_book_contact_v5(NULL) == ERR_PARAM && add_address_book_contact_v5("") == ERR_PARAM);
+    CHECK(create_facility_v5(NULL) == ERR_PARAM && create_facility_v5("") == ERR_PARAM);
+    CHECK(create_location_type_v5(NULL) == ERR_PARAM && create_location_type_v5("") == ERR_PARAM);
     CHECK(update_address_book_contact_v5(-1, changes) == ERR_PARAM && update_address_book_contact_v5(1, "") == ERR_PARAM &&
           update_address_book_contact_v5(1, NULL) == ERR_PARAM);
     CHECK(remove_address_book_contacts_by_areas_v5(NULL) == ERR_PARAM && remove_address_book_contacts_by_areas_v5("") == ERR_PARAM);

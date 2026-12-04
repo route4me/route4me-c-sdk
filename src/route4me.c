@@ -2700,6 +2700,26 @@ int remove_territory(const char *id)
     return request(REQ_DELETE, TERRITORY_HOST, props, NULL, NULL);
 }
 
+static int request_v5_json_body(enum ReqType method, const char *endpoint, const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    char *url = url_with_api_key(endpoint, NULL, "?");
+    int result = request_json_url(method, url, json_body, STRICT_JSON, true);
+    curl_free(url);
+    return result;
+}
+
+int create_facility_v5(const char *json_body)
+{
+    return request_v5_json_body(REQ_POST, "https://wh.route4me.com/modules/api/v5.0/facilities", json_body);
+}
+
+int create_location_type_v5(const char *json_body)
+{
+    return request_v5_json_body(REQ_POST, "https://wh.route4me.com/modules/api/v5.0/address-book/locations/types", json_body);
+}
+
 /* ADDRESS BOOK */
 #define V5_ADDRESSES_URL "https://wh.route4me.com/modules/api/v5.0/address-book/addresses"
 
@@ -2717,19 +2737,9 @@ int batch_update_address_book_contacts_v5(const char *json_body)
     return request_with_api_key(REQ_PUT, V5_ADDRESSES_URL "/batch-update", NULL, "?", json_body);
 }
 
-static int address_book_json(enum ReqType method, const char *endpoint, const char *json_body)
-{
-    if (str_empty(json_body))
-        return ERR_PARAM;
-    char *url = url_with_api_key(endpoint, NULL, "?");
-    int result = request_json_url(method, url, json_body, STRICT_JSON, true);
-    curl_free(url);
-    return result;
-}
-
 int add_address_book_contact_v5(const char *json_body)
 {
-    return address_book_json(REQ_POST, V5_ADDRESSES_URL, json_body);
+    return request_v5_json_body(REQ_POST, V5_ADDRESSES_URL, json_body);
 }
 
 int update_address_book_contact_v5(int64_t address_id, const char *json_body)
@@ -2738,22 +2748,22 @@ int update_address_book_contact_v5(int64_t address_id, const char *json_body)
         return ERR_PARAM;
     char endpoint[sizeof(V5_ADDRESSES_URL "/") + sizeof(address_id) * CHAR_BIT];
     snprintf(endpoint, sizeof(endpoint), V5_ADDRESSES_URL "/%" PRId64, address_id);
-    return address_book_json(REQ_PUT, endpoint, json_body);
+    return request_v5_json_body(REQ_PUT, endpoint, json_body);
 }
 
 int remove_address_book_contacts_by_areas_v5(const char *json_body)
 {
-    return address_book_json(REQ_DELETE, V5_ADDRESSES_URL "/delete-by-areas", json_body);
+    return request_v5_json_body(REQ_DELETE, V5_ADDRESSES_URL "/delete-by-areas", json_body);
 }
 
 int export_address_book_by_area_ids_v5(const char *json_body)
 {
-    return address_book_json(REQ_POST, V5_ADDRESSES_URL "/export-by-area-ids", json_body);
+    return request_v5_json_body(REQ_POST, V5_ADDRESSES_URL "/export-by-area-ids", json_body);
 }
 
 int export_address_book_by_areas_v5(const char *json_body)
 {
-    return address_book_json(REQ_POST, V5_ADDRESSES_URL "/export-by-areas", json_body);
+    return request_v5_json_body(REQ_POST, V5_ADDRESSES_URL "/export-by-areas", json_body);
 }
 
 int get_address_book_depots_v5(void)
@@ -2807,17 +2817,17 @@ int get_address_book_page_v5(const struct AddressBookPageQuery *query)
 
 int search_address_book_index_v5(const char *json_body)
 {
-    return address_book_json(REQ_POST, V5_ADDRESSES_URL "/index/all", json_body);
+    return request_v5_json_body(REQ_POST, V5_ADDRESSES_URL "/index/all", json_body);
 }
 
 int search_address_book_page_v5(const char *json_body)
 {
-    return address_book_json(REQ_POST, V5_ADDRESSES_URL "/index/pagination", json_body);
+    return request_v5_json_body(REQ_POST, V5_ADDRESSES_URL "/index/pagination", json_body);
 }
 
 int get_address_book_contacts_by_ids_v5(const char *json_body)
 {
-    return address_book_json(REQ_POST, V5_ADDRESSES_URL "/show", json_body);
+    return request_v5_json_body(REQ_POST, V5_ADDRESSES_URL "/show", json_body);
 }
 
 int get_address_custom_fields_v5(void)

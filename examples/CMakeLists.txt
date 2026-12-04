@@ -218,6 +218,9 @@ TARGET_LINK_LIBRARIES(AddressBookGroups route4me)
 ADD_EXECUTABLE(AddressBookReads AddressBookReads.c)
 TARGET_LINK_LIBRARIES(AddressBookReads route4me)
 
+ADD_EXECUTABLE(LocationResources LocationResources.c)
+TARGET_LINK_LIBRARIES(LocationResources route4me)
+
 ADD_EXECUTABLE(RemoveAddressFromOptimization RemoveAddressFromOptimization.c)
 TARGET_LINK_LIBRARIES(RemoveAddressFromOptimization route4me)
 
