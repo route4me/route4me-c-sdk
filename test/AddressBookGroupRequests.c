@@ -81,8 +81,12 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         accept = headers ? headers->next : NULL;
         if (!headers || !headers->data || strcmp(headers->data, "Content-Type: application/json") || !body)
             mismatch = 1;
-        else if (!strcmp(expected_verb, "DELETE") ? !matches_delete_body() : strcmp(body, expected_body) != 0)
+        else if (!expect_json_accept && !strcmp(expected_verb, "DELETE")) {
+            if (!matches_delete_body())
+                mismatch = 1;
+        } else if (strcmp(body, expected_body) != 0) {
             mismatch = 1;
+        }
     } else if (body) {
         mismatch = 1;
     }
@@ -361,6 +365,34 @@ int main(void)
     CHECK(search_address_book_index_v5(NULL) == ERR_PARAM && search_address_book_index_v5("") == ERR_PARAM);
     CHECK(search_address_book_page_v5(NULL) == ERR_PARAM && search_address_book_page_v5("") == ERR_PARAM);
     CHECK(get_address_book_contacts_by_ids_v5(NULL) == ERR_PARAM && get_address_book_contacts_by_ids_v5("") == ERR_PARAM);
+    CHECK(transfers == 0);
+
+    const char member_url[] = "https://api.route4me.com/api.v4/address_book.php?member_id=4294967301&api_key=off%26line";
+    const char contact[] = "{ \"address_1\" : \"1 Main St\", \"address_alias\" : \"Depot\" }\n";
+    const char saved[] = "{\"address_id\":4294967301,\"address_alias\":\"Depot\"}";
+    expect(member_url, NULL, "POST", contact, saved);
+    CHECK(add_address_book_contact_for_member_v4(INT64_C(4294967301), contact) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "address_id", &data) && json_object_get_int64(data) == INT64_C(4294967301));
+    const char update_url[] = V5_ADDRESSES "/9223372036854775807?api_key=off%26line";
+    const char changes[] = "{ \"first_name\" : \"Alex\", \"service_time\" : 300 }\n";
+    expect_json(update_url, "PUT", changes, "{\"address_id\":9223372036854775807,\"service_time\":300}");
+    CHECK(update_address_book_contact_v5(INT64_MAX, changes) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "address_id", &data) && json_object_get_int64(data) == INT64_MAX);
+    const char delete_url[] = V5_ADDRESSES "/delete-by-areas?api_key=off%26line";
+    const char area_filter[] = "{ \"filter\" : {\"selected_areas\":[{\"type\":\"circle\",\"value\":{"
+        "\"center\":{\"lat\":1,\"lng\":2},\"distance\":3}}]} }\n";
+    expect_json(delete_url, "DELETE", area_filter, "{\"status\":false}");
+    CHECK(remove_address_book_contacts_by_areas_v5(area_filter) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &data) &&
+          json_object_is_type(data, json_type_boolean) && !json_object_get_boolean(data));
+    expect_json(delete_url, "DELETE", area_filter, "{} trailing");
+    CHECK(remove_address_book_contacts_by_areas_v5(area_filter) == ERR_JSON && matched() && !getJSONResponse() && !headers);
+    expect(NULL, NULL, NULL, NULL, NULL);
+    CHECK(add_address_book_contact_for_member_v4(0, contact) == ERR_PARAM &&
+          add_address_book_contact_for_member_v4(1, NULL) == ERR_PARAM && add_address_book_contact_for_member_v4(1, "") == ERR_PARAM);
+    CHECK(update_address_book_contact_v5(-1, changes) == ERR_PARAM && update_address_book_contact_v5(1, "") == ERR_PARAM &&
+          update_address_book_contact_v5(1, NULL) == ERR_PARAM);
+    CHECK(remove_address_book_contacts_by_areas_v5(NULL) == ERR_PARAM && remove_address_book_contacts_by_areas_v5("") == ERR_PARAM);
     CHECK(transfers == 0);
 done:
     json_object_put(invalid);
