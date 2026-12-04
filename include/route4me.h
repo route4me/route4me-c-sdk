@@ -754,6 +754,12 @@ int get_user_locations(void);
  */
 int verify_device_license(const char *device_id, const char *device_type, const char *format);
 
+/** Submit an application purchase for a user license. The caller owns the JSON
+ * object, which must contain member_id, session_guid, device_id, device_type,
+ * subscription_name, token, payload and format. Read the service's purchase
+ * outcome from getJSONResponse() or getRawResponse() for a text reply. */
+int purchase_user_license(json_object *purchase);
+
 /** Search user locations by a nonempty query, such as a name or member ID. */
 int search_user_locations(const char *query);
 
