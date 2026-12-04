@@ -306,7 +306,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         strcpy(current_response.m_err_msg, curl_easy_strerror(res));
         return ERR_CURL_RESP;
     }
-    if(method == REQ_PUT && format != ADDRESS_JOB_SUBMISSION && format != CUSTOMER_RESPONSE)
+    if(method == REQ_PUT && format != ADDRESS_JOB_SUBMISSION && format != CUSTOMER_RESPONSE && format != STRICT_2XX_JSON)
     {
         // if server responds with HTTP 303, we should use GET and CURLOPT_FOLLOWLOCATION does not help
         char *redirect_url = 0;
@@ -627,6 +627,25 @@ static const char *route_table_url(enum RouteDataTableSource source, const char 
         case ROUTE_DATA_TABLE_FALLBACK: return fallback;
         default: return NULL;
     }
+}
+
+static int validate_object_body(const char *body)
+{
+    if (str_empty(body))
+        return ERR_PARAM;
+    size_t length = strlen(body);
+    if (length >= INT_MAX)
+        return ERR_PARAM;
+    struct json_tokener *tokener = json_tokener_new();
+    if (!tokener)
+        return ERR_CURL;
+    json_tokener_set_flags(tokener, JSON_TOKENER_STRICT);
+    json_object *object = json_tokener_parse_ex(tokener, body, (int)length + 1);
+    bool valid = json_tokener_get_error(tokener) == json_tokener_success &&
+                 json_tokener_get_parse_end(tokener) >= length && json_object_is_type(object, json_type_object);
+    json_object_put(object);
+    json_tokener_free(tokener);
+    return valid ? 0 : ERR_PARAM;
 }
 
 static int bearer_request_format(enum ReqType method, const char *url, const char *body, bool accept_json,
@@ -3900,9 +3919,102 @@ int assign_optimization_profile_to_order_group_v5(const char *group_id, const ch
     return result;
 }
 
+#define FACILITIES_V5_URL "https://wh.route4me.com/modules/api/v5.0/facilities"
+
 int create_facility_v5(const char *json_body)
 {
-    return request_v5_json_body(REQ_POST, "https://wh.route4me.com/modules/api/v5.0/facilities", json_body);
+    return request_v5_json_body(REQ_POST, FACILITIES_V5_URL, json_body);
+}
+
+static int facility_request(enum ReqType method, const char *url, const char *body)
+{
+    int result = bearer_request_format(method, url, body, true, STRICT_2XX_JSON);
+    if (result)
+        return result;
+    enum json_type expected = method == REQ_DELETE ? json_type_array : json_type_object;
+    if (!json_object_is_type(getJSONResponse(), expected)) {
+        json_object_put(current_response.m_json_resp);
+        current_response.m_json_resp = NULL;
+        const char *message = method == REQ_DELETE ? "Expected an array of facilities" : "Expected a facility response object";
+        setCurrentResponse(ERR_JSON, message, strlen(message));
+        return ERR_JSON;
+    }
+    return 0;
+}
+
+int list_facilities_v5(const struct FacilityListQuery *query)
+{
+    if (!query)
+        return facility_request(REQ_GET, FACILITIES_V5_URL, NULL);
+    char *url = curl_maprintf("%s", FACILITIES_V5_URL);
+    if (!url)
+        return ERR_CURL;
+    const struct { const char *name; const int *value; } numbers[] = {
+        {"page", query->page}, {"per_page", query->per_page}, {"status", query->status},
+        {"facility_type_id", query->facility_type_id}
+    };
+    int result = ERR_CURL;
+    for (size_t i = 0; i < sizeof(numbers) / sizeof(numbers[0]); ++i) {
+        if (numbers[i].value) {
+            char number[sizeof(int) * CHAR_BIT + 1];
+            snprintf(number, sizeof(number), "%d", *numbers[i].value);
+            if (!append_query_filter(&url, numbers[i].name, number))
+                goto done;
+        }
+    }
+    if (append_query_filter(&url, "search_query", query->search_query))
+        result = facility_request(REQ_GET, url, NULL);
+done:
+    curl_free(url);
+    return result;
+}
+
+static int facility_item_request(enum ReqType method, const char *facility_id, const char *body)
+{
+    if (!valid_path_id(facility_id) || !facility_id[strspn(facility_id, " \t\r\n\v\f")])
+        return ERR_PARAM;
+    char *id = curl_easy_escape(curl, facility_id, 0);
+    if (!id)
+        return ERR_CURL;
+    char *url = curl_maprintf(FACILITIES_V5_URL "/%s", id);
+    curl_free(id);
+    if (!url)
+        return ERR_CURL;
+    int result = facility_request(method, url, body);
+    curl_free(url);
+    return result;
+}
+
+int get_facility_v5(const char *facility_id)
+{
+    return facility_item_request(REQ_GET, facility_id, NULL);
+}
+
+int update_facility_v5(const char *facility_id, const char *json_body)
+{
+    int result = validate_object_body(json_body);
+    if (result)
+        return result;
+    return facility_item_request(REQ_PUT, facility_id, json_body);
+}
+
+int delete_facility_v5(const char *facility_id)
+{
+    return facility_item_request(REQ_DELETE, facility_id, "{}");
+}
+
+int list_facility_types_v5(void)
+{
+    return facility_request(REQ_GET, FACILITIES_V5_URL "/types", NULL);
+}
+
+int get_facility_type_v5(int type_id)
+{
+    if (type_id <= 0)
+        return ERR_PARAM;
+    char url[sizeof(FACILITIES_V5_URL "/types/") + sizeof(int) * CHAR_BIT];
+    snprintf(url, sizeof(url), FACILITIES_V5_URL "/types/%d", type_id);
+    return facility_request(REQ_GET, url, NULL);
 }
 
 int create_location_type_v5(const char *json_body)
@@ -4528,25 +4640,6 @@ int list_customers_v5(const char *json_body)
     return route_bearer_request(REQ_POST, CUSTOMERS_V5_URL "/list", json_body, true);
 }
 
-static int validate_customer_body(const char *body)
-{
-    if (str_empty(body))
-        return ERR_PARAM;
-    size_t length = strlen(body);
-    if (length >= INT_MAX)
-        return ERR_PARAM;
-    struct json_tokener *tokener = json_tokener_new();
-    if (!tokener)
-        return ERR_CURL;
-    json_tokener_set_flags(tokener, JSON_TOKENER_STRICT);
-    json_object *object = json_tokener_parse_ex(tokener, body, (int)length + 1);
-    bool valid = json_tokener_get_error(tokener) == json_tokener_success &&
-                 json_tokener_get_parse_end(tokener) >= length && json_object_is_type(object, json_type_object);
-    json_object_put(object);
-    json_tokener_free(tokener);
-    return valid ? 0 : ERR_PARAM;
-}
-
 static int customer_item_request(enum ReqType method, const char *customer_id, const char *body)
 {
     if (!valid_path_id(customer_id))
@@ -4566,7 +4659,7 @@ static int customer_item_request(enum ReqType method, const char *customer_id, c
 
 int create_customer_v5(const char *json_body)
 {
-    int result = validate_customer_body(json_body);
+    int result = validate_object_body(json_body);
     if (result)
         return result;
     return bearer_request_format(REQ_POST, CUSTOMERS_V5_URL, json_body, true, CUSTOMER_RESPONSE);
@@ -4579,7 +4672,7 @@ int get_customer_v5(const char *customer_id)
 
 int update_customer_v5(const char *customer_id, const char *json_body)
 {
-    int result = validate_customer_body(json_body);
+    int result = validate_object_body(json_body);
     if (result)
         return result;
     return customer_item_request(REQ_PUT, customer_id, json_body);

@@ -9,6 +9,7 @@
 #define V5_ADDRESSES "https://wh.route4me.com/modules/api/v5.0/address-book/addresses"
 #define CLUSTERS V5_ADDRESSES "/index/clustering"
 #define CUSTOMERS "https://wh.route4me.com/modules/api/v5.0/customers"
+#define FACILITIES "https://wh.route4me.com/modules/api/v5.0/facilities"
 #define INDEX V5_ADDRESSES "/index/all?api_key=off%26line"
 #define KEY "api_key=offline"
 
@@ -49,8 +50,8 @@ static void expect_json(const char *endpoint, const char *method, const char *pa
     expect_json_accept = 1;
 }
 
-static void expect_customer(const char *endpoint, const char *method, const char *payload,
-                            const char *response, long status)
+static void expect_bearer_json(const char *endpoint, const char *method, const char *payload,
+                               const char *response, long status)
 {
     expect_json(endpoint, method, payload, response);
     expect_bearer = 1;
@@ -156,6 +157,71 @@ static int matched(void)
     result = 1; goto done; \
 } } while (0)
 
+static int check_facility_resources(void)
+{
+    int result = 0;
+    int page = 2, per_page = 7, status = 1, type_id = 13, zero = 0;
+    struct FacilityListQuery query = {.page = &page, .per_page = &per_page, .status = &status,
+                                      .facility_type_id = &type_id, .search_query = "North /&+"};
+    const char page_url[] = FACILITIES "?page=2&per_page=7&status=1&facility_type_id=13&search_query=North%20%2F%26%2B";
+    const char list[] = "{\"data\":[{\"facility_id\":\"depot /&\"}],\"current_page\":2,\"total\":8}";
+    const char item_url[] = FACILITIES "/depot%20%2F%26";
+    const char item[] = "{\"facility_id\":\"depot /&\",\"facility_alias\":\"North\"}";
+    const char update[] = "{ \"facility_alias\" : \"North & West\" }\n";
+    json_object *field = NULL;
+
+    expect_bearer_json(page_url, "GET", NULL, list, 200);
+    CHECK(list_facilities_v5(&query) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &field) && json_object_array_length(field) == 1);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "total", &field) && json_object_get_int(field) == 8);
+    query = (struct FacilityListQuery){.status = &zero, .search_query = ""};
+    expect_bearer_json(FACILITIES "?status=0&search_query=", "GET", NULL, "{\"data\":[]}", 200);
+    CHECK(list_facilities_v5(&query) == 0 && matched() && !headers);
+    expect_bearer_json(FACILITIES, "GET", NULL, "{\"data\":[]}", 200);
+    CHECK(list_facilities_v5(NULL) == 0 && matched() && !headers);
+
+    expect_bearer_json(item_url, "GET", NULL, item, 200);
+    CHECK(get_facility_v5("depot /&") == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "facility_id", &field) &&
+          !strcmp(json_object_get_string(field), "depot /&"));
+    expect_bearer_json(FACILITIES "/types", "GET", NULL, "{\"data\":[{\"facility_type_id\":13}]}", 200);
+    CHECK(list_facility_types_v5() == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &field) && json_object_array_length(field) == 1);
+    expect_bearer_json(FACILITIES "/types/13", "GET", NULL, "{\"facility_type_id\":13}", 200);
+    CHECK(get_facility_type_v5(13) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "facility_type_id", &field) && json_object_get_int(field) == 13);
+    expect_bearer_json(item_url, "PUT", update, item, 200);
+    CHECK(update_facility_v5("depot /&", update) == 0 && matched() && !headers);
+    expect_bearer_json(item_url, "DELETE", "{}", "[]", 200);
+    CHECK(delete_facility_v5("depot /&") == 0 && matched() && !headers);
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array) && !json_object_array_length(getJSONResponse()));
+
+    expect_bearer_json(item_url, "PUT", update, "{}", 303);
+    redirect_url = "https://example.invalid/unused";
+    CHECK(update_facility_v5("depot /&", update) == ERR_CURL_RESP && transfers == 1 && !mismatch && !headers);
+    expect_bearer_json(item_url, "GET", NULL, "{}", 404);
+    CHECK(get_facility_v5("depot /&") == ERR_CURL_RESP && transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    expect_bearer_json(FACILITIES "/types", "GET", NULL, "{} trailing", 200);
+    CHECK(list_facility_types_v5() == ERR_JSON && matched() && !headers && !getJSONResponse());
+    expect_bearer_json(item_url, "DELETE", "{}", "", 204);
+    CHECK(delete_facility_v5("depot /&") == ERR_JSON && transfers == 1 && !mismatch && !headers);
+    expect_bearer_json(item_url, "DELETE", "{}", "{}", 200);
+    CHECK(delete_facility_v5("depot /&") == ERR_JSON && transfers == 1 && !mismatch && !headers);
+    expect_bearer_json(item_url, "GET", NULL, "[]", 200);
+    CHECK(get_facility_v5("depot /&") == ERR_JSON && transfers == 1 && !mismatch && !headers);
+    expect_bearer_json(item_url, "GET", NULL, item, 200);
+    CHECK(get_facility_v5("depot /&") == 0 && matched() && !headers);
+
+    expect(NULL, NULL, NULL, NULL, NULL);
+    CHECK(get_facility_type_v5(0) == ERR_PARAM && get_facility_type_v5(-1) == ERR_PARAM);
+    CHECK(get_facility_v5(NULL) == ERR_PARAM && delete_facility_v5("..") == ERR_PARAM);
+    CHECK(update_facility_v5(".", "{}") == ERR_PARAM);
+    CHECK(update_facility_v5("ok", NULL) == ERR_PARAM && update_facility_v5("ok", "[]") == ERR_PARAM);
+    CHECK(update_facility_v5("ok", "{} trailing") == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 int main(void)
 {
     char key[] = "offline";
@@ -170,6 +236,8 @@ int main(void)
     json_object *ids = NULL, *invalid = NULL;
     int result = 0;
     init(key, 0);
+
+    CHECK(check_facility_resources() == 0);
 
     const char customer_query[] = "{ \"filters\":{\"search_query\":\"North\"},\"order_by\":[\"name\"],"
                                   "\"page\":1,\"per_page\":20,\"fields\":[\"customer_id\"] }";
@@ -198,30 +266,30 @@ int main(void)
     const char new_customer[] = "{ \"name\" : \"A & B\", \"external_id\":\"Q\\\"T\" }";
     const char changes_to_customer[] = "{ \"name\":\"New\" }\n";
     const char customer_record[] = "{\"customer_id\":\"alpha /+?&\",\"name\":\"A & B\"}";
-    expect_customer(CUSTOMERS, "POST", new_customer, customer_record, 201);
+    expect_bearer_json(CUSTOMERS, "POST", new_customer, customer_record, 201);
     CHECK(create_customer_v5(new_customer) == 0 && matched() && !headers);
     CHECK(json_object_object_get_ex(getJSONResponse(), "customer_id", &first_id));
     CHECK(json_object_is_type(first_id, json_type_string) && !strcmp(json_object_get_string(first_id), customer_id));
-    expect_customer(customer_item, "GET", NULL, customer_record, 200);
+    expect_bearer_json(customer_item, "GET", NULL, customer_record, 200);
     CHECK(get_customer_v5(customer_id) == 0 && matched() && !headers);
-    expect_customer(customer_update_url, "PUT", changes_to_customer, "{\"affected\":1}", 200);
+    expect_bearer_json(customer_update_url, "PUT", changes_to_customer, "{\"affected\":1}", 200);
     CHECK(update_customer_v5(customer_id, changes_to_customer) == 0 && matched() && !headers);
     json_object *affected = NULL;
     CHECK(json_object_object_get_ex(getJSONResponse(), "affected", &affected) && json_object_get_int(affected) == 1);
-    expect_customer(customer_item, "DELETE", "{}", "", 204);
+    expect_bearer_json(customer_item, "DELETE", "{}", "", 204);
     CHECK(delete_customer_v5(customer_id) == 0 && transfers == 1 && !mismatch && !headers && !getJSONResponse());
 
-    expect_customer(customer_item, "DELETE", "{}", "", 200);
+    expect_bearer_json(customer_item, "DELETE", "{}", "", 200);
     CHECK(delete_customer_v5(customer_id) == ERR_JSON && transfers == 1 && !mismatch && !headers);
-    expect_customer(customer_item, "GET", NULL, "{\"error\":\"absent\"}", 404);
+    expect_bearer_json(customer_item, "GET", NULL, "{\"error\":\"absent\"}", 404);
     CHECK(get_customer_v5(customer_id) == ERR_CURL_RESP && transfers == 1 && !mismatch && !headers && !getJSONResponse());
-    expect_customer(customer_update_url, "PUT", changes_to_customer, "{}", 303);
+    expect_bearer_json(customer_update_url, "PUT", changes_to_customer, "{}", 303);
     redirect_url = "https://example.invalid/unused";
     CHECK(update_customer_v5(customer_id, changes_to_customer) == ERR_CURL_RESP);
     CHECK(transfers == 1 && !mismatch && !headers && !getJSONResponse());
-    expect_customer(CUSTOMERS, "POST", "{}", "{} trailing", 201);
+    expect_bearer_json(CUSTOMERS, "POST", "{}", "{} trailing", 201);
     CHECK(create_customer_v5("{}") == ERR_JSON && matched() && !headers && !getJSONResponse());
-    expect_customer(customer_item, "DELETE", "{}", "{\"affected\":1}", 200);
+    expect_bearer_json(customer_item, "DELETE", "{}", "{\"affected\":1}", 200);
     CHECK(delete_customer_v5(customer_id) == 0 && matched() && !headers);
 
     expect(NULL, NULL, NULL, NULL, NULL);

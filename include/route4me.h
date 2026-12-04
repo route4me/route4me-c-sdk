@@ -1441,6 +1441,33 @@ int get_territories_with_addresses(void);
  * and facility types. The response accessors expose the created facility. */
 int create_facility_v5(const char *json_body);
 
+struct FacilityListQuery {
+    const int *page;
+    const int *per_page;
+    const int *status;
+    const int *facility_type_id;
+    const char *search_query;
+};
+
+/** List V5 facilities with bearer authentication. NULL filters are omitted.
+ * The response object contains a data array and pagination fields. */
+int list_facilities_v5(const struct FacilityListQuery *query);
+
+/** Read one V5 facility by its opaque facility ID. */
+int get_facility_v5(const char *facility_id);
+
+/** Update a V5 facility from a JSON object and read the updated facility through getJSONResponse(). */
+int update_facility_v5(const char *facility_id, const char *json_body);
+
+/** Delete a V5 facility and read the returned array of remaining facilities through getJSONResponse(). */
+int delete_facility_v5(const char *facility_id);
+
+/** List V5 facility types. The response object contains a data array. */
+int list_facility_types_v5(void);
+
+/** Read one V5 facility type by its positive numeric ID. */
+int get_facility_type_v5(int type_id);
+
 /** Create a V5 address book location type from a JSON object containing name,
  * and optionally description and parent/child flags. */
 int create_location_type_v5(const char *json_body);
