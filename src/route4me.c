@@ -1721,8 +1721,10 @@ int get_telematics_vendors(const struct VendorQuery *query)
         return ERR_PARAM;
 
     char page[sizeof(int) * CHAR_BIT + 1], per_page[sizeof(int) * CHAR_BIT + 1];
-    snprintf(page, sizeof(page), "%d", query->page);
-    snprintf(per_page, sizeof(per_page), "%d", query->per_page);
+    if (query->page)
+        snprintf(page, sizeof(page), "%d", query->page);
+    if (query->per_page)
+        snprintf(per_page, sizeof(per_page), "%d", query->per_page);
     const struct vendor_filter filters[] = {
         {"vendor_id", query->vendor_id}, {"s", query->search}, {"feature", query->feature},
         {"size", query->size}, {"country", query->country}, {"vendors", query->vendor_ids},
