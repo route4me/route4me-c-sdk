@@ -3817,6 +3817,24 @@ int get_address_book_contacts_by_ids_v5(const char *json_body)
     return request_v5_json_body(REQ_POST, V5_ADDRESSES_URL "/show", json_body);
 }
 
+int save_geocoded_addresses(const char *optimization_problem_id)
+{
+    if (str_empty(optimization_problem_id))
+        return ERR_PARAM;
+    json_object *request_body = json_object_new_object();
+    if (!request_body)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (add_json_member(request_body, "optimization_problem_id", json_object_new_string(optimization_problem_id))) {
+        const char *body = json_object_to_json_string_ext(request_body, JSON_C_TO_STRING_PLAIN);
+        if (body)
+            result = request_with_api_key(REQ_POST, "https://api.route4me.com/api/address_book/save_geocoded.php",
+                                          NULL, "?", body);
+    }
+    json_object_put(request_body);
+    return result;
+}
+
 int get_address_custom_fields_v5(void)
 {
     return request_with_api_key(REQ_GET, V5_ADDRESSES_URL "/custom-fields", NULL, "?", NULL);

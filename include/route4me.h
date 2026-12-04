@@ -1486,6 +1486,10 @@ int get_address_book_contacts_by_ids_v5(const char *json_body);
 /** Get the V5 address book's custom field definitions. */
 int get_address_custom_fields_v5(void);
 
+/** Save temporarily geocoded addresses to the address book using their
+ * optimization problem ID. Inspect the service's status in getJSONResponse(). */
+int save_geocoded_addresses(const char *optimization_problem_id);
+
 /** Read the result of an asynchronous V5 address-book job identified by job_id. */
 int get_address_job_result_v5(const char *job_id);
 

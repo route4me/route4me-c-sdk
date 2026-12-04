@@ -54,6 +54,8 @@ int main(int argc, char **argv)
     int64_t id;
     if (argc == 2 && !strcmp(argv[1], "fields"))
         result = get_address_custom_fields_v5();
+    else if (argc == 3 && !strcmp(argv[1], "save-geocoded"))
+        result = save_geocoded_addresses(argv[2]);
     else if ((argc == 2 || argc == 3) && !strcmp(argv[1], "locations-v4")) {
         const int offset = 0, limit = 25;
         const struct AddressBookLocationQuery options = {
@@ -122,6 +124,7 @@ int main(int argc, char **argv)
         fputs("Usage: AddressBookReads locations-v4 [COMMA_SEPARATED_IDS] (first 25 locations)\n"
               "       AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n"
               "       AddressBookReads job-status|job-result key|bearer JOB_ID\n"
+              "       AddressBookReads save-geocoded TEMPORARY_OPTIMIZATION_ID\n"
               "       AddressBookReads depots | index [SEARCH] (first 25 addresses)\n"
               "       AddressBookReads page [SEARCH] | search-index JSON | search-page JSON | by-ids JSON\n"
               "       AddressBookReads add-address CONTACT_JSON | batch-create CREATE_JSON | batch-update UPDATE_JSON\n"
