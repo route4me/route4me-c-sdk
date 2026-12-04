@@ -2838,6 +2838,20 @@ int get_vehicle_locations_v5(const json_object *vehicle_ids)
     return request_vehicle_ids(REQ_GET, VEHICLES_V5_URL "/location", "ids", vehicle_ids, false);
 }
 
+int get_vehicle_gps_history_v5(const char *vehicle_id)
+{
+    if (str_empty(vehicle_id))
+        return ERR_PARAM;
+    char *url = url_with_api_key("https://wh.route4me.com/modules/api/v5.0/gps", NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "format", "json") && append_query_filter(&url, "vehicle_id", vehicle_id))
+        result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, false);
+    curl_free(url);
+    return result;
+}
+
 int get_vehicle_track_v5(const char *vehicle_id, const char *start, const char *end)
 {
     if (!valid_path_id(vehicle_id))

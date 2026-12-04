@@ -158,6 +158,9 @@ TARGET_LINK_LIBRARIES(AssetTracking route4me)
 ADD_EXECUTABLE(RouteDeviceHistory RouteDeviceHistory.c)
 TARGET_LINK_LIBRARIES(RouteDeviceHistory route4me)
 
+ADD_EXECUTABLE(VehicleGpsHistory VehicleGpsHistory.c)
+TARGET_LINK_LIBRARIES(VehicleGpsHistory route4me)
+
 ADD_EXECUTABLE(VerifyDeviceLicense VerifyDeviceLicense.c)
 TARGET_LINK_LIBRARIES(VerifyDeviceLicense route4me)
 
