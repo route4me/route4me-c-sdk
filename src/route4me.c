@@ -1867,6 +1867,11 @@ int create_legacy_vehicle(const char *json_body)
     return post_vehicle_json(LEGACY_VEHICLES_URL, json_body);
 }
 
+int create_vehicle_v4(const char *json_body)
+{
+    return post_vehicle_json("https://api.route4me.com/api.v4/vehicle.php", json_body);
+}
+
 static int legacy_vehicle_item(enum ReqType method, const char *vehicle_id, const char *body)
 {
     if (!valid_path_id(vehicle_id) || (method == REQ_PUT && str_empty(body)))

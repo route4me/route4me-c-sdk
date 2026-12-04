@@ -872,6 +872,11 @@ int get_vehicles(const struct Limit* pLimit);
  */
 int create_legacy_vehicle(const char *json_body);
 
+/** Create a vehicle through the V4 vehicle.php service using the caller's
+ * JSON object. Its response includes status, vehicle_guid and new.
+ */
+int create_vehicle_v4(const char *json_body);
+
 /** Read one legacy vehicle. The ID is encoded as a single path segment. */
 int get_legacy_vehicle(const char *vehicle_id);
 
