@@ -851,6 +851,30 @@ struct VehiclePageQuery {
  */
 int get_paginated_vehicles(const struct VehiclePageQuery *query);
 
+/** Optional V5 capacity profile list settings. Zero omits page, per_page or id.
+ * A non-NULL merge_pages points to 0 or 1. filters_json is the JSON filter
+ * object as text, for example {"search_query":"van"}. All fields are borrowed.
+ */
+struct VehicleCapacityProfileQuery {
+    int page;
+    int per_page;
+    int64_t id;
+    const int *merge_pages;
+    const char *filters_json;
+    const struct VehicleSort *sort;
+    size_t sort_count;
+};
+
+/** List capacity profiles. Pass NULL for service defaults. The response
+ * object contains the data array and may include links and meta.
+ */
+int list_vehicle_capacity_profiles_v5(const struct VehicleCapacityProfileQuery *query);
+
+/** PATCH the nonempty JSON body to the indicated capacity profile. The ID
+ * is encoded as one path segment. The updated profile is available in data.
+ */
+int update_vehicle_capacity_profile_v5(const char *id, const char *json_body);
+
 /** Optional telematics vendor query fields. Zero-initialize this structure
  * before assigning filters. NULL strings are omitted. vendor_ids contains
  * comma-separated vendor IDs. A non-NULL is_integrated points to 0 or 1.

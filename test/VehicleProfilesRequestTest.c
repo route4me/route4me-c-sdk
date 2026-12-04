@@ -6,6 +6,7 @@
 
 #define COLLECTION "https://wh.route4me.com/modules/api/v5.0/vehicle-profiles"
 #define ITEM COLLECTION "/id%2F7%20%26%23"
+#define CAPACITY "https://wh.route4me.com/modules/api/v5.0/vehicle-capacity-profiles"
 #define VEHICLES "https://wh.route4me.com/modules/api/v5.0/vehicles"
 
 static const char *url, *verb, *body, *expected_endpoint, *expected_verb, *expected_body, *reply;
@@ -162,6 +163,41 @@ int main(void)
     CHECK(update_vehicle_profile(id, patch) == 0 && matched());
     expect(ITEM, "DELETE", plain, 1, NULL, "{\"id\":\"test-profile\",\"deleted\":true}");
     CHECK(delete_vehicle_profile(id) == 0 && matched());
+
+    const char capacity_page[] = "{\"data\":[{\"vehicle_capacity_profile_id\":42}],\"links\":{},\"meta\":{}}";
+    expect(CAPACITY, "GET", plain, 1, NULL, capacity_page);
+    CHECK(list_vehicle_capacity_profiles_v5(NULL) == 0 && matched());
+    json_object *data = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data) &&
+          json_object_is_type(data, json_type_array) && json_object_array_length(data) == 1);
+    struct VehicleSort capacity_sort = {"max_volume", "desc"};
+    int merge = 0;
+    struct VehicleCapacityProfileQuery capacity = {.page = 2, .per_page = 10, .id = INT64_C(7200000000),
+        .merge_pages = &merge, .filters_json = "{\"search_query\":\"A & B\"}", .sort = &capacity_sort, .sort_count = 1};
+    const char *const capacity_fields[] = {"api_key=test%26demo", "page=2", "per_page=10", "merge_pages=false",
+        "filters=%7B%22search_query%22%3A%22A%20%26%20B%22%7D", "order_by%5B0%5D%5B0%5D=max_volume",
+        "order_by%5B0%5D%5B1%5D=desc", "id=7200000000"};
+    expect(CAPACITY, "GET", capacity_fields, 8, NULL, capacity_page);
+    CHECK(list_vehicle_capacity_profiles_v5(&capacity) == 0 && matched());
+    merge = 1;
+    capacity = (struct VehicleCapacityProfileQuery){.merge_pages = &merge};
+    const char *const merged[] = {"api_key=test%26demo", "merge_pages=true"};
+    expect(CAPACITY, "GET", merged, 2, NULL, "{\"data\":[]}");
+    CHECK(list_vehicle_capacity_profiles_v5(&capacity) == 0 && matched());
+    const char capacity_patch[] = "{ \"max_weight\" : 250 }\n";
+    expect(CAPACITY "/id%2F7%20%26%23", "PATCH", plain, 1, capacity_patch, "{\"data\":{\"max_weight\":250}}");
+    CHECK(update_vehicle_capacity_profile_v5(id, capacity_patch) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data) && json_object_is_type(data, json_type_object));
+    expect(CAPACITY "/id%2F7%20%26%23", "PATCH", plain, 1, capacity_patch, "{} trailing");
+    CHECK(update_vehicle_capacity_profile_v5(id, capacity_patch) == ERR_JSON && !mismatch && transfers == 1 &&
+          !getJSONResponse() && getRawResponse() && !strcmp(getRawResponse(), reply));
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    merge = -1;
+    CHECK(list_vehicle_capacity_profiles_v5(&capacity) == ERR_PARAM);
+    capacity = (struct VehicleCapacityProfileQuery){.per_page = -1};
+    CHECK(list_vehicle_capacity_profiles_v5(&capacity) == ERR_PARAM);
+    CHECK(update_vehicle_capacity_profile_v5("..", capacity_patch) == ERR_PARAM);
+    CHECK(update_vehicle_capacity_profile_v5(id, NULL) == ERR_PARAM && transfers == 0);
 
     const char vehicle[] = "{ \"vehicle_alias\" : \"Van A\" }\n";
     const char vehicle_patch[] = "{ \"vehicle_alias\" : \"West & North\" }\n";
