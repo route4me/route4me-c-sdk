@@ -209,6 +209,12 @@ static void expect_custom_data(const char *endpoint, const char *body, const cha
     reply_status = status;
 }
 
+static void expect_custom_data_update(const char *endpoint, const char *body, const char *response, long status)
+{
+    expect_custom_data(endpoint, body, response, status);
+    expected_method = "PUT";
+}
+
 static int check_route_custom_data(void)
 {
     int result = 0;
@@ -239,6 +245,33 @@ static int check_route_custom_data(void)
     CHECK(list_route_custom_data_keys_v5() == 0 && matched() && json_object_array_length(getJSONResponse()) == 3);
     CHECK(!strcmp(json_object_get_string(json_object_array_get_idx(getJSONResponse(), 1)), "dock"));
 
+    const char request[] = "{ \"dock\" : \"east\", \"escaped\":\"A\\\"B\", \"blank\":\"\" }\n";
+    char caller_map[sizeof(request)];
+    memcpy(caller_map, request, sizeof(request));
+    const char updated[] = "{ \"dock\":\"east\", \"status\":\"stored\", \"escaped\":\"A\\\"B\" }";
+    expect_custom_data_update(item, request, updated, 200);
+    CHECK(update_route_custom_data_v5(route_id, caller_map) == 0 && matched());
+    CHECK(!memcmp(caller_map, request, sizeof(request)));
+    caller_map[0] = '\0';
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), updated));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "escaped", &value) && !strcmp(json_object_get_string(value), "A\"B"));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &value) && !strcmp(json_object_get_string(value), "stored"));
+    expect_custom_data_update(item, "{}", "{}", 200);
+    CHECK(update_route_custom_data_v5(route_id, "{}") == 0 && matched() && !json_object_object_length(getJSONResponse()));
+    expect_custom_data_update(item, "{}", updated, 303);
+    CHECK(update_route_custom_data_v5(route_id, "{}") == ERR_CURL_RESP &&
+          transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    expect_custom_data_update(item, request, updated, 422);
+    CHECK(update_route_custom_data_v5(route_id, request) == ERR_CURL_RESP &&
+          transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    const char *const invalid_updates[] = {"{\"dock\":false}", "{\"data\":{\"dock\":\"east\"}}", "[]", "{} trailing", ""};
+    for (size_t i = 0; i < sizeof(invalid_updates) / sizeof(invalid_updates[0]); ++i) {
+        expect_custom_data_update(item, request, invalid_updates[i], 200);
+        CHECK(update_route_custom_data_v5(route_id, request) == ERR_JSON && matched() && !getJSONResponse());
+    }
+    expect_custom_data_update(item, request, updated, 200);
+    CHECK(update_route_custom_data_v5(route_id, request) == 0 && matched() && !getErrorCode());
+
     expect_custom_data(item, NULL, "{\"dock\":42}", 200);
     CHECK(get_route_custom_data_v5(route_id) == ERR_JSON && matched() && !getJSONResponse());
     const char *const invalid_bulk[] = {"{}", "{\"data\":[]}", "{\"data\":{\"other\":null}}",
@@ -261,6 +294,11 @@ static int check_route_custom_data(void)
     CHECK(list_route_custom_data_keys_v5() == 0 && matched() && !json_object_array_length(getJSONResponse()));
 
     expect(NULL, NULL, NULL, NULL);
+    CHECK(update_route_custom_data_v5(NULL, request) == ERR_PARAM);
+    CHECK(update_route_custom_data_v5("0123456789abcdef0123456789abcdeg", request) == ERR_PARAM);
+    CHECK(update_route_custom_data_v5(route_id, NULL) == ERR_PARAM);
+    for (size_t i = 0; i < sizeof(invalid_updates) / sizeof(invalid_updates[0]); ++i)
+        CHECK(update_route_custom_data_v5(route_id, invalid_updates[i]) == ERR_PARAM);
     CHECK(get_route_custom_data_v5(NULL) == ERR_PARAM && get_route_custom_data_v5("") == ERR_PARAM);
     CHECK(get_route_custom_data_v5("0123456789abcdef0123456789abcdeg") == ERR_PARAM);
     CHECK(get_route_custom_data_v5("0123456789abcdef0123456789abcde") == ERR_PARAM);
@@ -285,6 +323,7 @@ int main(void)
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL);
     CHECK(get_route_custom_data_v5(no_key_ids[0]) == ERR_PARAM &&
+          update_route_custom_data_v5(no_key_ids[0], "{}") == ERR_PARAM &&
           get_bulk_route_custom_data_v5(no_key_ids, 1) == ERR_PARAM &&
           list_route_custom_data_keys_v5() == ERR_PARAM && !transfers);
     cleanUp();
