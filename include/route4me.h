@@ -1492,6 +1492,15 @@ int remove_address_book_contacts_v4(json_object *address_ids);
  * nonnegative offset and a positive limit. */
 int list_address_book_groups(const struct Limit *page);
 
+/** Read V5 group definitions, including each group's ID, name, color and filter
+ * in the results array. Read the full reply with the raw or JSON getters. */
+int list_address_book_groups_v5(void);
+
+/** Return address records matching the supplied V5 group rules. The caller's
+ * JSON body (rules, fields, order_by) is sent unchanged. The full reply contains
+ * results, total and fields. NULL and empty bodies are rejected. */
+int filter_addresses_by_group_rules_v5(const char *json_body);
+
 /** Get an address book group by ID. */
 int get_address_book_group(const char *group_id);
 
