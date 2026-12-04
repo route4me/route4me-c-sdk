@@ -130,9 +130,13 @@ void cleanUp(void)
 
 static int make_arg(char *url, size_t capacity, json_object *params)
 {
-    char *cursor = url + strlen(url);
-    char separator = '?';
+    char *cursor = NULL;
     json_object_object_foreach(params, key, val) {
+        char separator = '&';
+        if (!cursor) {
+            cursor = url + strlen(url);
+            separator = '?';
+        }
         const char *json = json_object_to_json_string(val);
         if (!json)
             return ERR_JSON;
@@ -151,9 +155,9 @@ static int make_arg(char *url, size_t capacity, json_object *params)
         *cursor++ = '=';
         memcpy(cursor, json, length);
         cursor += length;
-        separator = '&';
     }
-    *cursor = '\0';
+    if (cursor)
+        *cursor = '\0';
     return 0;
 }
 
