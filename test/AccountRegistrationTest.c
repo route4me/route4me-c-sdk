@@ -123,6 +123,11 @@ static int check_webinar_registration(void)
     json_object *status = NULL;
     CHECK(!mismatch && transfers == previous + 1 && !headers && !strcmp(getRawResponse(), reply));
     CHECK(json_object_object_get_ex(getJSONResponse(), "status", &status) && json_object_get_boolean(status));
+    http_status = 201;
+    CHECK(register_for_webinar(WEBINAR_REGISTRATION_JSON, &registration) == ERR_CURL_RESP);
+    CHECK(!mismatch && !headers && !getRawResponse() && !getJSONResponse());
+    CHECK(getErrorMessage() && strstr(getErrorMessage(), "Webinar registration"));
+    http_status = 200;
 
     reply = "{} trailing";
     CHECK(register_for_webinar(WEBINAR_REGISTRATION_JSON, &registration) == ERR_JSON);
@@ -133,8 +138,9 @@ static int check_webinar_registration(void)
     expected_body = "email_address=name%2Btag%40example.invalid&first_name=A+B&last_name=Q%22T"
                     "&phone_number=%2B1%2F5&company_name=A%26B&member_id=007&webiinar_date=";
     reply = "Webinar registration received";
+    http_status = 201;
     CHECK(register_for_webinar(WEBINAR_REGISTRATION_FORM, &registration) == 0);
-    CHECK(!mismatch && transfers == previous + 3 && !headers && !strcmp(getRawResponse(), reply) && !getJSONResponse());
+    CHECK(!mismatch && transfers == previous + 4 && !headers && !strcmp(getRawResponse(), reply) && !getJSONResponse());
 
     http_status = 403;
     CHECK(register_for_webinar(WEBINAR_REGISTRATION_FORM, &registration) == ERR_CURL_RESP);
@@ -147,7 +153,7 @@ static int check_webinar_registration(void)
     CHECK(register_for_webinar(WEBINAR_REGISTRATION_JSON, &registration) == ERR_PARAM);
     CHECK(register_for_webinar(WEBINAR_REGISTRATION_JSON, NULL) == ERR_PARAM);
     CHECK(register_for_webinar((enum WebinarRegistrationEncoding)99, &registration) == ERR_PARAM);
-    CHECK(transfers == previous + 4);
+    CHECK(transfers == previous + 5);
     return 0;
 }
 

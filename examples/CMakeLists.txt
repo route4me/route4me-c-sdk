@@ -68,6 +68,9 @@ TARGET_LINK_LIBRARIES(ReoptimizeRoute route4me)
 ADD_EXECUTABLE(RouteLists RouteLists.c)
 TARGET_LINK_LIBRARIES(RouteLists route4me)
 
+ADD_EXECUTABLE(MergeRoutes MergeRoutes.c)
+TARGET_LINK_LIBRARIES(MergeRoutes route4me)
+
 ADD_EXECUTABLE(RouteStatusV5 RouteStatusV5.c)
 TARGET_LINK_LIBRARIES(RouteStatusV5 route4me)
 
@@ -130,6 +133,9 @@ TARGET_LINK_LIBRARIES(AuthenticateUser route4me)
 
 ADD_EXECUTABLE(AssetTracking AssetTracking.c)
 TARGET_LINK_LIBRARIES(AssetTracking route4me)
+
+ADD_EXECUTABLE(RouteDeviceHistory RouteDeviceHistory.c)
+TARGET_LINK_LIBRARIES(RouteDeviceHistory route4me)
 
 ADD_EXECUTABLE(VerifyDeviceLicense VerifyDeviceLicense.c)
 TARGET_LINK_LIBRARIES(VerifyDeviceLicense route4me)

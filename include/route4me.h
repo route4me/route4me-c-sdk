@@ -186,6 +186,22 @@ int get_route_by_id(const char *route_id);
 /** Retrieve the full V4 route response, including its device tracking history. */
 int get_route_tracking_history(const char *route_id);
 
+/** Unix timestamps in seconds for a custom device history period. */
+struct DeviceHistoryDateRange {
+    int64_t start_date;
+    int64_t end_date;
+};
+
+/** Read route device history from the root tracking endpoint. For a named
+ * period such as "today", pass NULL for range. For "custom", pass both dates. */
+int get_route_device_history(const char *route_id, const char *time_period,
+                             const struct DeviceHistoryDateRange *range);
+
+/** Read JSON device history for one member and route from the tracking API.
+ * The time period and range follow the same rules as get_route_device_history. */
+int get_member_route_device_history(int64_t member_id, const char *route_id, const char *time_period,
+                                    const struct DeviceHistoryDateRange *range);
+
 /** Read the current V5 status of a route. */
 int get_route_status_v5(const char *route_id);
 
@@ -322,14 +338,18 @@ int delete_routes_v4(const char *const route_ids[], size_t count);
  * The configured API key is used as a bearer token. */
 int delete_routes_v5(const char *const route_ids[], size_t count);
 
-/** \brief Merge routes
-* \param route_ids - comma separated list of routes
-* \param depot_address
-* \param point - lattitide and longtitude of depot
-* \param remove_origin
+/** \brief Merge two or more routes at a depot.
+* \param route_ids Comma-separated route IDs in merge order.
+* \param depot_address Address of the combined route's depot.
+* \param point Latitude and longitude of the depot in degrees.
+* \param remove_origin Pass 1 to remove the original routes or 0 to keep them.
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
 int merge_routes(const char* route_ids, const char* depot_address, struct MapPoint point, int remove_origin);
+
+/** Merge routes using the action's JSON array form. Supply a caller-owned array
+ * of at least two nonempty string IDs in merge order. */
+int merge_routes_by_ids(json_object *route_ids);
 
 /** \brief Share route
 * \param route_id route ID
@@ -689,8 +709,8 @@ struct WebinarRegistration {
 };
 
 /** Register via the API-host URL-encoded form or the www-host JSON request.
- * Both send the configured API key in the query. The JSON request asks for a
- * JSON response. The form also preserves a successful plain-text reply. */
+ * Both send the configured API key in the query. The JSON request expects HTTP
+ * 200 and a JSON reply. The form accepts HTTP 200 through 399 and also preserves text. */
 int register_for_webinar(enum WebinarRegistrationEncoding encoding, const struct WebinarRegistration *registration);
 
 /** \brief Modify user
@@ -1068,6 +1088,17 @@ int bulk_activate_vehicles_v5(const json_object *vehicle_ids);
 int bulk_deactivate_vehicles_v5(const json_object *vehicle_ids);
 int bulk_delete_vehicles_v5(const json_object *vehicle_ids);
 int bulk_restore_vehicles_v5(const json_object *vehicle_ids);
+
+/** Activate selected vehicles using bearer authentication, repeated vehicle_ids[] query
+ * fields and an empty JSON object. Supply a nonempty array of nonempty string IDs.
+ */
+int activate_vehicles_query_v5(const json_object *vehicle_ids);
+
+/** Activate selected vehicles with a vehicle_ids JSON body and the configured API key
+ * in the query. Supply a nonempty array of 32-digit hexadecimal IDs. Both selected
+ * activation forms accept an empty HTTP 202 reply (empty raw text and NULL JSON).
+ */
+int activate_vehicles_json_v5(json_object *vehicle_ids);
 
 /** List V5 vehicles in the given state, for example "active", "pending", "deleted" or "all". */
 int get_vehicles_by_state(const char *state);
