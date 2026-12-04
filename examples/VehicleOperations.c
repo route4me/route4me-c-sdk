@@ -46,6 +46,14 @@ int main(int argc, char **argv)
     int result = ERR_PARAM;
     if (argc == 3 && !strcmp(argv[1], "create"))
         result = create_vehicle_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "legacy-create"))
+        result = create_legacy_vehicle(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "legacy-get"))
+        result = get_legacy_vehicle(argv[2]);
+    else if (argc == 4 && !strcmp(argv[1], "legacy-update"))
+        result = update_legacy_vehicle(argv[2], argv[3]);
+    else if (argc == 3 && !strcmp(argv[1], "legacy-delete"))
+        result = delete_legacy_vehicle(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "get"))
         result = get_vehicle_v5(argv[2]);
     else if (argc == 4 && !strcmp(argv[1], "update"))
@@ -65,6 +73,8 @@ int main(int argc, char **argv)
 
     if (result == ERR_PARAM)
         fputs("Usage: VehicleOperations create JSON | get ID | update ID JSON | delete ID\n"
+              "       VehicleOperations legacy-create JSON | legacy-get ID | legacy-delete ID\n"
+              "       VehicleOperations legacy-update ID VEHICLE_JSON\n"
               "       VehicleOperations search JSON | assign-member JSON\n"
               "       VehicleOperations bulk-update VEHICLES_JSON | execute ORDER_JSON\n"
               "       VehicleOperations bulk-activate|bulk-deactivate|bulk-delete|bulk-restore --ids ID [ID ...]\n"
