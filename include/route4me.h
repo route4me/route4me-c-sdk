@@ -550,6 +550,9 @@ int remove_user_v4(int64_t member_id);
  */
 int get_account_profile(void);
 
+/** Read the configured member's capabilities as a JSON object using the SDK response getters. */
+int get_member_capabilities(void);
+
 /** Read the V5 team user collection, available through the response getters. */
 int list_team_users(void);
 

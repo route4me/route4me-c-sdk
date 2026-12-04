@@ -1505,6 +1505,12 @@ int list_team_users(void)
     return request_with_api_key(REQ_GET, TEAM_USERS_URL, NULL, "?", NULL);
 }
 
+int get_member_capabilities(void)
+{
+    return request_with_api_key(REQ_GET, "https://api.route4me.com/api/member/capabilities.php",
+                                NULL, "?", NULL);
+}
+
 static int team_user_request(enum ReqType method, int64_t member_id, const char *body)
 {
     if (member_id <= 0 || (method == REQ_PATCH && str_empty(body)))
