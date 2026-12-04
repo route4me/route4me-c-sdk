@@ -37,6 +37,28 @@ int main(int argc, char **argv)
             result = get_schedule_calendar(&q);
     } else if (argc == 2 && !strcmp(argv[1], "list"))
         result = get_route_schedules();
+    else if (argc == 2 && !strcmp(argv[1], "schedules"))
+        result = list_schedules();
+    else if ((argc == 2 || argc == 4) && !strcmp(argv[1], "page")) {
+        if (argc == 2)
+            result = list_schedules_page(NULL, NULL);
+        else {
+            int page, size;
+            if (parse_int(argv[2], &page) && parse_int(argv[3], &size) && page > 0 && size > 0) {
+                uint32_t number = (uint32_t)page, per_page = (uint32_t)size;
+                result = list_schedules_page(&number, &per_page);
+            }
+        }
+    } else if (argc == 3 && !strcmp(argv[1], "schedule"))
+        result = get_schedule(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "route"))
+        result = get_route_schedule(argv[2]);
+    else if (argc == 5 && !strcmp(argv[1], "preview"))
+        result = get_route_schedule_preview(argv[2], argv[3], argv[4]);
+    else if (argc == 3 && !strcmp(argv[1], "is-copy"))
+        result = is_scheduled_route_copy(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "copies"))
+        result = get_scheduled_route_copies(argv[2]);
     else if (argc == 4 && !strcmp(argv[1], "update-schedule"))
         result = update_schedule(argv[2], argv[3]);
     else if (argc == 4 && !strcmp(argv[1], "update-route"))
@@ -49,6 +71,8 @@ int main(int argc, char **argv)
     if (result == ERR_PARAM)
         fputs("Usage: RouteSchedules calendar FROM_DATE TO_DATE TZ_MINUTES ORDERS CONTACTS ROUTES_COUNT [MEMBER_ID]\n"
               "       RouteSchedules list\n"
+              "       RouteSchedules schedules | page [PAGE PER_PAGE] | schedule UID | route ROUTE_ID\n"
+              "       RouteSchedules preview ROUTE_ID START_DATE END_DATE | is-copy ROUTE_ID | copies JSON\n"
               "       RouteSchedules update-schedule SCHEDULE_UID SCHEDULE_JSON\n"
               "       RouteSchedules update-route ROUTE_ID ROUTE_SCHEDULE_JSON\n"
               "       RouteSchedules delete-route ROUTE_ID\n"

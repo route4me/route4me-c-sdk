@@ -648,6 +648,67 @@ int get_route_schedules(void)
     return request_with_api_key(REQ_GET, RECURRING_ROUTES_URL "/route-schedules", NULL, "?", NULL);
 }
 
+int list_schedules(void)
+{
+    return request_with_api_key(REQ_GET, RECURRING_ROUTES_URL "/schedules", NULL, "?", NULL);
+}
+
+int list_schedules_page(const uint32_t *page, const uint32_t *per_page)
+{
+    if ((page && !*page) || (per_page && !*per_page))
+        return ERR_PARAM;
+    char *url = url_with_api_key(RECURRING_ROUTES_URL "/schedules/pagination?with_pagination=true", NULL, "&");
+    if (!url)
+        return ERR_CURL;
+    char page_number[16], page_size[16];
+    if (page)
+        snprintf(page_number, sizeof(page_number), "%" PRIu32, *page);
+    if (per_page)
+        snprintf(page_size, sizeof(page_size), "%" PRIu32, *per_page);
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "page", page ? page_number : NULL) &&
+        append_query_filter(&url, "per_page", per_page ? page_size : NULL))
+        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
+    curl_free(url);
+    return result;
+}
+
+int get_schedule(const char *uid)
+{
+    return recurring_route_item(REQ_GET, RECURRING_ROUTES_URL "/schedules/", uid, "?", NULL);
+}
+
+int get_route_schedule(const char *route_id)
+{
+    return recurring_route_item(REQ_GET, RECURRING_ROUTES_URL "/route-schedules/", route_id, "?", NULL);
+}
+
+int get_route_schedule_preview(const char *route_id, const char *start, const char *end)
+{
+    if (!valid_path_id(route_id) || str_empty(start) || str_empty(end))
+        return ERR_PARAM;
+    char *url = url_with_api_key(RECURRING_ROUTES_URL "/route-schedules/", route_id, "/preview?");
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "start", start) && append_query_filter(&url, "end", end))
+        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
+    curl_free(url);
+    return result;
+}
+
+int is_scheduled_route_copy(const char *route_id)
+{
+    return recurring_route_item(REQ_GET, RECURRING_ROUTES_URL "/scheduled-routes/is-copy/", route_id, "?", NULL);
+}
+
+int get_scheduled_route_copies(const char *json_query)
+{
+    if (str_empty(json_query))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, RECURRING_ROUTES_URL "/scheduled-routes/get-copies", NULL, "?", json_query);
+}
+
 int update_route_schedule(const char *route_id, const char *json_body)
 {
     return recurring_route_item(REQ_PUT, RECURRING_ROUTES_URL "/route-schedules/",
