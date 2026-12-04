@@ -194,9 +194,19 @@ static const char *json_payload(json_object *body)
     return body ? json_object_to_json_string(body) : NULL;
 }
 
-enum response_format {
-    LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON, ACCOUNT_REGISTRATION_RESPONSE
-};
+enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON, ACCOUNT_REGISTRATION_RESPONSE,
+                       WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE };
+
+static const char *response_status_error(enum response_format format)
+{
+    switch (format) {
+        case DEVICE_LICENSE_RESPONSE: return "Device license request returned an unsuccessful HTTP status";
+        case ACCOUNT_REGISTRATION_RESPONSE: return "Account registration returned an unsuccessful HTTP status";
+        case WEBINAR_FORM_RESPONSE:
+        case WEBINAR_JSON_RESPONSE: return "Webinar registration returned an unsuccessful HTTP status";
+        default: return NULL;
+    }
+}
 
 static bool legacy_response_matches(const char *raw, json_object *parsed)
 {
@@ -307,17 +317,14 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             return current_response.m_raw_resp ? CURLE_OK : ERR_CURL;
         }
     }
-    bool allow_text = format == DEVICE_LICENSE_RESPONSE || format == ACCOUNT_REGISTRATION_RESPONSE;
-    if (allow_text) {
+    const char *status_error = response_status_error(format);
+    if (status_error) {
         long http_code = 0L;
         if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code) != CURLE_OK ||
-            http_code < 200 || http_code >= 400) {
+            (format == WEBINAR_JSON_RESPONSE ? http_code != 200 : (http_code < 200 || http_code >= 400))) {
             free(chunk.memory);
             cleanCurrentResponse();
-            const char *message = format == DEVICE_LICENSE_RESPONSE ?
-                "Device license request returned an unsuccessful HTTP status" :
-                "Account registration returned an unsuccessful HTTP status";
-            setCurrentResponse(ERR_CURL_RESP, message, strlen(message));
+            setCurrentResponse(ERR_CURL_RESP, status_error, strlen(status_error));
             return ERR_CURL_RESP;
         }
         if (!chunk.memory) {
@@ -354,7 +361,7 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             json_object_put(object);
         }
         json_tokener_free(tokener);
-        if (allow_text)
+        if (status_error && format != WEBINAR_JSON_RESPONSE)
             return CURLE_OK;
         setCurrentResponse(ERR_JSON, szParseError, sizeof(szParseError) - 1);
         return ERR_JSON;
@@ -1966,6 +1973,57 @@ done:
     curl_mime_free(form);
     free(body.memory);
     curl_free(url);
+    return result;
+}
+
+int register_for_webinar(enum WebinarRegistrationEncoding encoding, const struct WebinarRegistration *registration)
+{
+    if (!registration || (encoding != WEBINAR_REGISTRATION_FORM && encoding != WEBINAR_REGISTRATION_JSON))
+        return ERR_PARAM;
+    const struct form_field fields[] = {
+        {"email_address", registration->email_address, false},
+        {"first_name", registration->first_name, false},
+        {"last_name", registration->last_name, false},
+        {"phone_number", registration->phone_number, false},
+        {"company_name", registration->company_name, false},
+        {"member_id", registration->member_id, false},
+        {"webiinar_date", registration->webinar_date, false}
+    };
+    size_t count = sizeof(fields) / sizeof(fields[0]);
+    for (size_t i = 0; i < count; ++i)
+        if (!fields[i].value)
+            return ERR_PARAM;
+
+    if (encoding == WEBINAR_REGISTRATION_JSON) {
+        json_object *body = json_object_new_object();
+        if (!body)
+            return ERR_CURL;
+        int result = ERR_CURL;
+        for (size_t i = 0; i < count; ++i) {
+            if (!add_json_member(body, fields[i].name, json_object_new_string(fields[i].value)))
+                goto json_done;
+        }
+        const char *payload = json_payload(body);
+        if (payload)
+            result = request_with_api_key_format(REQ_POST, "https://www.route4me.com/actions/webinar_register.php?format=json",
+                                                 NULL, "&", payload, WEBINAR_JSON_RESPONSE);
+json_done:
+        json_object_put(body);
+        return result;
+    }
+
+    struct byte_buffer body = {0};
+    int result = ERR_CURL;
+    for (size_t i = 0; i < count; ++i) {
+        if (!add_registration_field(NULL, &body, fields[i].name, fields[i].value))
+            goto done;
+    }
+    char *url = url_with_api_key("https://api.route4me.com/actions/webinar_register.php", NULL, "?");
+    if (url)
+        result = transfer_request(REQ_POST, url, body.memory, NULL, NULL, WEBINAR_FORM_RESPONSE);
+    curl_free(url);
+done:
+    free(body.memory);
     return result;
 }
 
