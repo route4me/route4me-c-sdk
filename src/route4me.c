@@ -1592,13 +1592,14 @@ static int add_json_member(json_object *props, const char *name, json_object *va
 }
 
 static const char CUSTOM_NOTE_TYPE_URL[] = "https://wh.route4me.com/modules/api/v5.0/custom-note-type";
+static const char CUSTOM_NOTE_TYPES_V4_URL[] = "https://api.route4me.com/api.v4/note_custom_types.php";
 
 int list_custom_note_types_v5(void)
 {
     return request_with_api_key_format(REQ_GET, CUSTOM_NOTE_TYPE_URL, NULL, "?", NULL, STRICT_2XX_JSON);
 }
 
-int create_custom_note_type_v5(const char *type, const json_object *values)
+static int post_custom_note_type(const char *endpoint, const char *type, const json_object *values)
 {
     if (values && !json_object_is_type(values, json_type_array))
         return ERR_PARAM;
@@ -1616,10 +1617,48 @@ int create_custom_note_type_v5(const char *type, const json_object *values)
         (!values || add_json_member(body, "values", json_object_get((json_object *)values)))) {
         const char *payload = json_object_to_json_string_ext(body, JSON_C_TO_STRING_PLAIN);
         if (payload)
-            result = request_with_api_key_format(REQ_POST, CUSTOM_NOTE_TYPE_URL, NULL, "?", payload, STRICT_2XX_JSON);
+            result = request_with_api_key_format(REQ_POST, endpoint, NULL, "?", payload, STRICT_2XX_JSON);
     }
     json_object_put(body);
     return result;
+}
+
+int create_custom_note_type_v5(const char *type, const json_object *values)
+{
+    return post_custom_note_type(CUSTOM_NOTE_TYPE_URL, type, values);
+}
+
+static int custom_note_type_v4_result(int result, enum json_type expected)
+{
+    if (result || json_object_is_type(getJSONResponse(), expected))
+        return result;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char *message = expected == json_type_array ? "Expected a custom note type array" : "Expected a custom note type result object";
+    setCurrentResponse(ERR_JSON, message, strlen(message));
+    return ERR_JSON;
+}
+
+int list_custom_note_types_v4(void)
+{
+    int result = request_with_api_key_format(REQ_GET, CUSTOM_NOTE_TYPES_V4_URL, NULL, "?", NULL, STRICT_2XX_JSON);
+    return custom_note_type_v4_result(result, json_type_array);
+}
+
+int create_custom_note_type_v4(const char *type, const json_object *values)
+{
+    int result = post_custom_note_type(CUSTOM_NOTE_TYPES_V4_URL, type, values);
+    return custom_note_type_v4_result(result, json_type_object);
+}
+
+int delete_custom_note_type_v4(int64_t id)
+{
+    if (id <= 0)
+        return ERR_PARAM;
+    char body[sizeof("{\"id\":}") + sizeof(id) * CHAR_BIT];
+    snprintf(body, sizeof(body), "{\"id\":%" PRId64 "}", id);
+    int result = request_with_api_key_format(REQ_DELETE, CUSTOM_NOTE_TYPES_V4_URL, NULL, "?", body, STRICT_2XX_JSON);
+    return custom_note_type_v4_result(result, json_type_object);
 }
 
 /* OPTIMIZATIONS */
