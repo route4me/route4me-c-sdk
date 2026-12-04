@@ -80,5 +80,6 @@ int cursor_report(const char *name, int expected_calls, int expected_fields)
     printf("CURSOR_COUNTS case=%s calls=%zu fields=%zu existing_prefix_bytes_examined=%zu "
            "existing_prefix_bytes_copied=0 appended_bytes=%zu direct_allocations=%zu direct_frees=%zu\n",
            name, calls, fields, scans, appended, allocations, frees);
-    return calls != (size_t)expected_calls || fields != (size_t)expected_fields || allocations || frees;
+    return calls != (size_t)expected_calls || fields != (size_t)expected_fields ||
+           allocations || frees || (expected_fields == 0 && (scans || appended));
 }
