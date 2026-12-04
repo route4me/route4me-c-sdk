@@ -1461,6 +1461,29 @@ int get_user_v4(int64_t member_id)
     return request_with_api_key(REQ_GET, USERS_V4_URL "?member_id=", id, "&", NULL);
 }
 
+int create_user_v4(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_POST, USERS_V4_URL, NULL, "?", json_body);
+}
+
+int update_user_v4(const char *json_body)
+{
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_PUT, USERS_V4_URL, NULL, "?", json_body);
+}
+
+int remove_user_v4(int64_t member_id)
+{
+    if (member_id <= 0)
+        return ERR_PARAM;
+    char body[64];
+    snprintf(body, sizeof(body), "{\"member_id\":%" PRId64 "}", member_id);
+    return request_with_api_key(REQ_DELETE, USERS_V4_URL, NULL, "?", body);
+}
+
 int get_account_profile(void)
 {
     if (!*m_key || strpbrk(m_key, "\r\n"))

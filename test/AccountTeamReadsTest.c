@@ -151,6 +151,23 @@ int main(void)
     const char change[] = "{ \"driving_rate\" : 5 }";
     const char bulk[] = "{ \"users\" : [{\"member_first_name\":\"One\"},{\"member_first_name\":\"Two\"}] }\n";
     const char user[] = "{\"member_id\":4294967321}";
+    const char update_v4[] = "{ \"member_id\":4294967321, \"member_first_name\":\"A & B\" }\n";
+    const char deleted[] = "{\"status\":true}";
+    expect(USERS_V4 KEY, "POST", create, 0, user);
+    CHECK(create_user_v4(create) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "member_id", &value));
+    CHECK(json_object_get_int64(value) == INT64_C(4294967321));
+    expect(USERS_V4 KEY, "PUT", update_v4, 0, "{\"member_id\":4294967321,\"member_first_name\":\"A & B\"}");
+    CHECK(update_user_v4(update_v4) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "member_first_name", &value));
+    CHECK(!strcmp(json_object_get_string(value), "A & B"));
+    expect(USERS_V4 KEY, "DELETE", user, 0, deleted);
+    CHECK(remove_user_v4(INT64_C(4294967321)) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &value) && json_object_get_boolean(value));
+    expect(USERS_V4 KEY, "PUT", update_v4, 0, "{} trailing");
+    CHECK(update_user_v4(update_v4) == ERR_JSON && matched() && !getJSONResponse());
+    expect(USERS_V4 KEY, "GET", NULL, 0, "{\"results\":[],\"total\":0}");
+    CHECK(list_users_v4() == 0 && matched());
     expect(TEAM KEY, "POST", create, 0, user);
     CHECK(create_team_user(create) == 0 && matched());
     expect(TEAM "/4294967321" KEY, "PATCH", change, 0, user);
@@ -172,6 +189,12 @@ int main(void)
     }
     expect(NULL, NULL, NULL, 0, NULL);
     CHECK(create_team_user(NULL) == ERR_PARAM && create_team_user("") == ERR_PARAM);
+    last_raw = getRawResponse();
+    last_json = getJSONResponse();
+    CHECK(create_user_v4(NULL) == ERR_PARAM && create_user_v4("") == ERR_PARAM);
+    CHECK(update_user_v4(NULL) == ERR_PARAM && update_user_v4("") == ERR_PARAM);
+    CHECK(remove_user_v4(0) == ERR_PARAM && remove_user_v4(-1) == ERR_PARAM);
+    CHECK(getRawResponse() == last_raw && getJSONResponse() == last_json);
     CHECK(update_team_user(0, change) == ERR_PARAM && update_team_user(-1, change) == ERR_PARAM);
     CHECK(update_team_user(7, NULL) == ERR_PARAM && update_team_user(7, "") == ERR_PARAM);
     CHECK(remove_team_user(0) == ERR_PARAM && remove_team_user(-1) == ERR_PARAM);
