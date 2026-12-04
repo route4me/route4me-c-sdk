@@ -293,7 +293,8 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     if(res != CURLE_OK)
     {
         free(chunk.memory);
-        if (format == OA_ANALYSIS_JSON || format == OA_ANALYSIS_DOWNLOAD || format == OA_AUDIT_JSON) {
+        if (format == STRICT_2XX_JSON || format == OA_ANALYSIS_JSON ||
+            format == OA_ANALYSIS_DOWNLOAD || format == OA_AUDIT_JSON) {
             cleanCurrentResponse();
             setCurrentResponse(ERR_CURL_RESP, curl_easy_strerror(res), strlen(curl_easy_strerror(res)));
             return ERR_CURL_RESP;
@@ -3313,6 +3314,52 @@ int get_telematics_gateway_vendors(const char *api_token)
         return ERR_PARAM;
     return request_with_api_key(REQ_GET, "https://api.route4me.com/api.v4/telematics/vendors.php?api_token=",
                                 api_token, "&", NULL);
+}
+
+static int gateway_get(const char *api_token, const char *connection_token, const char *resource)
+{
+    if (str_empty(api_token) || (resource && !valid_path_id(connection_token)))
+        return ERR_PARAM;
+    char *token = curl_easy_escape(curl, api_token, 0);
+    char *connection = resource ? curl_easy_escape(curl, connection_token, 0) : NULL;
+    char *url = NULL;
+    if (token && (!resource || connection)) {
+        url = curl_maprintf("https://production-api-telematics.route4me.com/api/connections%s%s%s?api_token=%s",
+                            resource ? "/" : "", connection ? connection : "", resource ? resource : "", token);
+    }
+    curl_free(connection);
+    curl_free(token);
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    struct curl_slist *headers = curl_slist_append(NULL, "Accept: text/html");
+    if (headers) {
+        result = transfer_request(REQ_GET, url, NULL, NULL, headers, STRICT_2XX_JSON);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+        curl_slist_free_all(headers);
+    }
+    curl_free(url);
+    return result;
+}
+
+int list_gateway_connections(const char *api_token)
+{
+    return gateway_get(api_token, NULL, NULL);
+}
+
+int list_gateway_vehicles(const char *api_token, const char *connection_token)
+{
+    return gateway_get(api_token, connection_token, "/vehicles");
+}
+
+int get_gateway_vehicle_locations(const char *api_token, const char *connection_token)
+{
+    return gateway_get(api_token, connection_token, "/vehicles/locations");
+}
+
+int resync_gateway_vehicles(const char *api_token, const char *connection_token)
+{
+    return gateway_get(api_token, connection_token, "/vehicles/resync");
 }
 
 /* ORDERS */

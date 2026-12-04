@@ -12,12 +12,16 @@
 #include <time.h>
 
 #define CATALOG "https://telematics.route4me.com/api/vendors.php"
+#define GATEWAY "https://production-api-telematics.route4me.com/api/connections"
+#define GATEWAY_VEHICLES GATEWAY "/fleet%20%2F%3F%26/vehicles"
 
 static const char *endpoint, *reply;
 static const char *const *parameters;
 static size_t parameter_count;
 static const char *url, *method, *body, *want_method, *want_body;
-static int want_accept, transfers, mismatch, releases;
+static const char *want_accept;
+static long http_status;
+static int transfers, mismatch, releases;
 static struct curl_slist *headers, *owned_headers;
 static curl_write_callback writer;
 static void *context;
@@ -83,13 +87,22 @@ static void expect(const char *base, const char *const *query, size_t count,
     parameters = query;
     parameter_count = count;
     reply = response;
-    want_accept = accept;
+    want_accept = accept ? "Accept: application/json" : NULL;
+    http_status = 200;
     url = NULL;
     method = want_method = "GET";
     body = want_body = NULL;
     writer = NULL;
     context = NULL;
     transfers = mismatch = releases = 0;
+}
+
+static void expect_gateway(const char *path, const char *response, long status)
+{
+    static const char *const query[] = {"api_token=sample%20%26%2F%2B"};
+    expect(path, query, 1, response, 0);
+    want_accept = "Accept: text/html";
+    http_status = status;
 }
 
 static int url_matches(void)
@@ -147,6 +160,20 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
 
 void __real_curl_slist_free_all(struct curl_slist *);
 
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    va_list args;
+    va_start(args, info);
+    switch (info) {
+        case CURLINFO_RESPONSE_CODE: *va_arg(args, long *) = http_status; break;
+        case CURLINFO_REDIRECT_URL: *va_arg(args, char **) = NULL; break;
+        default: va_end(args); return CURLE_UNKNOWN_OPTION;
+    }
+    va_end(args);
+    return CURLE_OK;
+}
+
 void __wrap_curl_slist_free_all(struct curl_slist *list)
 {
     if (list) {
@@ -166,7 +193,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         mismatch = 1;
     if (!method || strcmp(method, want_method) || (want_body ? !body || strcmp(body, want_body) : body != NULL))
         mismatch = 1;
-    const char *header = want_body ? "Content-Type: application/json" : want_accept ? "Accept: application/json" : NULL;
+    const char *header = want_body ? "Content-Type: application/json" : want_accept;
     if (header) {
         if (!headers || !headers->data || strcmp(headers->data, header) || headers->next)
             mismatch = 1;
@@ -181,10 +208,15 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     return CURLE_OK;
 }
 
-static int received(enum json_type type)
+static int matched_request(void)
 {
     return transfers == 1 && !mismatch && !headers && !owned_headers &&
-           releases == (want_accept || want_body != NULL) && getRawResponse() && !strcmp(getRawResponse(), reply) &&
+           releases == (want_accept || want_body != NULL);
+}
+
+static int received(enum json_type type)
+{
+    return matched_request() && getRawResponse() && !strcmp(getRawResponse(), reply) &&
            json_object_is_type(getJSONResponse(), type);
 }
 
@@ -455,6 +487,42 @@ int main(int argc, char **argv)
     CHECK(create_telematics_connection("gateway/?& a", create_json) == ERR_JSON && !mismatch && transfers == 1);
     CHECK(getRawResponse() && !strcmp(getRawResponse(), "broken") && !getJSONResponse());
     CHECK(!headers && !owned_headers && releases == 1);
+    const char *api_token = "sample &/+";
+    const char *connection_token = "fleet /?&";
+    json_object *field = NULL;
+    expect_gateway(GATEWAY, "[{\"id\":3,\"name\":\"Example\"}]", 200);
+    CHECK(list_gateway_connections(api_token) == 0 && received(json_type_array));
+    CHECK(json_object_array_length(getJSONResponse()) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(getJSONResponse(), 0), "id", &field));
+    CHECK(json_object_get_int(field) == 3);
+
+    expect_gateway(GATEWAY_VEHICLES, "[{\"vehicle_id\":\"example\"}]", 200);
+    CHECK(list_gateway_vehicles(api_token, connection_token) == 0 && received(json_type_array));
+    CHECK(json_object_array_length(getJSONResponse()) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(getJSONResponse(), 0), "vehicle_id", &field));
+    CHECK(!strcmp(json_object_get_string(field), "example"));
+
+    expect_gateway(GATEWAY_VEHICLES "/locations", "[{\"vehicle_id\":\"example\",\"Latitude\":0.25}]", 200);
+    CHECK(get_gateway_vehicle_locations(api_token, connection_token) == 0 && received(json_type_array));
+    CHECK(json_object_array_length(getJSONResponse()) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(getJSONResponse(), 0), "Latitude", &field));
+    CHECK(json_object_get_double(field) == 0.25);
+
+    expect_gateway(GATEWAY_VEHICLES "/resync", "{\"status\":\"ok\"}", 200);
+    CHECK(resync_gateway_vehicles(api_token, connection_token) == 0 && received(json_type_object));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &field));
+    CHECK(!strcmp(json_object_get_string(field), "ok"));
+
+    expect_gateway(GATEWAY_VEHICLES "/resync", "{\"status\":\"ok\"}", 403);
+    CHECK(resync_gateway_vehicles(api_token, connection_token) == ERR_CURL_RESP && matched_request());
+    CHECK(!getJSONResponse());
+    expect_gateway(GATEWAY_VEHICLES "/locations", "[] trailing", 200);
+    CHECK(get_gateway_vehicle_locations(api_token, connection_token) == ERR_JSON && matched_request());
+    CHECK(!getJSONResponse() && getRawResponse() && !strcmp(getRawResponse(), reply));
+    expect_gateway(GATEWAY, "[]", 200);
+    CHECK(list_gateway_connections(api_token) == 0 && received(json_type_array));
+    CHECK(json_object_array_length(getJSONResponse()) == 0);
+
     expect(catalog, key_only, COUNT(key_only), "{\"vendors\":[]}", 0);
     CHECK(get_telematics_vendors(NULL) == 0 && received(json_type_object));
 
@@ -490,6 +558,16 @@ int main(int argc, char **argv)
     CHECK(create_telematics_connection(NULL, "{}") == ERR_PARAM && create_telematics_connection("api", "") == ERR_PARAM);
     CHECK(update_telematics_connection("api", "", "{}") == ERR_PARAM && update_telematics_connection("api", "connection", NULL) == ERR_PARAM);
     CHECK(delete_telematics_connection("", "connection") == ERR_PARAM && delete_telematics_connection("api", NULL) == ERR_PARAM);
+    CHECK(list_gateway_connections(NULL) == ERR_PARAM && list_gateway_connections("") == ERR_PARAM);
+    CHECK(list_gateway_vehicles(NULL, connection_token) == ERR_PARAM);
+    CHECK(get_gateway_vehicle_locations("", connection_token) == ERR_PARAM);
+    CHECK(resync_gateway_vehicles(NULL, connection_token) == ERR_PARAM);
+    const char *bad_paths[] = {NULL, "", ".", ".."};
+    for (size_t i = 0; i < COUNT(bad_paths); ++i) {
+        CHECK(list_gateway_vehicles(api_token, bad_paths[i]) == ERR_PARAM);
+        CHECK(get_gateway_vehicle_locations(api_token, bad_paths[i]) == ERR_PARAM);
+        CHECK(resync_gateway_vehicles(api_token, bad_paths[i]) == ERR_PARAM);
+    }
 #ifdef VENDOR_COUNTERS
     building = 1;
     escapes = 0;

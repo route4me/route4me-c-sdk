@@ -1306,6 +1306,20 @@ int get_telematics_connection(const char *api_token, const char *connection_toke
 /** List vendors available for gateway connection setup using a nonempty API token. */
 int get_telematics_gateway_vendors(const char *api_token);
 
+/** Read connection accounts directly from the telematics gateway as a JSON array.
+ * These gateway calls take an explicit nonempty API token. The per-connection
+ * operations take a second token which is encoded as a single path segment. */
+int list_gateway_connections(const char *api_token);
+
+/** Read a connection's vehicle records as a JSON array. */
+int list_gateway_vehicles(const char *api_token, const char *connection_token);
+
+/** Read a connection's latest reported vehicle locations as a JSON array. */
+int get_gateway_vehicle_locations(const char *api_token, const char *connection_token);
+
+/** Request a vehicle resync and read the JSON status object via the response getters. */
+int resync_gateway_vehicles(const char *api_token, const char *connection_token);
+
 /** List V5 vehicle profiles. Set with_pagination to 0 or 1 and pass positive
  * page and per_page values. The result is available through the response getters.
  */
