@@ -194,7 +194,7 @@ static const char *json_payload(json_object *body)
     return body ? json_object_to_json_string(body) : NULL;
 }
 
-enum response_format { LEGACY_JSON, STRICT_JSON, JSON_OR_TEXT };
+enum response_format { LEGACY_JSON, STRICT_JSON, DEVICE_LICENSE_RESPONSE, ACCOUNT_REGISTRATION_RESPONSE };
 
 static bool legacy_response_matches(const char *raw, json_object *parsed)
 {
@@ -290,14 +290,17 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             }
         }
     }
-    if (format == JSON_OR_TEXT) {
+    bool allow_text = format == DEVICE_LICENSE_RESPONSE || format == ACCOUNT_REGISTRATION_RESPONSE;
+    if (allow_text) {
         long http_code = 0L;
         if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code) != CURLE_OK ||
             http_code < 200 || http_code >= 400) {
             free(chunk.memory);
             cleanCurrentResponse();
-            const char message[] = "Device license request returned an unsuccessful HTTP status";
-            setCurrentResponse(ERR_CURL_RESP, message, sizeof(message) - 1);
+            const char *message = format == DEVICE_LICENSE_RESPONSE ?
+                "Device license request returned an unsuccessful HTTP status" :
+                "Account registration returned an unsuccessful HTTP status";
+            setCurrentResponse(ERR_CURL_RESP, message, strlen(message));
             return ERR_CURL_RESP;
         }
         if (!chunk.memory) {
@@ -334,7 +337,7 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             json_object_put(object);
         }
         json_tokener_free(tokener);
-        if (format == JSON_OR_TEXT)
+        if (allow_text)
             return CURLE_OK;
         setCurrentResponse(ERR_JSON, szParseError, sizeof(szParseError) - 1);
         return ERR_JSON;
@@ -1836,7 +1839,7 @@ int register_account(enum AccountRegistrationEncoding encoding, const char *plan
             goto done;
     }
     /* libcurl sets the URL-encoded content type for POSTFIELDS and the boundary for MIMEPOST. */
-    result = transfer_request(REQ_POST, url, body.memory, form, NULL, JSON_OR_TEXT);
+    result = transfer_request(REQ_POST, url, body.memory, form, NULL, ACCOUNT_REGISTRATION_RESPONSE);
     if (form)
         curl_easy_setopt(curl, CURLOPT_MIMEPOST, (curl_mime *)NULL);
 done:
@@ -1895,7 +1898,7 @@ int verify_device_license(const char *device_id, const char *device_type, const 
         const char *payload = json_payload(body);
         if (payload)
             result = request_with_api_key_format(REQ_POST, "https://api.route4me.com/api/device/verify_device_license.php",
-                                                 NULL, "?", payload, JSON_OR_TEXT);
+                                                 NULL, "?", payload, DEVICE_LICENSE_RESPONSE);
     }
     json_object_put(body);
     return result;

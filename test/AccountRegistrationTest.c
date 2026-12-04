@@ -18,6 +18,7 @@ static void *context;
 static curl_mime *attached;
 static size_t names, values;
 static int post, transfers, detaches, mismatch;
+static long http_status = 200;
 
 CURLcode __real_curl_mime_name(curl_mimepart *, const char *);
 CURLcode __real_curl_mime_data(curl_mimepart *, const char *, size_t);
@@ -62,6 +63,18 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
     return CURLE_OK;
 }
 
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    if (info != CURLINFO_RESPONSE_CODE)
+        return CURLE_UNKNOWN_OPTION;
+    va_list args;
+    va_start(args, info);
+    *va_arg(args, long *) = http_status;
+    va_end(args);
+    return CURLE_OK;
+}
+
 CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
@@ -101,6 +114,11 @@ int main(void)
     CHECK(register_account(REGISTRATION_URLENCODED, "fleet", &selector, 1, fields) == 0);
     CHECK(!mismatch && transfers == 2 && !strcmp(getRawResponse(), reply) && getJSONResponse());
     CHECK(json_object_object_length(fields) == 8);
+    http_status = 403;
+    CHECK(register_account(REGISTRATION_URLENCODED, "fleet", &selector, 1, fields) == ERR_CURL_RESP);
+    CHECK(!mismatch && !getRawResponse() && !getJSONResponse());
+    CHECK(getErrorMessage() && strstr(getErrorMessage(), "Account registration"));
+    http_status = 200;
 
     CHECK(register_account(REGISTRATION_MULTIPART, "x", &selector, 0, fields) == ERR_PARAM);
     CHECK(register_account(REGISTRATION_URLENCODED, "", NULL, 1, fields) == ERR_PARAM);
@@ -113,7 +131,7 @@ int main(void)
     CHECK(register_account(REGISTRATION_URLENCODED, "x", NULL, 0, fields) == ERR_PARAM);
     json_object_object_add(fields, "strCompany", json_object_new_string_len("a\0b", 3));
     CHECK(register_account(REGISTRATION_URLENCODED, "x", NULL, 0, fields) == ERR_PARAM);
-    CHECK(transfers == 2);
+    CHECK(transfers == 3);
     json_object_put(fields);
     cleanUp();
 
@@ -125,7 +143,7 @@ int main(void)
     expected_body = "chkTerms=0&plan=fleet&strPhone=%2B1&strCompany=A+B&industry=field&business_member_type=driver";
     reply = "registration declined";
     CHECK(register_account(REGISTRATION_URLENCODED, "fleet", NULL, 0, fields) == 0);
-    CHECK(!mismatch && transfers == 3 && !strcmp(getRawResponse(), reply) && !getJSONResponse());
+    CHECK(!mismatch && transfers == 4 && !strcmp(getRawResponse(), reply) && !getJSONResponse());
     CHECK(json_object_object_get_ex(retained, "member_id", &id) && json_object_get_int(id) == 51);
     json_object_put(retained);
     json_object_put(fields);
