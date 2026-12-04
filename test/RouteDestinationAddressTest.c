@@ -18,6 +18,7 @@
 #define STATUS_BASE "https://wh.route4me.com/modules/api/v5.0/route-status/"
 #define STATUS_ITEM STATUS_BASE "zone%2F4%20%26%3F"
 #define STATUS_AUTH "?api_key=off%26line"
+#define MERGE_ACTION "https://api.route4me.com/actions/merge_routes.php" STATUS_AUTH
 
 static const char *url, *method, *body, *expected_url, *expected_method, *expected_body, *reply;
 static struct curl_slist *headers;
@@ -106,6 +107,7 @@ int main(void)
     const char payload[] = "{ \"alias\" : \"North gate\", \"custom_fields\" : {\"bay\":\"A&B\"} }\n";
     const char address[] = "{\"route_destination_id\":9223372036854775807,\"alias\":\"North gate\"}";
     json_object *id = NULL, *options = NULL;
+    json_object *merge_ids = NULL;
     int result = 0;
     init(legacy_key, 0);
     expect("https://www.route4me.com/api.v4/route.php?api_key=offline&route_id=r7&route_destination_id=17",
@@ -278,7 +280,45 @@ int main(void)
     expect_urlencoded = 1;
     CHECK(move_route_destination(route, INT64_MAX, NULL) == 0 && matched());
 
+    struct MapPoint depot = {12.5, -40.25};
+    const char form_start[] = "route_ids=z%262%2Ca%2B1&depot_address=North%20%26%20Main%3D2&remove_origin=";
+    char form[160];
+    snprintf(form, sizeof(form), "%sFalse&depot_lat=12.5&depot_lng=-40.25", form_start);
+    expect(MERGE_ACTION, "POST", form, "{\"status\":true,\"route_id\":\"combined\"}");
+    expect_urlencoded = 1;
+    CHECK(merge_routes("z&2,a+1", "North & Main=2", depot, 0) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "route_id", &id) &&
+          !strcmp(json_object_get_string(id), "combined"));
+    snprintf(form, sizeof(form), "%sTrue&depot_lat=12.5&depot_lng=-40.25", form_start);
+    expect(MERGE_ACTION, "POST", form, "{\"status\":false}");
+    expect_urlencoded = 1;
+    CHECK(merge_routes("z&2,a+1", "North & Main=2", depot, 1) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &id) && !json_object_get_boolean(id));
+    const char ordered[] = "[\"z&2\",\"a\\\"1\",\"z&2\"]";
+    merge_ids = json_tokener_parse(ordered);
+    CHECK(merge_ids != NULL);
+    expect(MERGE_ACTION, "POST", ordered, "{\"status\":true}");
+    CHECK(merge_routes_by_ids(merge_ids) == 0 && matched() && json_object_array_length(merge_ids) == 3);
+    expect(MERGE_ACTION, "POST", ordered, "{} trailing");
+    CHECK(merge_routes_by_ids(merge_ids) == ERR_JSON && matched() && !getJSONResponse());
+
     expect(NULL, NULL, NULL, NULL);
+    CHECK(merge_routes(NULL, "depot", depot, 0) == ERR_PARAM);
+    CHECK(merge_routes("one", "depot", depot, 0) == ERR_PARAM);
+    CHECK(merge_routes(",one", "depot", depot, 0) == ERR_PARAM);
+    CHECK(merge_routes("one,two,", "depot", depot, 0) == ERR_PARAM);
+    CHECK(merge_routes("one,,two", "depot", depot, 0) == ERR_PARAM);
+    CHECK(merge_routes("one,two", "", depot, 0) == ERR_PARAM);
+    CHECK(merge_routes("one,two", "depot", depot, -1) == ERR_PARAM);
+    CHECK(merge_routes("one,two", "depot", (struct MapPoint){91, 0}, 0) == ERR_PARAM);
+    CHECK(merge_routes("one,two", "depot", (struct MapPoint){0, -181}, 0) == ERR_PARAM);
+    CHECK(merge_routes_by_ids(NULL) == ERR_PARAM);
+    json_object_array_add(merge_ids, json_object_new_int(3));
+    CHECK(merge_routes_by_ids(merge_ids) == ERR_PARAM);
+    json_object_array_put_idx(merge_ids, 3, json_object_new_string(""));
+    CHECK(merge_routes_by_ids(merge_ids) == ERR_PARAM);
+    json_object_array_del_idx(merge_ids, 1, 3);
+    CHECK(merge_routes_by_ids(merge_ids) == ERR_PARAM && transfers == 0);
     CHECK(move_route_destination(NULL, 1, NULL) == ERR_PARAM && move_route_destination(route, 0, NULL) == ERR_PARAM);
     CHECK(move_route_destination(route, 1, &zero) == ERR_PARAM);
     CHECK(reoptimize_route_v3("", 0, "Time") == ERR_PARAM && reoptimize_route_v3(route, 2, "Time") == ERR_PARAM);
@@ -311,6 +351,7 @@ int main(void)
     CHECK(update_route_destination_address(route, 17, NULL) == ERR_PARAM && update_route_destination_address(route, 17, "") == ERR_PARAM);
     CHECK(transfers == 0);
 done:
+    json_object_put(merge_ids);
     json_object_put(options);
     cleanUp();
     return result;
