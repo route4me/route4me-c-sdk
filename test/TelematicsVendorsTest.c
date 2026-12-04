@@ -395,6 +395,31 @@ int main(int argc, char **argv)
     CHECK(get_telematics_gateway_vendors("demo/& token") == 0 && received(json_type_array));
     CHECK(json_object_array_length(getJSONResponse()) == 1);
 
+    const char *connections_v5 = "https://wh.route4me.com/modules/api/v5.0/telematics/connections";
+    const char *pending = "https://wh.route4me.com/modules/api/v5.0/vehicles/sync/pending";
+    const char *const filtered[] = {"api_key=offline", "page=2", "per_page=100", "connection_token=unit%3F%26%20%2F"};
+    const char sync_json[] = "{ \"vehicle_alias\":\"A & B\", \"r4m_telematics_gateway_connection_id\":37,"
+                             "\"r4m_telematics_gateway_vehicle_id\":40, \"external_telematics_vehicle_ids\":50 }";
+    expect(connections_v5, key_only, COUNT(key_only), "[]", 1);
+    CHECK(list_telematics_connections_v5(0, 0, NULL) == 0 && received(json_type_array));
+    expect(connections_v5, page_fields, COUNT(page_fields), "[]", 1);
+    CHECK(list_telematics_connections_v5(1, 0, "") == 0 && received(json_type_array));
+    expect(connections_v5, per_page_fields, COUNT(per_page_fields), "[]", 1);
+    CHECK(list_telematics_connections_v5(0, 15, NULL) == 0 && received(json_type_array));
+    expect(connections_v5, filtered, COUNT(filtered), "[{\"name\":\"A\"}]", 1);
+    CHECK(list_telematics_connections_v5(2, 100, "unit?& /") == 0 && received(json_type_array));
+    CHECK(json_object_array_length(getJSONResponse()) == 1);
+    expect(pending, key_only, COUNT(key_only), "{\"vehicle_id\":\"sample-17\"}", 0);
+    want_method = "POST"; want_body = sync_json;
+    CHECK(sync_pending_vehicle_v5(sync_json) == 0 && received(json_type_object));
+    expect(pending, key_only, COUNT(key_only), "broken", 0);
+    want_method = "POST"; want_body = sync_json;
+    CHECK(sync_pending_vehicle_v5(sync_json) == ERR_JSON && !mismatch && transfers == 1);
+    CHECK(!headers && !owned_headers && releases == 1);
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), "broken") && !getJSONResponse());
+    expect(connections_v5, key_only, COUNT(key_only), "[]", 1);
+    CHECK(list_telematics_connections_v5(0, 0, NULL) == 0 && received(json_type_array));
+
     const char *const member_query[] = {"member_id=4294967297", "api_key=offline"};
     const char *const write_api[] = {"api_token=gateway%2F%3F%26%20a"};
     const char *const write_both[] = {"api_token=gateway%2F%3F%26%20a", "connection_token=unit%20%2B%26"};
@@ -444,6 +469,10 @@ int main(int argc, char **argv)
     CHECK(get_telematics_connection(NULL, "unit") == ERR_PARAM && get_telematics_connection("", "unit") == ERR_PARAM);
     CHECK(get_telematics_connection("demo", NULL) == ERR_PARAM && get_telematics_connection("demo", "") == ERR_PARAM);
     CHECK(get_telematics_gateway_vendors(NULL) == ERR_PARAM && get_telematics_gateway_vendors("") == ERR_PARAM);
+    CHECK(list_telematics_connections_v5(-1, 10, NULL) == ERR_PARAM);
+    CHECK(list_telematics_connections_v5(1, -1, NULL) == ERR_PARAM);
+    CHECK(list_telematics_connections_v5(1, 101, NULL) == ERR_PARAM);
+    CHECK(sync_pending_vehicle_v5(NULL) == ERR_PARAM && sync_pending_vehicle_v5("") == ERR_PARAM);
     CHECK(register_telematics_member(0) == ERR_PARAM && register_telematics_member(-1) == ERR_PARAM);
     CHECK(create_telematics_connection(NULL, "{}") == ERR_PARAM && create_telematics_connection("api", "") == ERR_PARAM);
     CHECK(update_telematics_connection("api", "", "{}") == ERR_PARAM && update_telematics_connection("api", "connection", NULL) == ERR_PARAM);

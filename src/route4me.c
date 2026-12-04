@@ -1625,6 +1625,11 @@ int create_vehicle_v5(const char *json_body)
     return post_vehicle_json(VEHICLES_V5_URL, json_body);
 }
 
+int sync_pending_vehicle_v5(const char *json_body)
+{
+    return post_vehicle_json(VEHICLES_V5_URL "/sync/pending", json_body);
+}
+
 int get_vehicle_v5(const char *vehicle_id)
 {
     if (!valid_path_id(vehicle_id))
@@ -1943,6 +1948,23 @@ int get_telematics_vendors(const struct VendorQuery *query)
 int get_oa_vendors(void)
 {
     return get_with_filters("https://oa.route4me.com/api/v1/vendors", NULL, 0, true);
+}
+
+int list_telematics_connections_v5(int page, int per_page, const char *connection_token)
+{
+    if (page < 0 || per_page < 0 || per_page > 100)
+        return ERR_PARAM;
+    char page_text[sizeof(int) * CHAR_BIT + 1], per_page_text[sizeof(int) * CHAR_BIT + 1];
+    if (page)
+        snprintf(page_text, sizeof(page_text), "%d", page);
+    if (per_page)
+        snprintf(per_page_text, sizeof(per_page_text), "%d", per_page);
+    const struct query_filter filters[] = {
+        {"page", page ? page_text : NULL}, {"per_page", per_page ? per_page_text : NULL},
+        {"connection_token", str_empty(connection_token) ? NULL : connection_token}
+    };
+    return get_with_filters("https://wh.route4me.com/modules/api/v5.0/telematics/connections",
+                            filters, sizeof(filters) / sizeof(filters[0]), true);
 }
 
 #define TELEMATICS_CONNECTIONS_URL "https://api.route4me.com/api.v4/telematics/connections.php"
