@@ -34,18 +34,17 @@ struct response_data getCurrentResponse(void)
     return current_response;
 }
 
-static void setCurrentResponse(int error_code, const char* error_message, size_t message_length)
+static void setCurrentResponse(int error_code, const char* error_message, int error_strlen)
 {
     current_response.m_err_code = error_code;
-    size_t bytes = message_length + 1;
-    char *message = realloc(current_response.m_err_msg, bytes);
+    char *message = realloc(current_response.m_err_msg, strlen(error_message) + 1);
     if (message == NULL) {
         free(current_response.m_err_msg);
         current_response.m_err_msg = NULL;
         return;
     }
     current_response.m_err_msg = message;
-    memcpy(message, error_message, bytes);
+    strcpy(current_response.m_err_msg, error_message);
 }
 
 int getErrorCode(void)
@@ -264,8 +263,7 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
             if(res != CURLE_OK)
             {
                 free(chunk.memory);
-                const char *message = curl_easy_strerror(res);
-                setCurrentResponse(ERR_CURL_RESP, message, strlen(message));
+                setCurrentResponse(ERR_CURL_RESP, curl_easy_strerror(res), strlen(curl_easy_strerror(res)));
                 return ERR_CURL_RESP;
             }
             /* A small final reply can inherit a much larger buffer from the first leg. */
@@ -302,7 +300,7 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
     } else if(chunk.size == 0)
     {
         free(chunk.memory);
-        setCurrentResponse(ERR_CURL_EMPTY, szEmptyResponse, sizeof(szEmptyResponse) - 1);
+        setCurrentResponse(ERR_CURL_EMPTY, szEmptyResponse, strlen(szEmptyResponse));
         return ERR_CURL_EMPTY;
     }
     free(current_response.m_raw_resp);
@@ -334,7 +332,7 @@ static int transfer_request(enum ReqType method, const char *url, const char *pa
     if (json_object_is_type(current_response.m_json_resp, json_type_null) ||
         !strcmp(current_response.m_raw_resp, json_object_get_string(current_response.m_json_resp)))
     {
-        setCurrentResponse(ERR_JSON, szParseError, sizeof(szParseError) - 1);
+        setCurrentResponse(ERR_JSON, szParseError, strlen(szParseError));
         return ERR_JSON;
     }
     return CURLE_OK;
