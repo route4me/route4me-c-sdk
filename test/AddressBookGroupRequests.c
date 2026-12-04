@@ -8,6 +8,7 @@
 #define CONTACTS "https://www.route4me.com/api.v4/address_book.php"
 #define V5_ADDRESSES "https://wh.route4me.com/modules/api/v5.0/address-book/addresses"
 #define CLUSTERS V5_ADDRESSES "/index/clustering"
+#define CUSTOMERS "https://wh.route4me.com/modules/api/v5.0/customers"
 #define INDEX V5_ADDRESSES "/index/all?api_key=off%26line"
 #define KEY "api_key=offline"
 
@@ -20,6 +21,7 @@ static int transfers, mismatch, expect_json_accept;
 static int expect_bearer;
 static int expect_default_post_type;
 static long reply_status;
+static char *redirect_url;
 
 static void expect(const char *first, const char *alternate, const char *method,
                    const char *payload, const char *response)
@@ -38,12 +40,21 @@ static void expect(const char *first, const char *alternate, const char *method,
     expect_bearer = 0;
     expect_default_post_type = 0;
     reply_status = 200;
+    redirect_url = NULL;
 }
 
 static void expect_json(const char *endpoint, const char *method, const char *payload, const char *response)
 {
     expect(endpoint, NULL, method, payload, response);
     expect_json_accept = 1;
+}
+
+static void expect_customer(const char *endpoint, const char *method, const char *payload,
+                            const char *response, long status)
+{
+    expect_json(endpoint, method, payload, response);
+    expect_bearer = 1;
+    reply_status = status;
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -78,11 +89,13 @@ static int matches_delete_body(void)
 CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
 {
     (void)handle;
-    if (info != CURLINFO_RESPONSE_CODE)
-        return CURLE_UNKNOWN_OPTION;
     va_list args;
     va_start(args, info);
-    *va_arg(args, long *) = reply_status;
+    switch (info) {
+        case CURLINFO_RESPONSE_CODE: *va_arg(args, long *) = reply_status; break;
+        case CURLINFO_REDIRECT_URL: *va_arg(args, char **) = redirect_url; break;
+        default: va_end(args); return CURLE_UNKNOWN_OPTION;
+    }
     va_end(args);
     return CURLE_OK;
 }
@@ -160,7 +173,7 @@ int main(void)
 
     const char customer_query[] = "{ \"filters\":{\"search_query\":\"North\"},\"order_by\":[\"name\"],"
                                   "\"page\":1,\"per_page\":20,\"fields\":[\"customer_id\"] }";
-    const char customer_url[] = "https://wh.route4me.com/modules/api/v5.0/customers/list";
+    const char customer_url[] = CUSTOMERS "/list";
     const char customers[] = "{\"items\":[{\"customer_id\":4294967301}]}";
     json_object *items, *first_id;
     expect_json(customer_url, "POST", customer_query, customers);
@@ -178,6 +191,52 @@ int main(void)
     CHECK(list_customers_v5("{}") == 0 && matched() && !headers);
     expect(NULL, NULL, NULL, NULL, NULL);
     CHECK(list_customers_v5(NULL) == ERR_PARAM && list_customers_v5("") == ERR_PARAM && !transfers);
+
+    const char customer_id[] = "alpha /+?&";
+    const char customer_item[] = CUSTOMERS "/alpha%20%2F%2B%3F%26";
+    const char customer_update_url[] = CUSTOMERS "/alpha%20%2F%2B%3F%26?customer_id=alpha%20%2F%2B%3F%26";
+    const char new_customer[] = "{ \"name\" : \"A & B\", \"external_id\":\"Q\\\"T\" }";
+    const char changes_to_customer[] = "{ \"name\":\"New\" }\n";
+    const char customer_record[] = "{\"customer_id\":\"alpha /+?&\",\"name\":\"A & B\"}";
+    expect_customer(CUSTOMERS, "POST", new_customer, customer_record, 201);
+    CHECK(create_customer_v5(new_customer) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "customer_id", &first_id));
+    CHECK(json_object_is_type(first_id, json_type_string) && !strcmp(json_object_get_string(first_id), customer_id));
+    expect_customer(customer_item, "GET", NULL, customer_record, 200);
+    CHECK(get_customer_v5(customer_id) == 0 && matched() && !headers);
+    expect_customer(customer_update_url, "PUT", changes_to_customer, "{\"affected\":1}", 200);
+    CHECK(update_customer_v5(customer_id, changes_to_customer) == 0 && matched() && !headers);
+    json_object *affected = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "affected", &affected) && json_object_get_int(affected) == 1);
+    expect_customer(customer_item, "DELETE", "{}", "", 204);
+    CHECK(delete_customer_v5(customer_id) == 0 && transfers == 1 && !mismatch && !headers && !getJSONResponse());
+
+    expect_customer(customer_item, "DELETE", "{}", "", 200);
+    CHECK(delete_customer_v5(customer_id) == ERR_JSON && transfers == 1 && !mismatch && !headers);
+    expect_customer(customer_item, "GET", NULL, "{\"error\":\"absent\"}", 404);
+    CHECK(get_customer_v5(customer_id) == ERR_CURL_RESP && transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    expect_customer(customer_update_url, "PUT", changes_to_customer, "{}", 303);
+    redirect_url = "https://example.invalid/unused";
+    CHECK(update_customer_v5(customer_id, changes_to_customer) == ERR_CURL_RESP);
+    CHECK(transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    expect_customer(CUSTOMERS, "POST", "{}", "{} trailing", 201);
+    CHECK(create_customer_v5("{}") == ERR_JSON && matched() && !headers && !getJSONResponse());
+    expect_customer(customer_item, "DELETE", "{}", "{\"affected\":1}", 200);
+    CHECK(delete_customer_v5(customer_id) == 0 && matched() && !headers);
+
+    expect(NULL, NULL, NULL, NULL, NULL);
+    const char *bad_customer_ids[] = {NULL, "", ".", ".."};
+    for (size_t i = 0; i < sizeof(bad_customer_ids) / sizeof(bad_customer_ids[0]); ++i) {
+        CHECK(get_customer_v5(bad_customer_ids[i]) == ERR_PARAM);
+        CHECK(update_customer_v5(bad_customer_ids[i], "{}") == ERR_PARAM);
+        CHECK(delete_customer_v5(bad_customer_ids[i]) == ERR_PARAM);
+    }
+    const char *bad_customer_bodies[] = {NULL, "", "[]", "1", "null", "{", "{} trailing"};
+    for (size_t i = 0; i < sizeof(bad_customer_bodies) / sizeof(bad_customer_bodies[0]); ++i) {
+        CHECK(create_customer_v5(bad_customer_bodies[i]) == ERR_PARAM);
+        CHECK(update_customer_v5(customer_id, bad_customer_bodies[i]) == ERR_PARAM);
+    }
+    CHECK(!transfers && !headers);
 
     expect(GROUPS "?" KEY, NULL, "GET", NULL, groups);
     CHECK(list_address_book_groups(NULL) == 0 && matched());

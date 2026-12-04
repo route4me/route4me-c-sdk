@@ -23,6 +23,9 @@ TARGET_LINK_LIBRARIES(RouteStatus route4me)
 ADD_EXECUTABLE(AddressBarcodes AddressBarcodes.c)
 TARGET_LINK_LIBRARIES(AddressBarcodes route4me)
 
+ADD_EXECUTABLE(CustomerProfile CustomerProfile.c)
+TARGET_LINK_LIBRARIES(CustomerProfile route4me)
+
 ADD_EXECUTABLE(GetRoutes GetRoutes.c)
 TARGET_LINK_LIBRARIES(GetRoutes route4me)
 
