@@ -5,6 +5,7 @@
 #include <string.h>
 
 #define OA "https://oa.route4me.com/api/v1/analysis/"
+#define OA_PROXY "https://oa.route4me.com/api/v1/route-data-proxy/"
 #define REPORT_SETTINGS "https://oa.route4me.com/api/v1/report/settings/?" KEY
 #define DETECTED "https://oa.route4me.com/api/v1/audit/members/4294967321/detected-routes"
 #define DEPOTS "https://oa.route4me.com/api/v1/depot/"
@@ -212,6 +213,77 @@ done:
     return result;
 }
 
+static int check_route_data_proxy(void)
+{
+    int result = 0;
+    const char id[] = "route /+?&";
+    const char planned_url[] = OA_PROXY "route%20%2F%2B%3F%26";
+    const char actual_url[] = OA_PROXY "actual/route%20%2F%2B%3F%26";
+    const char combined_url[] = OA_PROXY "combined/route%20%2F%2B%3F%26";
+    const char planned[] = "{\"route_id\":\"plan-1\",\"extra\":{\"revision\":3}}";
+    const char actual[] = "{\"addresses\":[],\"vehicle\":{},\"raw_track\":[],\"trip_time\":90,"
+                          "\"trip_distance\":1.25,\"trip_costs\":2,\"label\":\"Example\"}";
+    const char combined[] = "{\"data\":{\"depots\":[],\"routes\":{},\"savings\":{}},"
+                            "\"metadata\":{\"is_round_trip\":false,\"is_eligible\":true,"
+                            "\"analyzed_route_id\":\"analysis-1\"},\"extension\":null}";
+    json_object *field = NULL, *value = NULL;
+
+    expect(planned_url, KEY, JSON_ACCEPT, planned, sizeof(planned) - 1, 200);
+    CHECK(get_oa_route_data_proxy(OA_ROUTE_DATA_PLANNED, id) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "extra", &field) &&
+          json_object_object_get_ex(field, "revision", &value) && json_object_get_int(value) == 3);
+    expect(actual_url, KEY, JSON_ACCEPT, actual, sizeof(actual) - 1, 200);
+    CHECK(get_oa_route_data_proxy(OA_ROUTE_DATA_ACTUAL, id) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "trip_distance", &field) &&
+          json_object_get_double(field) == 1.25);
+    expect(combined_url, KEY, JSON_ACCEPT, combined, sizeof(combined) - 1, 200);
+    CHECK(get_oa_route_data_proxy(OA_ROUTE_DATA_COMBINED, id) == 0 && matched());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), combined));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "metadata", &field) &&
+          json_object_object_get_ex(field, "is_round_trip", &value) &&
+          json_object_is_type(value, json_type_boolean) && !json_object_get_boolean(value));
+
+    const struct {
+        enum OaRouteDataView view;
+        const char *url;
+        const char *json;
+    } invalid[] = {
+        {OA_ROUTE_DATA_PLANNED, planned_url, "[]"},
+        {OA_ROUTE_DATA_ACTUAL, actual_url, "{\"trip_time\":\"90\"}"},
+        {OA_ROUTE_DATA_ACTUAL, actual_url, "{\"raw_track\":{}}"},
+        {OA_ROUTE_DATA_COMBINED, combined_url, "{\"data\":{\"routes\":[]}}"},
+        {OA_ROUTE_DATA_COMBINED, combined_url, "{\"metadata\":{\"is_eligible\":1}}"},
+        {OA_ROUTE_DATA_COMBINED, combined_url, "{} trailing"}
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        expect(invalid[i].url, KEY, JSON_ACCEPT, invalid[i].json, strlen(invalid[i].json), 200);
+        CHECK(get_oa_route_data_proxy(invalid[i].view, id) == ERR_JSON && matched() && !getJSONResponse());
+        CHECK(getRawResponse() && !strcmp(getRawResponse(), invalid[i].json));
+    }
+    expect(actual_url, KEY, JSON_ACCEPT, "{}", 2, 404);
+    CHECK(get_oa_route_data_proxy(OA_ROUTE_DATA_ACTUAL, id) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    const struct {
+        enum OaRouteDataView view;
+        const char *url;
+    } views[] = {
+        {OA_ROUTE_DATA_PLANNED, planned_url}, {OA_ROUTE_DATA_ACTUAL, actual_url}, {OA_ROUTE_DATA_COMBINED, combined_url}
+    };
+    for (size_t i = 0; i < sizeof(views) / sizeof(views[0]); ++i) {
+        expect(views[i].url, KEY, JSON_ACCEPT, "{}", 2, 200);
+        CHECK(get_oa_route_data_proxy(views[i].view, id) == 0 && matched() && !getErrorCode());
+        CHECK(json_object_is_type(getJSONResponse(), json_type_object) && !json_object_object_length(getJSONResponse()));
+    }
+
+    expect(NULL, NULL, NULL, NULL, 0, 0);
+    CHECK(get_oa_route_data_proxy((enum OaRouteDataView)99, id) == ERR_PARAM);
+    CHECK(get_oa_route_data_proxy(OA_ROUTE_DATA_PLANNED, NULL) == ERR_PARAM);
+    CHECK(get_oa_route_data_proxy(OA_ROUTE_DATA_ACTUAL, "") == ERR_PARAM);
+    CHECK(get_oa_route_data_proxy(OA_ROUTE_DATA_COMBINED, ".") == ERR_PARAM);
+    CHECK(get_oa_route_data_proxy(OA_ROUTE_DATA_COMBINED, "..") == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 static void expect_depot_delete(const char *endpoint, const char *response, long status)
 {
     expect(endpoint, KEY, NULL, response, strlen(response), status);
@@ -305,10 +377,12 @@ int main(void)
           get_depot_routes("job") == ERR_PARAM && delete_depot_job("job") == ERR_PARAM && !transfers);
     CHECK(get_oa_report_settings("u") == ERR_PARAM && delete_oa_report_settings("u") == ERR_PARAM &&
           create_oa_report_settings("{\"user_id\":\"u\",\"settings\":{}}") == ERR_PARAM && !transfers);
+    CHECK(get_oa_route_data_proxy(OA_ROUTE_DATA_PLANNED, "p") == ERR_PARAM && !transfers);
     expect_depot_read(DEPOT_DOCS, NULL, "{\"swagger\":\"2.0\",\"paths\":{}}", 200);
     CHECK(get_depot_docs() == 0 && matched());
     cleanUp();
     init(key, 0);
+    CHECK(check_route_data_proxy() == 0);
     CHECK(check_report_settings() == 0);
     CHECK(check_depot_api() == 0);
 

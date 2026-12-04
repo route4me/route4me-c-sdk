@@ -191,6 +191,9 @@ TARGET_LINK_LIBRARIES(OaDepots route4me)
 ADD_EXECUTABLE(OaReportSettings OaReportSettings.c)
 TARGET_LINK_LIBRARIES(OaReportSettings route4me)
 
+ADD_EXECUTABLE(OaRouteDataProxy OaRouteDataProxy.c)
+TARGET_LINK_LIBRARIES(OaRouteDataProxy route4me)
+
 ADD_EXECUTABLE(DepotReads DepotReads.c)
 TARGET_LINK_LIBRARIES(DepotReads route4me)
 
