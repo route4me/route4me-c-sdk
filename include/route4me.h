@@ -1359,6 +1359,14 @@ int list_oa_depots(const char *algo_id, int64_t member_id);
  * contains data and metadata objects. */
 int get_oa_depot(const char *depot_id);
 
+enum OaRouteDataView { OA_ROUTE_DATA_PLANNED, OA_ROUTE_DATA_ACTUAL, OA_ROUTE_DATA_COMBINED };
+
+/** Retrieve the full OA route data object with the configured API key. Supply
+ * a route ID for the planned view and an analyzed route ID for the actual or
+ * combined view. The ID is encoded as a single path segment and must be
+ * nonempty and different from "." and "..". */
+int get_oa_route_data_proxy(enum OaRouteDataView view, const char *id);
+
 /** List job summaries from the depot service using the configured API key.
  * The JSON response is an array of job objects, which may be empty. */
 int list_depot_jobs(void);
