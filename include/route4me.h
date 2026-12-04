@@ -1372,6 +1372,17 @@ int batch_update_address_book_contacts_v5(const char *json_body);
  * object of contact fields. The complete contact reply is available to the caller. */
 int update_address_book_contact_v5(int64_t address_id, const char *json_body);
 
+/** Delete V5 address book contacts in parallel batches of positive int64 IDs.
+ * The caller owns the JSON array. Batch size zero selects 300 IDs per request.
+ * max_in_flight is 1 through 32 (zero selects 4). An empty array succeeds.
+ * confirmed receives the number of input IDs in batches acknowledged with HTTP
+ * 200 and boolean status true, including on partial failure. Duplicate IDs count
+ * as supplied. Individual failures do not stop other batches and are never
+ * retried. Returns the first failed batch's SDK error in input order, or ERR_CURL
+ * if dispatch cannot continue. The previous SDK response remains available. */
+int fast_remove_address_book_contacts_v5(const json_object *address_ids, size_t batch_size,
+                                         size_t max_in_flight, size_t *confirmed);
+
 /** Remove V5 contacts using a JSON object containing a filter with selected_areas.
  * The operation status is available through the standard response accessors. */
 int remove_address_book_contacts_by_areas_v5(const char *json_body);

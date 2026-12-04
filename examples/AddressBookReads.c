@@ -16,6 +16,31 @@ static int positive_id(const char *text, int64_t *out)
     return 1;
 }
 
+static int remove_contacts(int count, char **values)
+{
+    json_object *ids = json_object_new_array_ext(count);
+    if (!ids)
+        return ERR_CURL;
+    int result = ERR_PARAM;
+    for (int i = 0; i < count; ++i) {
+        int64_t value;
+        if (!positive_id(values[i], &value))
+            goto done;
+        json_object *id = json_object_new_int64(value);
+        if (!id || json_object_array_add(ids, id)) {
+            json_object_put(id);
+            result = ERR_CURL;
+            goto done;
+        }
+    }
+    size_t confirmed;
+    result = fast_remove_address_book_contacts_v5(ids, 0, 0, &confirmed);
+    printf("IDs in confirmed batches: %zu\n", confirmed);
+done:
+    json_object_put(ids);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     char *key = getenv("ROUTE4ME_API_KEY");
@@ -71,6 +96,8 @@ int main(int argc, char **argv)
         result = batch_create_address_book_contacts_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "batch-update"))
         result = batch_update_address_book_contacts_v5(argv[2]);
+    else if (argc >= 3 && !strcmp(argv[1], "batch-remove"))
+        result = remove_contacts(argc - 2, argv + 2);
     else if (argc == 4 && !strcmp(argv[1], "add-for-member-v4") && positive_id(argv[2], &id))
         result = add_address_book_contact_for_member_v4(id, argv[3]);
     else if (argc == 4 && !strcmp(argv[1], "update-address") && positive_id(argv[2], &id))
@@ -88,6 +115,7 @@ int main(int argc, char **argv)
               "       AddressBookReads depots | index [SEARCH] (first 25 addresses)\n"
               "       AddressBookReads page [SEARCH] | search-index JSON | search-page JSON | by-ids JSON\n"
               "       AddressBookReads add-address CONTACT_JSON | batch-create CREATE_JSON | batch-update UPDATE_JSON\n"
+              "       AddressBookReads batch-remove CONTACT_ID [CONTACT_ID ...]\n"
               "       AddressBookReads add-for-member-v4 MEMBER_ID JSON | update-address ADDRESS_ID JSON | remove-by-areas JSON\n"
               "       AddressBookReads export-by-area-ids JSON | export-by-areas JSON\n"
               "For batch creation use a data array. For batch updates use address_ids and shared changes.\n", stderr);

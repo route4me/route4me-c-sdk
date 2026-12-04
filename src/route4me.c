@@ -3413,6 +3413,185 @@ int update_address_book_contact_v5(int64_t address_id, const char *json_body)
     return request_v5_json_body(REQ_PUT, endpoint, json_body);
 }
 
+enum { CONTACT_BATCH_MAX_IN_FLIGHT = 32 };
+
+struct contact_batch {
+    CURL *easy;
+    bool attached;
+    json_object *body;
+    struct byte_buffer reply;
+    size_t start;
+    size_t count;
+};
+
+static void release_contact_batch(struct contact_batch *batch)
+{
+    if (batch->easy)
+        curl_easy_cleanup(batch->easy);
+    json_object_put(batch->body);
+    free(batch->reply.memory);
+    *batch = (struct contact_batch){0};
+}
+
+static bool start_contact_batch(struct contact_batch *batch, CURLM *multi, const char *url,
+                                struct curl_slist *headers, const json_object *ids,
+                                size_t start, size_t count)
+{
+    batch->start = start;
+    batch->count = count;
+    batch->body = json_object_new_object();
+    batch->easy = curl_easy_init();
+    if (!batch->body || !batch->easy)
+        return false;
+    json_object *items = json_object_new_array();
+    if (!items || json_object_object_add(batch->body, "address_ids", items)) {
+        json_object_put(items);
+        return false;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        json_object *id = json_object_get(json_object_array_get_idx(ids, start + i));
+        if (json_object_array_add(items, id)) {
+            json_object_put(id);
+            return false;
+        }
+    }
+    const char *body = json_object_to_json_string_ext(batch->body, JSON_C_TO_STRING_PLAIN);
+    CURL *easy = batch->easy;
+    if (!body || curl_easy_setopt(easy, CURLOPT_URL, url) != CURLE_OK ||
+        curl_easy_setopt(easy, CURLOPT_CUSTOMREQUEST, "DELETE") != CURLE_OK ||
+        curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers) != CURLE_OK ||
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDS, body) != CURLE_OK ||
+        curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, read_http_resp) != CURLE_OK ||
+        curl_easy_setopt(easy, CURLOPT_WRITEDATA, &batch->reply) != CURLE_OK ||
+        curl_easy_setopt(easy, CURLOPT_PRIVATE, batch) != CURLE_OK ||
+        curl_easy_setopt(easy, CURLOPT_USERAGENT, "libcurl-agent/1.0") != CURLE_OK ||
+        (verbose && curl_easy_setopt(easy, CURLOPT_VERBOSE, 1L) != CURLE_OK) ||
+        curl_multi_add_handle(multi, easy) != CURLM_OK)
+        return false;
+    batch->attached = true;
+    return true;
+}
+
+static int contact_batch_result(const struct contact_batch *batch, CURLcode transfer)
+{
+    long http_status = 0;
+    if (transfer != CURLE_OK ||
+        curl_easy_getinfo(batch->easy, CURLINFO_RESPONSE_CODE, &http_status) != CURLE_OK || http_status != 200)
+        return ERR_CURL_RESP;
+    if (!batch->reply.size || batch->reply.size >= INT_MAX)
+        return ERR_JSON;
+
+    struct json_tokener *tokener = json_tokener_new();
+    if (!tokener)
+        return ERR_CURL;
+    json_tokener_set_flags(tokener, JSON_TOKENER_STRICT);
+    json_object *reply = json_tokener_parse_ex(tokener, batch->reply.memory, (int)batch->reply.size + 1);
+    json_object *status;
+    int result = ERR_JSON;
+    if (json_tokener_get_error(tokener) == json_tokener_success &&
+        json_tokener_get_parse_end(tokener) >= batch->reply.size &&
+        json_object_object_get_ex(reply, "status", &status) && json_object_is_type(status, json_type_boolean))
+        result = json_object_get_boolean(status) ? 0 : ERR_API;
+    json_object_put(reply);
+    json_tokener_free(tokener);
+    return result;
+}
+
+static int run_contact_batches(CURLM *multi, struct contact_batch *slots, size_t limit,
+                               const char *url, struct curl_slist *headers, const json_object *ids,
+                               size_t batch_size, size_t *confirmed)
+{
+    const size_t total = json_object_array_length(ids);
+    size_t next = 0, active = 0, first_failure = total;
+    int result = 0;
+    while (next < total || active) {
+        for (size_t i = 0; i < limit && next < total; ++i) {
+            if (slots[i].easy)
+                continue;
+            size_t count = total - next < batch_size ? total - next : batch_size;
+            if (!start_contact_batch(&slots[i], multi, url, headers, ids, next, count))
+                return ERR_CURL;
+            next += count;
+            ++active;
+        }
+
+        int running;
+        if (curl_multi_perform(multi, &running) != CURLM_OK)
+            return ERR_CURL;
+        int queued;
+        CURLMsg *message;
+        while ((message = curl_multi_info_read(multi, &queued))) {
+            if (message->msg != CURLMSG_DONE)
+                continue;
+            char *private_data = NULL;
+            if (curl_easy_getinfo(message->easy_handle, CURLINFO_PRIVATE, &private_data) != CURLE_OK || !private_data)
+                return ERR_CURL;
+            struct contact_batch *batch = (struct contact_batch *)private_data;
+            int status = contact_batch_result(batch, message->data.result);
+            if (status == 0)
+                *confirmed += batch->count;
+            else if (batch->start < first_failure) {
+                first_failure = batch->start;
+                result = status;
+            }
+            if (curl_multi_remove_handle(multi, batch->easy) != CURLM_OK)
+                return ERR_CURL;
+            release_contact_batch(batch);
+            --active;
+        }
+        /* Fill newly available slots before waiting on outstanding transfers. */
+        if (active && (next == total || active == limit) &&
+            curl_multi_poll(multi, NULL, 0, 1000, NULL) != CURLM_OK)
+            return ERR_CURL;
+    }
+    return result;
+}
+
+int fast_remove_address_book_contacts_v5(const json_object *address_ids, size_t batch_size,
+                                         size_t max_in_flight, size_t *confirmed)
+{
+    if (!confirmed)
+        return ERR_PARAM;
+    *confirmed = 0;
+    if (!json_object_is_type(address_ids, json_type_array) || max_in_flight > CONTACT_BATCH_MAX_IN_FLIGHT)
+        return ERR_PARAM;
+    size_t total = json_object_array_length(address_ids);
+    for (size_t i = 0; i < total; ++i) {
+        json_object *id = json_object_array_get_idx(address_ids, i);
+        if (!json_object_is_type(id, json_type_int) || json_object_get_int64(id) <= 0 ||
+            json_object_get_uint64(id) > INT64_MAX)
+            return ERR_PARAM;
+    }
+    if (!total)
+        return 0;
+    if (!batch_size)
+        batch_size = 300;
+    if (!max_in_flight)
+        max_in_flight = 4;
+
+    struct contact_batch slots[CONTACT_BATCH_MAX_IN_FLIGHT] = {0};
+    char *url = url_with_api_key(V5_ADDRESSES_URL "/delete", NULL, "?");
+    struct curl_slist *headers = curl_slist_append(NULL, "Content-Type: application/json");
+    CURLM *multi = curl_multi_init();
+    int result = ERR_CURL;
+    if (url && headers && multi)
+        result = run_contact_batches(multi, slots, max_in_flight, url, headers, address_ids, batch_size, confirmed);
+
+    /* A setup or multi error may leave active transfers and a partially configured slot. */
+    if (multi) {
+        for (size_t i = 0; i < max_in_flight; ++i) {
+            if (slots[i].attached)
+                curl_multi_remove_handle(multi, slots[i].easy);
+        }
+        curl_multi_cleanup(multi);
+    }
+    for (size_t i = 0; i < max_in_flight; ++i)
+        release_contact_batch(&slots[i]);
+    curl_slist_free_all(headers);
+    curl_free(url);
+    return result;
+}
+
 int remove_address_book_contacts_by_areas_v5(const char *json_body)
 {
     return request_v5_json_body(REQ_DELETE, V5_ADDRESSES_URL "/delete-by-areas", json_body);

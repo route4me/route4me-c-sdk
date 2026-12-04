@@ -92,6 +92,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         endforeach()
         target_link_options(MimeRequestTest PRIVATE "LINKER:--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_mime_free")
         target_link_options(AccountRegistrationTest PRIVATE "LINKER:--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_easy_getinfo")
+        add_executable(FastRemoveContactsTest FastRemoveContactsTest.c)
+        target_link_libraries(FastRemoveContactsTest PRIVATE route4me CURL::libcurl)
+        target_link_options(FastRemoveContactsTest PRIVATE
+            "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo,--wrap=curl_multi_add_handle,--wrap=curl_multi_remove_handle,--wrap=curl_multi_perform,--wrap=curl_multi_poll,--wrap=curl_multi_info_read")
+        add_test(NAME FastRemoveContactsTest COMMAND FastRemoveContactsTest)
+        set_tests_properties(FastRemoveContactsTest PROPERTIES LABELS offline)
         add_executable(MixedSessionTest MixedSessionTest.c)
         target_link_libraries(MixedSessionTest PRIVATE route4me CURL::libcurl)
         target_link_options(MixedSessionTest PRIVATE
