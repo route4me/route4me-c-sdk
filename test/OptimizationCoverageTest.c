@@ -20,6 +20,8 @@ static void *response_data;
 static int post, options, transfers, attached, detached, released, mismatch;
 static int fail_header_attachment;
 static int expect_accept;
+static int compare_json_body;
+static long http_status;
 
 void __real_curl_slist_free_all(struct curl_slist *);
 
@@ -87,6 +89,35 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
     return CURLE_OK;
 }
 
+static int body_matches(void)
+{
+    if (!body)
+        return 0;
+    if (!compare_json_body)
+        return strcmp(body, expected_body) == 0;
+    json_object *actual = json_tokener_parse(body);
+    json_object *expected = json_tokener_parse(expected_body);
+    int matches = actual && expected && json_object_equal(actual, expected);
+    json_object_put(actual);
+    json_object_put(expected);
+    return matches;
+}
+
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    va_list args;
+    va_start(args, info);
+    if (info == CURLINFO_RESPONSE_CODE)
+        *va_arg(args, long *) = http_status;
+    else if (info == CURLINFO_REDIRECT_URL)
+        *va_arg(args, char **) = NULL;
+    else
+        mismatch = 1;
+    va_end(args);
+    return CURLE_OK;
+}
+
 CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
@@ -111,7 +142,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     }
     struct curl_slist *header = headers;
     if (expected_body) {
-        if (!body || strcmp(body, expected_body) != 0 || !header ||
+        if (!body_matches() || !header ||
             strcmp(header->data, "Content-Type: application/json") != 0)
             mismatch = 1;
         header = header ? header->next : NULL;
@@ -157,7 +188,8 @@ static void expect_request(const char *endpoint, const char *verb,
     write_response = NULL;
     response_data = NULL;
     post = options = transfers = attached = detached = released = mismatch = 0;
-    fail_header_attachment = expect_accept = 0;
+    fail_header_attachment = expect_accept = compare_json_body = 0;
+    http_status = 200;
 }
 
 static void expect_profile_request(const char *endpoint, const char *verb, const char *payload,
@@ -260,6 +292,64 @@ done:
     return result;
 }
 
+static int check_hybrid_depot_change(void)
+{
+    static const char endpoint[] = "https://api.route4me.com/api/change_hybrid_optimization_depot.php";
+    static const char *const key_query[] = {"api_key=off%20line%2F%26"};
+#define DEPOT_LIST "[{\"address\":\"North & West\",\"lat\":0,\"lng\":-1.25},{\"address\":\"East\",\"lat\":43,\"lng\":21}]"
+    const char append[] = "{\"optimization_problem_id\":\"A\\\"1\",\"new_depots\":" DEPOT_LIST "}";
+    const char replace[] = "{\"optimization_problem_id\":\"A\\\"1\",\"new_depots\":" DEPOT_LIST ",\"delete_old_depots\":true}";
+    json_object *depots = json_tokener_parse(DEPOT_LIST);
+    json_object *original = json_tokener_parse(DEPOT_LIST);
+#undef DEPOT_LIST
+    json_object *empty = json_object_new_array();
+    json_object *nonobjects = json_tokener_parse("[{},null]");
+    json_object *status = NULL;
+    int result = 0;
+    CHECK(depots && original && empty && nonobjects);
+
+    expect_request(endpoint, "POST", key_query, COUNT(key_query), append, "{\"status\":true}");
+    compare_json_body = 1;
+    CHECK(change_hybrid_optimization_depot("A\"1", depots, 0) == 0 && request_matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &status) &&
+          json_object_is_type(status, json_type_boolean) && json_object_get_boolean(status));
+
+    expect_request(endpoint, "POST", key_query, COUNT(key_query), replace, "{\"status\":false}");
+    compare_json_body = 1;
+    CHECK(change_hybrid_optimization_depot("A\"1", depots, 1) == 0 && request_matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &status) &&
+          json_object_is_type(status, json_type_boolean) && !json_object_get_boolean(status));
+
+    expect_request(endpoint, "POST", key_query, COUNT(key_query), append, "{} trailing");
+    compare_json_body = 1;
+    CHECK(change_hybrid_optimization_depot("A\"1", depots, 0) == ERR_JSON);
+    CHECK(!mismatch && transfers == 1 && released == 1 && !getJSONResponse());
+    expect_request(endpoint, "POST", key_query, COUNT(key_query), append, "");
+    compare_json_body = 1;
+    CHECK(change_hybrid_optimization_depot("A\"1", depots, 0) == ERR_JSON);
+    CHECK(!mismatch && transfers == 1 && released == 1 && !getJSONResponse());
+    expect_request(endpoint, "POST", key_query, COUNT(key_query), replace, "{\"status\":true}");
+    compare_json_body = 1;
+    http_status = 403;
+    CHECK(change_hybrid_optimization_depot("A\"1", depots, 1) == ERR_CURL_RESP);
+    CHECK(!mismatch && transfers == 1 && released == 1 && !getJSONResponse());
+
+    INVALID(change_hybrid_optimization_depot(NULL, depots, 0));
+    INVALID(change_hybrid_optimization_depot("", depots, 1));
+    INVALID(change_hybrid_optimization_depot("id", NULL, 0));
+    INVALID(change_hybrid_optimization_depot("id", json_object_array_get_idx(depots, 0), 0));
+    INVALID(change_hybrid_optimization_depot("id", empty, 0));
+    INVALID(change_hybrid_optimization_depot("id", nonobjects, 1));
+    INVALID(change_hybrid_optimization_depot("id", depots, 2));
+    CHECK(json_object_equal(depots, original));
+done:
+    json_object_put(nonobjects);
+    json_object_put(empty);
+    json_object_put(original);
+    json_object_put(depots);
+    return result;
+}
+
 int main(void)
 {
     int result = 0;
@@ -359,5 +449,11 @@ int main(void)
 
 done:
     cleanUp();
+    if (!result) {
+        char depot_key[] = "off line/&";
+        init(depot_key, 0);
+        result = check_hybrid_depot_change();
+        cleanUp();
+    }
     return result;
 }
