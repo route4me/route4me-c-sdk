@@ -3734,6 +3734,79 @@ int get_oa_depot(const char *depot_id)
     return result;
 }
 
+struct oa_route_data_field {
+    const char *name;
+    enum json_type type;
+};
+
+static bool match_route_data_fields(const json_object *object, const struct oa_route_data_field *fields)
+{
+    if (!json_object_is_type(object, json_type_object))
+        return false;
+    for (; fields->name; ++fields) {
+        json_object *value = NULL;
+        if (!json_object_object_get_ex(object, fields->name, &value))
+            continue;
+        /* A schema "number" also accepts a JSON integer. */
+        if (!json_object_is_type(value, fields->type) &&
+            !(fields->type == json_type_double && json_object_is_type(value, json_type_int)))
+            return false;
+    }
+    return true;
+}
+
+static bool valid_oa_route_data(enum OaRouteDataView view, json_object *reply)
+{
+    static const struct oa_route_data_field actual[] = {
+        {"addresses", json_type_array}, {"vehicle", json_type_object}, {"trip_costs", json_type_double},
+        {"trip_costs_formatted", json_type_string}, {"links", json_type_object}, {"trip_time_formatted", json_type_string},
+        {"scenario_label", json_type_string}, {"description", json_type_string}, {"trip_distance", json_type_double},
+        {"trip_time", json_type_int}, {"algorithm_type", json_type_int}, {"label", json_type_string},
+        {"raw_track", json_type_array}, {"trip_distance_formatted", json_type_string}, {"path", json_type_string},
+        {NULL, json_type_null}
+    };
+    static const struct oa_route_data_field data[] = {
+        {"vehicle", json_type_object}, {"depots", json_type_array}, {"savings", json_type_object},
+        {"routes", json_type_object}, {NULL, json_type_null}
+    };
+    static const struct oa_route_data_field metadata[] = {
+        {"links", json_type_object}, {"is_round_trip", json_type_boolean}, {"origin_route_id", json_type_string},
+        {"is_eligible", json_type_boolean}, {"analyzed_route_id", json_type_string}, {NULL, json_type_null}
+    };
+    if (!json_object_is_type(reply, json_type_object))
+        return false;
+    if (view == OA_ROUTE_DATA_ACTUAL)
+        return match_route_data_fields(reply, actual);
+    if (view == OA_ROUTE_DATA_COMBINED) {
+        json_object *field = NULL;
+        return (!json_object_object_get_ex(reply, "data", &field) || match_route_data_fields(field, data)) &&
+               (!json_object_object_get_ex(reply, "metadata", &field) || match_route_data_fields(field, metadata));
+    }
+    return true;
+}
+
+int get_oa_route_data_proxy(enum OaRouteDataView view, const char *id)
+{
+    static const char *const endpoints[] = {
+        [OA_ROUTE_DATA_PLANNED] = "https://oa.route4me.com/api/v1/route-data-proxy/",
+        [OA_ROUTE_DATA_ACTUAL] = "https://oa.route4me.com/api/v1/route-data-proxy/actual/",
+        [OA_ROUTE_DATA_COMBINED] = "https://oa.route4me.com/api/v1/route-data-proxy/combined/"
+    };
+    if ((unsigned)view >= sizeof(endpoints) / sizeof(endpoints[0]) || !*m_key || !valid_path_id(id))
+        return ERR_PARAM;
+    char *url = url_with_api_key(endpoints[view], id, "?");
+    int result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    curl_free(url);
+    if (!result && !valid_oa_route_data(view, getJSONResponse())) {
+        const char *message = "Unexpected OA route data response";
+        json_object_put(current_response.m_json_resp);
+        current_response.m_json_resp = NULL;
+        setCurrentResponse(ERR_JSON, message, strlen(message));
+        return ERR_JSON;
+    }
+    return result;
+}
+
 #define DEPOT_APP_URL "https://apps.route4me.com/depots"
 #define DEPOT_API_URL DEPOT_APP_URL "/api/v0.1"
 
