@@ -16,7 +16,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(SdkRequestBenchmark PRIVATE
             "LINKER:--wrap=curl_easy_reset,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_mime_name,--wrap=curl_mime_data")
         foreach(name IN ITEMS AddressBookGroupRequests StreetRequestTest RequestBodyTest OptimizationRequestTest MimeRequestTest QueryArgumentTest TerritoryCoverageTest ActivityFeedReadsTest RouteSchedulesTest
-                              UserLocationsRequestTest OrderCustomFieldsTest OrderReadsTest RouteDataTableTest RouteDestinationAddressTest)
+                              UserLocationsRequestTest OrderCustomFieldsTest OrderReadsTest RouteDataTableTest RouteDestinationAddressTest
+                              BulkDeleteRoutesTest)
             add_executable(${name} "${name}.c")
             target_link_libraries(${name} PRIVATE route4me CURL::libcurl)
             target_link_options(${name} PRIVATE "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform")

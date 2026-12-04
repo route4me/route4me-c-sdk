@@ -47,6 +47,9 @@ TARGET_LINK_LIBRARIES(ShareRoute route4me)
 ADD_EXECUTABLE(DeleteRoute DeleteRoute.c)
 TARGET_LINK_LIBRARIES(DeleteRoute route4me)
 
+ADD_EXECUTABLE(DeleteRoutes DeleteRoutes.c)
+TARGET_LINK_LIBRARIES(DeleteRoutes route4me)
+
 ADD_EXECUTABLE(GetAddress GetAddress.c)
 TARGET_LINK_LIBRARIES(GetAddress route4me)
 

@@ -312,6 +312,16 @@ int duplicate_route(const char* route_id, const char* to);
 */
 int delete_route(const char *route_id);
 
+/** Delete one or more routes in a single V4 request. Pass a nonempty borrowed
+ * array of nonblank, comma-free IDs. Order and duplicates are preserved.
+ * Read deleted, async (when supplied), route_id and route_ids from the full
+ * reply through the standard raw and JSON response getters. */
+int delete_routes_v4(const char *const route_ids[], size_t count);
+
+/** Delete routes through V5 using the same ID array and response conventions.
+ * The configured API key is used as a bearer token. */
+int delete_routes_v5(const char *const route_ids[], size_t count);
+
 /** \brief Merge routes
 * \param route_ids - comma separated list of routes
 * \param depot_address
