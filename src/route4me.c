@@ -295,8 +295,8 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     if(res != CURLE_OK)
     {
         free(chunk.memory);
-        if (format == OA_ANALYSIS_JSON || format == OA_ANALYSIS_DOWNLOAD || format == OA_AUDIT_JSON ||
-            format == CUSTOMER_RESPONSE) {
+        if (format == STRICT_2XX_JSON || format == OA_ANALYSIS_JSON ||
+            format == OA_ANALYSIS_DOWNLOAD || format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE) {
             cleanCurrentResponse();
             setCurrentResponse(ERR_CURL_RESP, curl_easy_strerror(res), strlen(curl_easy_strerror(res)));
             return ERR_CURL_RESP;
@@ -1556,6 +1556,37 @@ static int add_json_member(json_object *props, const char *name, json_object *va
         return 0;
     }
     return 1;
+}
+
+static const char CUSTOM_NOTE_TYPE_URL[] = "https://wh.route4me.com/modules/api/v5.0/custom-note-type";
+
+int list_custom_note_types_v5(void)
+{
+    return request_with_api_key_format(REQ_GET, CUSTOM_NOTE_TYPE_URL, NULL, "?", NULL, STRICT_2XX_JSON);
+}
+
+int create_custom_note_type_v5(const char *type, const json_object *values)
+{
+    if (values && !json_object_is_type(values, json_type_array))
+        return ERR_PARAM;
+    size_t count = values ? json_object_array_length(values) : 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (!json_object_is_type(json_object_array_get_idx(values, i), json_type_string))
+            return ERR_PARAM;
+    }
+
+    json_object *body = json_object_new_object();
+    if (!body)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if ((!type || add_json_member(body, "type", json_object_new_string(type))) &&
+        (!values || add_json_member(body, "values", json_object_get((json_object *)values)))) {
+        const char *payload = json_object_to_json_string_ext(body, JSON_C_TO_STRING_PLAIN);
+        if (payload)
+            result = request_with_api_key_format(REQ_POST, CUSTOM_NOTE_TYPE_URL, NULL, "?", payload, STRICT_2XX_JSON);
+    }
+    json_object_put(body);
+    return result;
 }
 
 /* OPTIMIZATIONS */
@@ -3036,6 +3067,34 @@ int get_oa_algorithms(void)
     return get_with_filters("https://oa.route4me.com/api/v1/algos/", NULL, 0, true);
 }
 
+#define OA_DEPOTS_URL "https://oa.route4me.com/api/v1/depot/"
+
+int list_oa_depots(const char *algo_id, int64_t member_id)
+{
+    if (str_empty(algo_id) || member_id <= 0)
+        return ERR_PARAM;
+    char *url = url_with_api_key(OA_DEPOTS_URL, NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    char member[sizeof(member_id) * CHAR_BIT + 1];
+    snprintf(member, sizeof(member), "%" PRId64, member_id);
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "algo_id", algo_id) && append_query_filter(&url, "member_id", member))
+        result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    curl_free(url);
+    return result;
+}
+
+int get_oa_depot(const char *depot_id)
+{
+    if (!valid_path_id(depot_id))
+        return ERR_PARAM;
+    char *url = url_with_api_key(OA_DEPOTS_URL, depot_id, "?");
+    int result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    curl_free(url);
+    return result;
+}
+
 #define OA_ANALYSIS_URL "https://oa.route4me.com/api/v1/analysis"
 
 /* Owns the URL allocated by url_with_api_key, including on validation errors. */
@@ -3286,6 +3345,52 @@ int get_telematics_gateway_vendors(const char *api_token)
         return ERR_PARAM;
     return request_with_api_key(REQ_GET, "https://api.route4me.com/api.v4/telematics/vendors.php?api_token=",
                                 api_token, "&", NULL);
+}
+
+static int gateway_get(const char *api_token, const char *connection_token, const char *resource)
+{
+    if (str_empty(api_token) || (resource && !valid_path_id(connection_token)))
+        return ERR_PARAM;
+    char *token = curl_easy_escape(curl, api_token, 0);
+    char *connection = resource ? curl_easy_escape(curl, connection_token, 0) : NULL;
+    char *url = NULL;
+    if (token && (!resource || connection)) {
+        url = curl_maprintf("https://production-api-telematics.route4me.com/api/connections%s%s%s?api_token=%s",
+                            resource ? "/" : "", connection ? connection : "", resource ? resource : "", token);
+    }
+    curl_free(connection);
+    curl_free(token);
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    struct curl_slist *headers = curl_slist_append(NULL, "Accept: text/html");
+    if (headers) {
+        result = transfer_request(REQ_GET, url, NULL, NULL, headers, STRICT_2XX_JSON);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+        curl_slist_free_all(headers);
+    }
+    curl_free(url);
+    return result;
+}
+
+int list_gateway_connections(const char *api_token)
+{
+    return gateway_get(api_token, NULL, NULL);
+}
+
+int list_gateway_vehicles(const char *api_token, const char *connection_token)
+{
+    return gateway_get(api_token, connection_token, "/vehicles");
+}
+
+int get_gateway_vehicle_locations(const char *api_token, const char *connection_token)
+{
+    return gateway_get(api_token, connection_token, "/vehicles/locations");
+}
+
+int resync_gateway_vehicles(const char *api_token, const char *connection_token)
+{
+    return gateway_get(api_token, connection_token, "/vehicles/resync");
 }
 
 /* ORDERS */

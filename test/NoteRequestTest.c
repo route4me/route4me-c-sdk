@@ -16,6 +16,9 @@ static size_t expected_count;
 static size_t next_field;
 static const char *current_name;
 static const char *url;
+static const char *note_type_body, *note_type_reply, *post_fields;
+static struct curl_slist *headers;
+static long http_status;
 static curl_mime *active_form;
 static curl_write_callback write_response;
 static void *response_data;
@@ -72,7 +75,13 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
     switch (option) {
         case CURLOPT_URL: url = va_arg(args, const char *); break;
         case CURLOPT_POST: post = va_arg(args, long) == 1; break;
-        case CURLOPT_POSTFIELDS: mismatch = 1; break;
+        case CURLOPT_POSTFIELDS:
+            post_fields = va_arg(args, const char *);
+            if (!note_type_reply)
+                mismatch = 1;
+            break;
+        case CURLOPT_HTTPHEADER: headers = va_arg(args, struct curl_slist *); break;
+        case CURLOPT_CUSTOMREQUEST: mismatch = 1; break;
         case CURLOPT_MIMEPOST:
             active_form = va_arg(args, curl_mime *);
             if (active_form)
@@ -88,10 +97,41 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
     return CURLE_OK;
 }
 
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    if (info != CURLINFO_RESPONSE_CODE)
+        return CURLE_UNKNOWN_OPTION;
+    va_list args;
+    va_start(args, info);
+    *va_arg(args, long *) = http_status;
+    va_end(args);
+    return CURLE_OK;
+}
+
 CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
     ++transfers;
+    if (note_type_reply) {
+        if (!url || strcmp(url, "https://wh.route4me.com/modules/api/v5.0/custom-note-type?api_key=off%2B%20key") ||
+            active_form || post != (note_type_body != NULL))
+            mismatch = 1;
+        if (note_type_body) {
+            json_object *payload = post_fields ? json_tokener_parse(post_fields) : NULL;
+            json_object *expected_payload = json_tokener_parse(note_type_body);
+            if (!payload || !expected_payload || !json_object_equal(payload, expected_payload) ||
+                !headers || strcmp(headers->data, "Content-Type: application/json") || headers->next)
+                mismatch = 1;
+            json_object_put(payload);
+            json_object_put(expected_payload);
+        } else if (post_fields || headers) {
+            mismatch = 1;
+        }
+        size_t size = strlen(note_type_reply);
+        return write_response && write_response((char *)note_type_reply, 1, size, response_data) == size ?
+                   CURLE_OK : CURLE_WRITE_ERROR;
+    }
     const char expected_url[] = "https://www.route4me.com/actions/addRouteNotes.php?"
         "api_key=offline&route_id=route&address_id=destination&dev_lat=40.25&dev_lng=-73.75&device_type=web";
     if (!url || strcmp(url, expected_url) != 0 || !post || !active_form || attached != 1)
@@ -118,11 +158,26 @@ static void reset_capture(struct expected_field *fields, size_t count)
         fields[i].seen = 0;
     current_name = NULL;
     url = NULL;
+    note_type_reply = note_type_body = post_fields = NULL;
+    http_status = 200;
     active_form = NULL;
     write_response = NULL;
     response_data = NULL;
     mismatch = post = transfers = attached = detached = released = options = 0;
     fail_mime_data = 0;
+}
+
+static void expect_note_type(const char *payload, const char *reply, long status)
+{
+    reset_capture(NULL, 0);
+    note_type_body = payload;
+    note_type_reply = reply;
+    http_status = status;
+}
+
+static int matched_note_type(void)
+{
+    return transfers == 1 && !mismatch && !headers && !attached;
 }
 
 static int sent_expected_fields(void)
@@ -145,6 +200,7 @@ static int sent_expected_fields(void)
 int main(void)
 {
     int result = 0;
+    json_object *values = NULL, *bad_values = NULL;
     char key[] = "offline";
     const struct MapPoint point = {40.25, -73.75};
     const char note[] = "Delivered \"in person\" & signed.\nNext line + 100%";
@@ -223,7 +279,58 @@ int main(void)
     CHECK(add_route_notes("route", "destination", note, "web", &point, NULL) == ERR_CURL);
     CHECK(options == 0 && transfers == 0 && attached == 0 && released == 1);
 
+    cleanUp();
+    char note_type_key[] = "off+ key";
+    init(note_type_key, 0);
+    const char collection[] = "[{\"note_custom_type_id\":17,\"note_custom_type\":\"Door\",\"note_custom_type_values\":[]}]";
+    expect_note_type(NULL, collection, 200);
+    CHECK(list_custom_note_types_v5() == 0 && matched_note_type());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), collection));
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 1);
+    json_object *field = NULL;
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(getJSONResponse(), 0), "note_custom_type_id", &field));
+    CHECK(json_object_get_int(field) == 17);
+
+    const char payload[] = "{\"type\":\"A & B\",\"values\":[\"\\\"yes\\\"\",\"\"]}";
+    const char choices[] = "[\"\\\"yes\\\"\",\"\"]";
+    values = json_tokener_parse(choices);
+    CHECK(values);
+    expect_note_type(payload, payload, 201);
+    CHECK(create_custom_note_type_v5("A & B", values) == 0 && matched_note_type());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "values", &field) && json_object_equal(field, values));
+    CHECK(!strcmp(json_object_to_json_string_ext(values, JSON_C_TO_STRING_PLAIN), choices));
+
+    expect_note_type(payload, "{\"error\":\"denied\"}", 403);
+    CHECK(create_custom_note_type_v5("A & B", values) == ERR_CURL_RESP && matched_note_type() && !getJSONResponse());
+    expect_note_type(NULL, "[] trailing", 200);
+    CHECK(list_custom_note_types_v5() == ERR_JSON && matched_note_type() && !getJSONResponse());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), "[] trailing"));
+    json_object_put(values);
+    values = json_object_new_array();
+    CHECK(values);
+    expect_note_type("{\"type\":\"Open\",\"values\":[]}", "{\"result\":true,\"affected\":1}", 200);
+    CHECK(create_custom_note_type_v5("Open", values) == 0 && matched_note_type());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "affected", &field) && json_object_get_int(field) == 1);
+    CHECK(json_object_array_length(values) == 0);
+    expect_note_type("{\"type\":\"\"}", "{}", 200);
+    CHECK(create_custom_note_type_v5("", NULL) == 0 && matched_note_type());
+    expect_note_type("{\"values\":[]}", "{}", 200);
+    CHECK(create_custom_note_type_v5(NULL, values) == 0 && matched_note_type());
+    expect_note_type("{}", "{}", 200);
+    CHECK(create_custom_note_type_v5(NULL, NULL) == 0 && matched_note_type());
+
+    expect_note_type(NULL, "[]", 200);
+    bad_values = json_object_new_object();
+    CHECK(bad_values);
+    CHECK(create_custom_note_type_v5("Open", bad_values) == ERR_PARAM);
+    CHECK(json_object_array_add(values, json_object_new_int(7)) == 0);
+    CHECK(create_custom_note_type_v5("Open", values) == ERR_PARAM && json_object_array_length(values) == 1);
+    CHECK(json_object_array_put_idx(values, 0, NULL) == 0);
+    CHECK(create_custom_note_type_v5(NULL, values) == ERR_PARAM);
+    CHECK(!transfers);
 done:
+    json_object_put(bad_values);
+    json_object_put(values);
     cleanUp();
     return result;
 }

@@ -442,6 +442,14 @@ int add_route_notes(const char *route_id, const char *destination_id, const char
 */
 int get_route_notes(const char* route_id, const char* destination_id);
 
+/** Read the V5 custom note type catalog. The JSON response contains the list of definitions. */
+int list_custom_note_types_v5(void);
+
+/** Create a V5 custom note type. Pass NULL to omit either field. A supplied values
+ * array must contain strings and remains caller-owned. An empty array sends "values":[].
+ * Read the service reply through getJSONResponse() or getRawResponse(). */
+int create_custom_note_type_v5(const char *type, const json_object *values);
+
 enum AddressBarcodeAuthentication { BARCODE_QUERY_KEY, BARCODE_BEARER };
 
 struct AddressBarcodeQuery {
@@ -1235,6 +1243,15 @@ int get_oa_vendors(void);
 /** Read the OA system algorithm catalog. The JSON response contains a data array. */
 int get_oa_algorithms(void);
 
+/** List detected OA depots for a nonempty algorithm ID and a positive member
+ * ID. The JSON response contains a data array. */
+int list_oa_depots(const char *algo_id, int64_t member_id);
+
+/** Read one detected OA depot. Its ID is encoded as a single path segment
+ * and must be nonempty and different from "." and "..". The JSON response
+ * contains data and metadata objects. */
+int get_oa_depot(const char *depot_id);
+
 /** Optional sections of OA analysis reports and summaries. NULL omits a flag.
  * Point a field to 0 or 1 to explicitly exclude or include that section. */
 struct OaAnalysisSections {
@@ -1297,6 +1314,20 @@ int get_telematics_connection(const char *api_token, const char *connection_toke
 
 /** List vendors available for gateway connection setup using a nonempty API token. */
 int get_telematics_gateway_vendors(const char *api_token);
+
+/** Read connection accounts directly from the telematics gateway as a JSON array.
+ * These gateway calls take an explicit nonempty API token. The per-connection
+ * operations take a second token which is encoded as a single path segment. */
+int list_gateway_connections(const char *api_token);
+
+/** Read a connection's vehicle records as a JSON array. */
+int list_gateway_vehicles(const char *api_token, const char *connection_token);
+
+/** Read a connection's latest reported vehicle locations as a JSON array. */
+int get_gateway_vehicle_locations(const char *api_token, const char *connection_token);
+
+/** Request a vehicle resync and read the JSON status object via the response getters. */
+int resync_gateway_vehicles(const char *api_token, const char *connection_token);
 
 /** List V5 vehicle profiles. Set with_pagination to 0 or 1 and pass positive
  * page and per_page values. The result is available through the response getters.

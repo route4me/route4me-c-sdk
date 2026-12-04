@@ -86,6 +86,9 @@ TARGET_LINK_LIBRARIES(AddRouteNotes route4me)
 ADD_EXECUTABLE(GetRouteNotes GetRouteNotes.c)
 TARGET_LINK_LIBRARIES(GetRouteNotes route4me)
 
+ADD_EXECUTABLE(CustomNoteTypes CustomNoteTypes.c)
+TARGET_LINK_LIBRARIES(CustomNoteTypes route4me)
+
 ADD_EXECUTABLE(SetGps SetGps.c)
 TARGET_LINK_LIBRARIES(SetGps route4me)
 
@@ -163,6 +166,9 @@ TARGET_LINK_LIBRARIES(TelematicsVendors route4me)
 
 ADD_EXECUTABLE(SystemAlgorithms SystemAlgorithms.c)
 TARGET_LINK_LIBRARIES(SystemAlgorithms route4me)
+
+ADD_EXECUTABLE(OaDepots OaDepots.c)
+TARGET_LINK_LIBRARIES(OaDepots route4me)
 
 ADD_EXECUTABLE(RouteAnalysis RouteAnalysis.c)
 TARGET_LINK_LIBRARIES(RouteAnalysis route4me)
