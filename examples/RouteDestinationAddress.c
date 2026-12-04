@@ -25,15 +25,20 @@ int main(int argc, char **argv)
     }
     int set_visited = argc > 1 && !strcmp(argv[1], "set-visited");
     int set_departed = argc > 1 && !strcmp(argv[1], "set-departed");
-    if (!((argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")) ||
+    int remove = argc == 4 && !strcmp(argv[1], "remove-from-optimization");
+    int resequence = (argc == 4 || argc == 5) && !strcmp(argv[1], "resequence");
+    if (!(remove || resequence || (argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")) ||
           ((set_visited || set_departed) && (argc == 5 || argc == 6)))) {
         fputs("Usage: RouteDestinationAddress get ROUTE_ID DESTINATION_ID\n"
               "       RouteDestinationAddress update ROUTE_ID DESTINATION_ID JSON\n"
+              "       RouteDestinationAddress remove-from-optimization OPTIMIZATION_ID DESTINATION_ID\n"
+              "       RouteDestinationAddress resequence ROUTE_ID JSON [DESTINATION_ID]\n"
               "       RouteDestinationAddress set-visited|set-departed ROUTE_ID DESTINATION_ID 0|1 [MEMBER_ID]\n", stderr);
         return EXIT_FAILURE;
     }
     int64_t id, member;
-    if (!positive_id(argv[3], &id) || (argc == 6 && !positive_id(argv[5], &member))) {
+    if ((!resequence && !positive_id(argv[3], &id)) || (resequence && argc == 5 && !positive_id(argv[4], &id)) ||
+        (argc == 6 && !positive_id(argv[5], &member))) {
         fputs("Destination and member IDs must be positive 64-bit integers.\n", stderr);
         return EXIT_FAILURE;
     }
@@ -44,7 +49,11 @@ int main(int argc, char **argv)
     init(key, 0);
     const int64_t *member_id = argc == 6 ? &member : NULL;
     int result;
-    if (set_visited)
+    if (remove)
+        result = remove_optimization_destination_v4(argv[2], id);
+    else if (resequence)
+        result = resequence_route_v4(argv[2], argc == 5 ? &id : NULL, argv[3]);
+    else if (set_visited)
         result = set_route_address_visited(argv[2], id, argv[4][0] == '1', member_id);
     else if (set_departed)
         result = set_route_address_departed(argv[2], id, argv[4][0] == '1', member_id);
