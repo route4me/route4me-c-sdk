@@ -10,12 +10,13 @@ int main(int argc, char **argv)
     int profile = argc == 2 && !strcmp(argv[1], "profile");
     int preferred = argc == 2 && !strcmp(argv[1], "preferred-unit");
     int capabilities = argc == 2 && !strcmp(argv[1], "capabilities");
+    int settings = argc == 2 && !strcmp(argv[1], "settings");
     int users = argc == 2 && !strcmp(argv[1], "users");
     int user = argc == 3 && !strcmp(argv[1], "user");
     int users_v4 = argc == 2 && !strcmp(argv[1], "users-v4");
     int user_v4 = argc == 3 && !strcmp(argv[1], "user-v4");
-    if (!profile && !preferred && !capabilities && !users && !user && !users_v4 && !user_v4) {
-        fputs("Usage: AccountTeamReads profile | preferred-unit | capabilities | users | user MEMBER_ID"
+    if (!profile && !preferred && !capabilities && !settings && !users && !user && !users_v4 && !user_v4) {
+        fputs("Usage: AccountTeamReads profile | preferred-unit | capabilities | settings | users | user MEMBER_ID"
               " | users-v4 | user-v4 MEMBER_ID\n", stderr);
         return EXIT_FAILURE;
     }
@@ -41,6 +42,8 @@ int main(int argc, char **argv)
         status = get_account_profile();
     else if (capabilities)
         status = get_member_capabilities();
+    else if (settings)
+        status = get_member_configuration_settings_v5();
     else if (users)
         status = list_team_users();
     else if (users_v4)
@@ -74,6 +77,14 @@ int main(int argc, char **argv)
             puts("Profile received without a preferred unit.");
     } else if (capabilities) {
         puts("Member capabilities received.");
+    } else if (settings) {
+        json_object *items = NULL;
+        if (json_object_object_get_ex(getJSONResponse(), "data", &items) && json_object_is_type(items, json_type_array))
+            printf("Member settings returned: %zu\n", json_object_array_length(items));
+        else {
+            fputs("Expected a data array in the member settings response.\n", stderr);
+            status = ERR_JSON;
+        }
     } else if (users && json_object_is_type(getJSONResponse(), json_type_array)) {
         printf("Team users: %zu\n", json_object_array_length(getJSONResponse()));
     } else if (users_v4) {
