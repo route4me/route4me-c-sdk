@@ -7,6 +7,8 @@
 #define OA "https://oa.route4me.com/api/v1/analysis/"
 #define DETECTED "https://oa.route4me.com/api/v1/audit/members/4294967321/detected-routes"
 #define DEPOTS "https://oa.route4me.com/api/v1/depot/"
+#define DEPOT_API "https://apps.route4me.com/depots/api/v0.1/"
+#define DEPOT_DOCS "https://apps.route4me.com/depots/docs/"
 #define KEY "api_key=off%26line"
 #define JSON_ACCEPT "Accept: application/json"
 #define XLS_ACCEPT "Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -40,6 +42,8 @@ static int matches_url(void)
 {
     if (!url || !path)
         return 0;
+    if (!query)
+        return strcmp(url, path) == 0;
     size_t length = strlen(path);
     if (strncmp(url, path, length) || url[length] != '?')
         return 0;
@@ -88,8 +92,9 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
     ++transfers;
-    if (!matches_url() || !headers || !headers->data ||
-        strcmp(headers->data, expected_accept) || headers->next || !writer) {
+    int headers_match = expected_accept ? headers && headers->data &&
+                        !strcmp(headers->data, expected_accept) && !headers->next : !headers;
+    if (!matches_url() || !headers_match || !writer) {
         mismatch = 1;
         return CURLE_OK;
     }
@@ -122,6 +127,63 @@ static int matched(void)
     result = 1; goto done; \
 } } while (0)
 
+static void expect_depot_read(const char *endpoint, const char *fields, const char *response, long status)
+{
+    expect(endpoint, fields, NULL, response, strlen(response), status);
+}
+
+static int check_depot_job_reads(void)
+{
+    int result = 0;
+    const char id[] = "job /&+";
+    const char job_url[] = DEPOT_API "jobs/job%20%2F%26%2B";
+    const char routes_url[] = DEPOT_API "routes/job%20%2F%26%2B";
+    const char jobs[] = "[{\"pk\":\"example-7\"}]";
+    const char routes[] = "{\"routes\":[{\"route_id\":\"example-route\"}]}";
+    const char docs[] = "{\"swagger\":\"2.0\",\"paths\":{}}";
+    json_object *field = NULL;
+
+    expect_depot_read(DEPOT_API "jobs/", KEY, jobs, 200);
+    CHECK(list_depot_jobs() == 0 && matched() && getRawResponse() && !strcmp(getRawResponse(), jobs));
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(getJSONResponse(), 0), "pk", &field) &&
+          !strcmp(json_object_get_string(field), "example-7"));
+    expect_depot_read(job_url, KEY, jobs, 200);
+    CHECK(get_depot_job(id, NULL) == 0 && matched() && json_object_is_type(getJSONResponse(), json_type_array));
+    expect_depot_read(job_url, KEY "&page=2%20%26%2F%2B", "[]", 200);
+    CHECK(get_depot_job(id, "2 &/+") == 0 && matched() &&
+          json_object_is_type(getJSONResponse(), json_type_array) && !json_object_array_length(getJSONResponse()));
+    expect_depot_read(routes_url, KEY, routes, 200);
+    CHECK(get_depot_routes(id) == 0 && matched() && json_object_object_get_ex(getJSONResponse(), "routes", &field));
+    CHECK(json_object_is_type(field, json_type_array) && json_object_array_length(field) == 1);
+    expect_depot_read(DEPOT_DOCS, NULL, docs, 200);
+    CHECK(get_depot_docs() == 0 && matched() && json_object_object_get_ex(getJSONResponse(), "swagger", &field));
+    CHECK(json_object_is_type(field, json_type_string) && !strcmp(json_object_get_string(field), "2.0"));
+
+    expect_depot_read(job_url, KEY, "{}", 200);
+    CHECK(get_depot_job(id, NULL) == ERR_JSON && matched() && !getJSONResponse());
+    expect_depot_read(DEPOT_API "jobs/", KEY, "[1]", 200);
+    CHECK(list_depot_jobs() == ERR_JSON && matched() && !getJSONResponse());
+    expect_depot_read(routes_url, KEY, "{\"routes\":{}}", 200);
+    CHECK(get_depot_routes(id) == ERR_JSON && matched() && !getJSONResponse());
+    expect_depot_read(DEPOT_DOCS, NULL, "{\"swagger\":\"2.0\"}", 200);
+    CHECK(get_depot_docs() == ERR_JSON && matched() && !getJSONResponse());
+    expect_depot_read(DEPOT_API "jobs/", KEY, "{\"error\":true}", 403);
+    CHECK(list_depot_jobs() == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_depot_read(job_url, KEY, "[] trailing", 200);
+    CHECK(get_depot_job(id, NULL) == ERR_JSON && matched() && !getJSONResponse());
+    expect_depot_read(routes_url, KEY, "{\"routes\":[]}", 200);
+    CHECK(get_depot_routes(id) == 0 && matched() && !getErrorCode());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "routes", &field) && !json_object_array_length(field));
+
+    expect(NULL, NULL, NULL, NULL, 0, 0);
+    CHECK(get_depot_job(NULL, NULL) == ERR_PARAM && get_depot_job("..", NULL) == ERR_PARAM);
+    CHECK(get_depot_job(id, "") == ERR_PARAM && get_depot_routes("") == ERR_PARAM && get_depot_routes(".") == ERR_PARAM);
+    CHECK(!transfers);
+done:
+    return result;
+}
+
 int main(void)
 {
     char key[] = "off&line";
@@ -135,7 +197,16 @@ int main(void)
     const int64_t member = INT64_C(4294967321), end = INT64_C(4294967400);
     size_t length = 99;
     int result = 0;
+    char empty_key[] = "";
+    init(empty_key, 0);
+    expect(NULL, NULL, NULL, NULL, 0, 0);
+    CHECK(list_depot_jobs() == ERR_PARAM && get_depot_job("job", NULL) == ERR_PARAM &&
+          get_depot_routes("job") == ERR_PARAM && !transfers);
+    expect_depot_read(DEPOT_DOCS, NULL, "{\"swagger\":\"2.0\",\"paths\":{}}", 200);
+    CHECK(get_depot_docs() == 0 && matched());
+    cleanUp();
     init(key, 0);
+    CHECK(check_depot_job_reads() == 0);
 
     expect(OA "monitoring", KEY "&start=0&length=10&ts_from=0&ts_to=4294967400",
            JSON_ACCEPT, json, sizeof(json) - 1, 200);
