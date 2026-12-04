@@ -2921,6 +2921,11 @@ int get_oa_vendors(void)
     return get_with_filters("https://oa.route4me.com/api/v1/vendors", NULL, 0, true);
 }
 
+int get_oa_algorithms(void)
+{
+    return get_with_filters("https://oa.route4me.com/api/v1/algos/", NULL, 0, true);
+}
+
 int list_telematics_connections_v5(int page, int per_page, const char *connection_token)
 {
     if (page < 0 || per_page < 0 || per_page > 100)

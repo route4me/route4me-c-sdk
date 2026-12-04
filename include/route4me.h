@@ -1215,6 +1215,9 @@ int get_telematics_vendors(const struct VendorQuery *query);
 /** Read the OA vendor list. The response is available through the SDK getters. */
 int get_oa_vendors(void);
 
+/** Read the OA system algorithm catalog. The JSON response contains a data array. */
+int get_oa_algorithms(void);
+
 /** List V5 connections as a JSON array, optionally filtered by a nonempty connection token.
  * Zero omits page or per_page independently. Supplied page must be positive and per_page 1 to 100.
  */

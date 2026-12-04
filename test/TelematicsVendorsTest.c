@@ -387,6 +387,19 @@ int main(int argc, char **argv)
 
     expect("https://oa.route4me.com/api/v1/vendors", key_only, COUNT(key_only), "[]", 1);
     CHECK(get_oa_vendors() == 0 && received(json_type_array));
+    const char algorithms_url[] = "https://oa.route4me.com/api/v1/algos/";
+    const char catalog_reply[] = "{\"data\":[{\"algo_id\":\"sample\",\"algo_name\":\"Example\","
+                                 "\"algo_params\":{\"minimum\":3},\"created_at\":4294967301,\"detection_type\":1}]}";
+    expect(algorithms_url, key_only, COUNT(key_only), catalog_reply, 1);
+    CHECK(get_oa_algorithms() == 0 && received(json_type_object));
+    json_object *algorithms = NULL, *algorithm_params = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &algorithms) && json_object_array_length(algorithms) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(algorithms, 0), "algo_params", &algorithm_params) &&
+          json_object_is_type(algorithm_params, json_type_object));
+    expect(algorithms_url, key_only, COUNT(key_only), "{} trailing", 1);
+    CHECK(get_oa_algorithms() == ERR_JSON && transfers == 1 && !mismatch && !getJSONResponse());
+    expect(algorithms_url, key_only, COUNT(key_only), "{\"data\":[]}", 1);
+    CHECK(get_oa_algorithms() == 0 && received(json_type_object));
     expect(connections, connection, COUNT(connection), "[]", 0);
     CHECK(get_telematics_connections("demo/& token") == 0 && received(json_type_array));
     expect(connections, single, COUNT(single), "{\"connection_name\":\"example\"}", 0);
