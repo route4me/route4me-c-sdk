@@ -6,6 +6,7 @@
 
 #define OA "https://oa.route4me.com/api/v1/analysis/"
 #define DETECTED "https://oa.route4me.com/api/v1/audit/members/4294967321/detected-routes"
+#define DEPOTS "https://oa.route4me.com/api/v1/depot/"
 #define KEY "api_key=off%26line"
 #define JSON_ACCEPT "Accept: application/json"
 #define XLS_ACCEPT "Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -190,6 +191,32 @@ int main(void)
     expect(DETECTED "/r", range, JSON_ACCEPT, "{} trailing", 11, 200);
     CHECK(get_oa_detected_route(member, "r", 0, end) == ERR_JSON && matched());
 
+    const char *depot_query = KEY "&algo_id=algo%20%2B%2F%26&member_id=4294967321";
+    const char depot_list[] = "{\"data\":[{\"detected_depot_id\":\"d /&\",\"polygon\":[]}]}";
+    const char depot_detail[] = "{\"data\":{\"algo_id\":\"algo +/&\",\"source_type\":1},"
+                                "\"metadata\":{\"algo_name\":\"Sample\",\"algo_params\":{}}}";
+    json_object *depot_id = NULL, *metadata = NULL, *algorithm = NULL;
+    expect(DEPOTS, depot_query, JSON_ACCEPT, depot_list, sizeof(depot_list) - 1, 200);
+    CHECK(list_oa_depots("algo +/&", member) == 0 && matched());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), depot_list));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data) && json_object_is_type(data, json_type_array));
+    CHECK(json_object_array_length(data) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(data, 0), "detected_depot_id", &depot_id));
+    CHECK(!strcmp(json_object_get_string(depot_id), "d /&"));
+    expect(DEPOTS "d%20%2F%26", KEY, JSON_ACCEPT, depot_detail, sizeof(depot_detail) - 1, 200);
+    CHECK(get_oa_depot("d /&") == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data) && json_object_is_type(data, json_type_object));
+    CHECK(json_object_object_get_ex(data, "algo_id", &algorithm) && !strcmp(json_object_get_string(algorithm), "algo +/&"));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "metadata", &metadata));
+    CHECK(json_object_object_get_ex(metadata, "algo_name", &algorithm) && !strcmp(json_object_get_string(algorithm), "Sample"));
+    expect(DEPOTS "d", KEY, JSON_ACCEPT, depot_detail, sizeof(depot_detail) - 1, 404);
+    CHECK(get_oa_depot("d") == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect(DEPOTS, depot_query, JSON_ACCEPT, "[] trailing", 11, 200);
+    CHECK(list_oa_depots("algo +/&", member) == ERR_JSON && matched() && !getJSONResponse());
+    expect(DEPOTS, depot_query, JSON_ACCEPT, json, sizeof(json) - 1, 200);
+    CHECK(list_oa_depots("algo +/&", member) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data) && json_object_array_length(data) == 0);
+
     expect(NULL, NULL, NULL, NULL, 0, 0);
     sections.show_savings = &invalid;
     CHECK(get_oa_analysis_report("r", &sections) == ERR_PARAM);
@@ -205,6 +232,10 @@ int main(void)
     CHECK(get_oa_detected_routes(member, end, 0) == ERR_PARAM);
     CHECK(get_oa_detected_route(member, "..", 0, end) == ERR_PARAM);
     CHECK(get_oa_detected_route(member, NULL, 0, end) == ERR_PARAM);
+    CHECK(list_oa_depots(NULL, member) == ERR_PARAM && list_oa_depots("", member) == ERR_PARAM);
+    CHECK(list_oa_depots("algo", 0) == ERR_PARAM && list_oa_depots("algo", -1) == ERR_PARAM);
+    CHECK(get_oa_depot(NULL) == ERR_PARAM && get_oa_depot("") == ERR_PARAM);
+    CHECK(get_oa_depot(".") == ERR_PARAM && get_oa_depot("..") == ERR_PARAM);
     CHECK(transfers == 0);
 
 done:

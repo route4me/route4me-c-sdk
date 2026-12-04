@@ -1282,6 +1282,15 @@ int get_oa_vendors(void);
 /** Read the OA system algorithm catalog. The JSON response contains a data array. */
 int get_oa_algorithms(void);
 
+/** List detected OA depots for a nonempty algorithm ID and a positive member
+ * ID. The JSON response contains a data array. */
+int list_oa_depots(const char *algo_id, int64_t member_id);
+
+/** Read one detected OA depot. Its ID is encoded as a single path segment
+ * and must be nonempty and different from "." and "..". The JSON response
+ * contains data and metadata objects. */
+int get_oa_depot(const char *depot_id);
+
 /** Optional sections of OA analysis reports and summaries. NULL omits a flag.
  * Point a field to 0 or 1 to explicitly exclude or include that section. */
 struct OaAnalysisSections {
@@ -1524,6 +1533,21 @@ int get_address_book_locations_v4(const struct AddressBookLocationQuery *query);
  * default list) containing any filters, order_by, page, per_page and fields.
  * The full reply, including the items array, is available through the response getters. */
 int list_customers_v5(const char *json_body);
+
+/** Create a V5 customer with a JSON object of customer fields, such as name,
+ * external_id or contacts. Read the created resource through getJSONResponse(). */
+int create_customer_v5(const char *json_body);
+
+/** Read an individual V5 customer by its opaque customer_id. */
+int get_customer_v5(const char *customer_id);
+
+/** Update a V5 customer. Supply its ID separately from the JSON object of
+ * customer fields. Read the updated resource through getJSONResponse(). */
+int update_customer_v5(const char *customer_id, const char *json_body);
+
+/** Delete a V5 customer. A successful 204 reply has an empty raw response
+ * and a NULL JSON response. Any returned JSON is available through the response getters. */
+int delete_customer_v5(const char *customer_id);
 
 /** V4 address-book listing filters. Zero numbers and NULL or empty strings are omitted.
  * address_ids and fields are comma-separated. The caller retains ownership. */
