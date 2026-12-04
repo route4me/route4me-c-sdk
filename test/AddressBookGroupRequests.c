@@ -16,7 +16,7 @@ static const char *expected_url, *alternate_url, *expected_verb, *expected_body;
 static struct curl_slist *headers;
 static curl_write_callback writer;
 static void *writer_data;
-static int transfers, mismatch;
+static int transfers, mismatch, expect_json_accept;
 
 static void expect(const char *first, const char *alternate, const char *method,
                    const char *payload, const char *response)
@@ -31,7 +31,7 @@ static void expect(const char *first, const char *alternate, const char *method,
     headers = NULL;
     writer = NULL;
     writer_data = NULL;
-    transfers = mismatch = 0;
+    transfers = mismatch = expect_json_accept = 0;
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -71,11 +71,17 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         (strcmp(url, expected_url) && (!alternate_url || strcmp(url, alternate_url))))
         mismatch = 1;
     if (expected_body) {
-        if (!headers || headers->next || !headers->data ||
-            strcmp(headers->data, "Content-Type: application/json") || !body)
+        struct curl_slist *accept = headers ? headers->next : NULL;
+        if (!headers || !headers->data || strcmp(headers->data, "Content-Type: application/json") || !body)
             mismatch = 1;
         else if (!strcmp(expected_verb, "DELETE") ? !matches_delete_body() : strcmp(body, expected_body) != 0)
             mismatch = 1;
+        if (expect_json_accept) {
+            if (!accept || !accept->data || strcmp(accept->data, "Accept: application/json") || accept->next)
+                mismatch = 1;
+        } else if (accept) {
+            mismatch = 1;
+        }
     } else if (headers || body) {
         mismatch = 1;
     }
@@ -266,6 +272,30 @@ int main(void)
     CHECK(get_address_book_index_v5(&index_query) == ERR_PARAM);
     index_query = (struct AddressBookIndexQuery){.limit = &negative};
     CHECK(get_address_book_index_v5(&index_query) == ERR_PARAM && transfers == 0);
+
+    const char area_ids_url[] = V5_ADDRESSES "/export-by-area-ids?api_key=off%26line";
+    const char areas_url[] = V5_ADDRESSES "/export-by-areas?api_key=off%26line";
+    const char by_id[] = "{ \"territory_ids\" : [\"zone-7\",\"zone-7\"], \"filename\" : \"area ids.csv\" }\n";
+    const char by_area[] = "{\"filter\":{\"selected_areas\":[{\"type\":\"circle\",\"value\":{"
+        "\"center\":{\"lat\":1,\"lng\":2},\"distance\":3}}],\"filename\":\"sample.csv\"}}";
+    expect(area_ids_url, NULL, "POST", by_id, "{ \"status\" : true }\n");
+    expect_json_accept = 1;
+    CHECK(export_address_book_by_area_ids_v5(by_id) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &data) &&
+          json_object_is_type(data, json_type_boolean) && json_object_get_boolean(data));
+    expect(areas_url, NULL, "POST", by_area, "{\"status\":false,\"status_code\":409}");
+    expect_json_accept = 1;
+    CHECK(export_address_book_by_areas_v5(by_area) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &data) &&
+          json_object_is_type(data, json_type_boolean) && !json_object_get_boolean(data));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status_code", &data) && json_object_get_int(data) == 409);
+    expect(areas_url, NULL, "POST", by_area, "{} trailing");
+    expect_json_accept = 1;
+    CHECK(export_address_book_by_areas_v5(by_area) == ERR_JSON && matched() && !getJSONResponse() && !headers);
+    expect(NULL, NULL, NULL, NULL, NULL);
+    CHECK(export_address_book_by_area_ids_v5(NULL) == ERR_PARAM && export_address_book_by_area_ids_v5("") == ERR_PARAM);
+    CHECK(export_address_book_by_areas_v5(NULL) == ERR_PARAM && export_address_book_by_areas_v5("") == ERR_PARAM);
+    CHECK(transfers == 0);
 done:
     json_object_put(invalid);
     json_object_put(ids);
