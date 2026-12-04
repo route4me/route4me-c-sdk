@@ -233,6 +233,19 @@ int main(void)
     expect(V5_ADDRESSES "/job-tracker/result/a%2F7%20%26%22?" KEY, NULL, "GET", NULL, success);
     CHECK(get_address_job_result_v5(id) == 0 && matched());
 
+    const char save_url[] = "https://api.route4me.com/api/address_book/save_geocoded.php?" KEY;
+    const char save_body[] = "{\"optimization_problem_id\":\"region \\\"A\\\" & 2\"}";
+    expect(save_url, NULL, "POST", save_body, "{\"status\":true,\"address_count\":2}");
+    CHECK(save_geocoded_addresses("region \"A\" & 2") == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "address_count", &data) && json_object_get_int(data) == 2);
+    expect(save_url, NULL, "POST", save_body, "{} trailing");
+    CHECK(save_geocoded_addresses("region \"A\" & 2") == ERR_JSON && matched() && !getJSONResponse());
+    expect(save_url, NULL, "POST", save_body, "{\"status\":false}");
+    CHECK(save_geocoded_addresses("region \"A\" & 2") == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &data) && !json_object_get_boolean(data));
+    expect(NULL, NULL, "POST", NULL, NULL);
+    CHECK(save_geocoded_addresses(NULL) == ERR_PARAM && save_geocoded_addresses("") == ERR_PARAM && !transfers);
+
     const char job_status[] = V5_ADDRESSES "/job-tracker/status/a%2F7%20%26%22";
     const char job_result[] = V5_ADDRESSES "/job-tracker/result/a%2F7%20%26%22";
     long code = 0;
