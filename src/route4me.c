@@ -199,11 +199,12 @@ enum response_format { LEGACY_JSON, RAPID_STREET_JSON, STRICT_JSON, STRICT_2XX_J
                        ACCOUNT_REGISTRATION_RESPONSE, WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
-                       OA_AUDIT_JSON, CUSTOMER_RESPONSE };
+                       OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY };
 
 static const char *response_status_error(enum response_format format)
 {
     switch (format) {
+        case STRICT_204_EMPTY: return "Request requires HTTP 204";
         case STRICT_2XX_JSON: return "Request returned an unsuccessful HTTP status";
         case CUSTOMER_RESPONSE: return "Customer request returned an unsuccessful HTTP status";
         case OA_ANALYSIS_JSON:
@@ -223,6 +224,7 @@ static const char *response_status_error(enum response_format format)
 static bool accepts_http_status(enum response_format format, long code)
 {
     switch (format) {
+        case STRICT_204_EMPTY: return code == 204;
         case WEBINAR_JSON_RESPONSE: return code == 200;
         case GROUP_SEARCH_RESPONSE: return code == 200 || code == 201 || code == 202 || code == 204;
         case STRICT_2XX_JSON:
@@ -299,7 +301,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     if(res != CURLE_OK)
     {
         free(chunk.memory);
-        if (format == STRICT_2XX_JSON || format == OA_ANALYSIS_JSON ||
+        if (format == STRICT_2XX_JSON || format == STRICT_204_EMPTY || format == OA_ANALYSIS_JSON ||
             format == OA_ANALYSIS_DOWNLOAD || format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE) {
             cleanCurrentResponse();
             setCurrentResponse(ERR_CURL_RESP, curl_easy_strerror(res), strlen(curl_easy_strerror(res)));
@@ -403,6 +405,15 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     free(current_response.m_raw_resp);
     current_response.m_raw_resp = chunk.memory;
     json_object_put(current_response.m_json_resp);
+    if (format == STRICT_204_EMPTY) {
+        current_response.m_json_resp = NULL;
+        if (chunk.size) {
+            const char *message = "Expected an empty HTTP 204 response";
+            setCurrentResponse(ERR_CURL_RESP, message, strlen(message));
+            return ERR_CURL_RESP;
+        }
+        return CURLE_OK;
+    }
     if (format != LEGACY_JSON && format != RAPID_STREET_JSON) {
         current_response.m_json_resp = NULL;
         struct json_tokener *tokener = json_tokener_new();
@@ -3605,6 +3616,13 @@ int get_depot_job(const char *id, const char *page)
     if (!valid_path_id(id))
         return ERR_PARAM;
     return read_depot_resource(DEPOT_API_URL "/jobs/", id, page, DEPOT_JOBS);
+}
+
+int delete_depot_job(const char *id)
+{
+    if (!*m_key || !valid_path_id(id))
+        return ERR_PARAM;
+    return request_with_api_key_format(REQ_DELETE, DEPOT_API_URL "/jobs/", id, "?", NULL, STRICT_204_EMPTY);
 }
 
 int get_depot_routes(const char *id)

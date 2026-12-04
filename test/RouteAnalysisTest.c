@@ -212,7 +212,13 @@ done:
     return result;
 }
 
-static int check_depot_job_reads(void)
+static void expect_depot_delete(const char *endpoint, const char *response, long status)
+{
+    expect(endpoint, KEY, NULL, response, strlen(response), status);
+    expected_method = "DELETE";
+}
+
+static int check_depot_api(void)
 {
     int result = 0;
     const char id[] = "job /&+";
@@ -256,9 +262,24 @@ static int check_depot_job_reads(void)
     CHECK(get_depot_routes(id) == 0 && matched() && !getErrorCode());
     CHECK(json_object_object_get_ex(getJSONResponse(), "routes", &field) && !json_object_array_length(field));
 
+    expect_depot_delete(job_url, "", 204);
+    CHECK(delete_depot_job(id) == 0 && matched() && !getJSONResponse());
+    CHECK(getRawResponse() && !*getRawResponse() && !getErrorCode());
+    expect_depot_delete(job_url, "", 200);
+    CHECK(delete_depot_job(id) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_depot_delete(job_url, "{}", 204);
+    CHECK(delete_depot_job(id) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_depot_delete(job_url, "{\"error\":\"job missing\"}", 404);
+    CHECK(delete_depot_job(id) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_depot_read(job_url, KEY, jobs, 200);
+    CHECK(get_depot_job(id, NULL) == 0 && matched() && !getErrorCode());
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 1);
+
     expect(NULL, NULL, NULL, NULL, 0, 0);
     CHECK(get_depot_job(NULL, NULL) == ERR_PARAM && get_depot_job("..", NULL) == ERR_PARAM);
     CHECK(get_depot_job(id, "") == ERR_PARAM && get_depot_routes("") == ERR_PARAM && get_depot_routes(".") == ERR_PARAM);
+    CHECK(delete_depot_job(NULL) == ERR_PARAM && delete_depot_job("") == ERR_PARAM);
+    CHECK(delete_depot_job(".") == ERR_PARAM && delete_depot_job("..") == ERR_PARAM);
     CHECK(!transfers);
 done:
     return result;
@@ -281,7 +302,7 @@ int main(void)
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL, 0, 0);
     CHECK(list_depot_jobs() == ERR_PARAM && get_depot_job("job", NULL) == ERR_PARAM &&
-          get_depot_routes("job") == ERR_PARAM && !transfers);
+          get_depot_routes("job") == ERR_PARAM && delete_depot_job("job") == ERR_PARAM && !transfers);
     CHECK(get_oa_report_settings("u") == ERR_PARAM && delete_oa_report_settings("u") == ERR_PARAM &&
           create_oa_report_settings("{\"user_id\":\"u\",\"settings\":{}}") == ERR_PARAM && !transfers);
     expect_depot_read(DEPOT_DOCS, NULL, "{\"swagger\":\"2.0\",\"paths\":{}}", 200);
@@ -289,7 +310,7 @@ int main(void)
     cleanUp();
     init(key, 0);
     CHECK(check_report_settings() == 0);
-    CHECK(check_depot_job_reads() == 0);
+    CHECK(check_depot_api() == 0);
 
     expect(OA "monitoring", KEY "&start=0&length=10&ts_from=0&ts_to=4294967400",
            JSON_ACCEPT, json, sizeof(json) - 1, 200);

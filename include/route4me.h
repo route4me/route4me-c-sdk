@@ -1368,6 +1368,11 @@ int list_depot_jobs(void);
  * and must be nonempty and different from "." and "..". */
 int get_depot_job(const char *id, const char *page);
 
+/** Delete a depot job by ID using the configured API key. The ID follows
+ * the same rules as get_depot_job. A successful empty HTTP 204 reply leaves
+ * an empty raw response and NULL JSON. */
+int delete_depot_job(const char *id);
+
 /** Read routes for a depot ID using the configured API key. The JSON object
  * contains a routes array. The ID follows the same rules as get_depot_job. */
 int get_depot_routes(const char *id);
