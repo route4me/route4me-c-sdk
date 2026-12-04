@@ -1831,6 +1831,28 @@ int get_vehicle_locations_v5(const json_object *vehicle_ids)
     return request_vehicle_ids(REQ_GET, VEHICLES_V5_URL "/location", "ids", vehicle_ids, false);
 }
 
+int get_vehicle_track_v5(const char *vehicle_id, const char *start, const char *end)
+{
+    if (!valid_path_id(vehicle_id))
+        return ERR_PARAM;
+    char *url = url_with_api_key(VEHICLES_V5_URL "/", vehicle_id, "/track?");
+    if (!url)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "start", start) && append_query_filter(&url, "end", end))
+        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
+    curl_free(url);
+    return result;
+}
+
+int get_vehicle_profile_by_license_plate_v5(const char *license_plate)
+{
+    if (str_empty(license_plate))
+        return ERR_PARAM;
+    return request_with_api_key(REQ_GET, VEHICLES_V5_URL "/license?vehicle_license_plate=",
+                                license_plate, "&", NULL);
+}
+
 int bulk_activate_vehicles_v5(const json_object *vehicle_ids)
 {
     return request_vehicle_ids(REQ_POST, VEHICLES_V5_URL "/bulk/activate", "vehicle_ids", vehicle_ids, true);
