@@ -198,12 +198,13 @@ enum response_format { LEGACY_JSON, STRICT_JSON, STRICT_2XX_JSON, DEVICE_LICENSE
                        ACCOUNT_REGISTRATION_RESPONSE, WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
-                       OA_AUDIT_JSON };
+                       OA_AUDIT_JSON, CUSTOMER_RESPONSE };
 
 static const char *response_status_error(enum response_format format)
 {
     switch (format) {
         case STRICT_2XX_JSON: return "Request returned an unsuccessful HTTP status";
+        case CUSTOMER_RESPONSE: return "Customer request returned an unsuccessful HTTP status";
         case OA_ANALYSIS_JSON:
         case OA_ANALYSIS_DOWNLOAD: return "Analysis request returned an unsuccessful HTTP status";
         case OA_AUDIT_JSON: return "Detected routes request returned an unsuccessful HTTP status";
@@ -224,6 +225,7 @@ static bool accepts_http_status(enum response_format format, long code)
         case WEBINAR_JSON_RESPONSE: return code == 200;
         case GROUP_SEARCH_RESPONSE: return code == 200 || code == 201 || code == 202 || code == 204;
         case STRICT_2XX_JSON:
+        case CUSTOMER_RESPONSE:
         case OA_ANALYSIS_JSON:
         case OA_ANALYSIS_DOWNLOAD:
         case OA_AUDIT_JSON:
@@ -294,7 +296,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     {
         free(chunk.memory);
         if (format == STRICT_2XX_JSON || format == OA_ANALYSIS_JSON ||
-            format == OA_ANALYSIS_DOWNLOAD || format == OA_AUDIT_JSON) {
+            format == OA_ANALYSIS_DOWNLOAD || format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE) {
             cleanCurrentResponse();
             setCurrentResponse(ERR_CURL_RESP, curl_easy_strerror(res), strlen(curl_easy_strerror(res)));
             return ERR_CURL_RESP;
@@ -304,7 +306,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         strcpy(current_response.m_err_msg, curl_easy_strerror(res));
         return ERR_CURL_RESP;
     }
-    if(method == REQ_PUT && format != ADDRESS_JOB_SUBMISSION)
+    if(method == REQ_PUT && format != ADDRESS_JOB_SUBMISSION && format != CUSTOMER_RESPONSE)
     {
         // if server responds with HTTP 303, we should use GET and CURLOPT_FOLLOWLOCATION does not help
         char *redirect_url = 0;
@@ -355,7 +357,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     const char *status_error = response_status_error(format);
     bool require_json = format == STRICT_2XX_JSON || format == BARCODE_RESPONSE ||
                         format == GROUP_SEARCH_RESPONSE || format == WEBINAR_JSON_RESPONSE ||
-                        format == OA_ANALYSIS_JSON || format == OA_AUDIT_JSON;
+                        format == OA_ANALYSIS_JSON || format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE;
     bool empty_ack = format == BARCODE_RESPONSE && method == REQ_POST;
     if (status_error) {
         long http_code = 0L;
@@ -366,7 +368,8 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
             setCurrentResponse(ERR_CURL_RESP, status_error, strlen(status_error));
             return ERR_CURL_RESP;
         }
-        if (format == GROUP_SEARCH_RESPONSE && http_code == 204)
+        if (http_code == 204 && (format == GROUP_SEARCH_RESPONSE ||
+                                 (format == CUSTOMER_RESPONSE && method == REQ_DELETE)))
             empty_ack = true;
         if (format == OA_ANALYSIS_DOWNLOAD) {
             cleanCurrentResponse();
@@ -4516,12 +4519,75 @@ static const char *optional_query_int(const int *value, char buffer[query_int_ca
     return buffer;
 }
 
+#define CUSTOMERS_V5_URL "https://wh.route4me.com/modules/api/v5.0/customers"
+
 int list_customers_v5(const char *json_body)
 {
     if (str_empty(json_body))
         return ERR_PARAM;
-    return route_bearer_request(REQ_POST, "https://wh.route4me.com/modules/api/v5.0/customers/list",
-                                json_body, true);
+    return route_bearer_request(REQ_POST, CUSTOMERS_V5_URL "/list", json_body, true);
+}
+
+static int validate_customer_body(const char *body)
+{
+    if (str_empty(body))
+        return ERR_PARAM;
+    size_t length = strlen(body);
+    if (length >= INT_MAX)
+        return ERR_PARAM;
+    struct json_tokener *tokener = json_tokener_new();
+    if (!tokener)
+        return ERR_CURL;
+    json_tokener_set_flags(tokener, JSON_TOKENER_STRICT);
+    json_object *object = json_tokener_parse_ex(tokener, body, (int)length + 1);
+    bool valid = json_tokener_get_error(tokener) == json_tokener_success &&
+                 json_tokener_get_parse_end(tokener) >= length && json_object_is_type(object, json_type_object);
+    json_object_put(object);
+    json_tokener_free(tokener);
+    return valid ? 0 : ERR_PARAM;
+}
+
+static int customer_item_request(enum ReqType method, const char *customer_id, const char *body)
+{
+    if (!valid_path_id(customer_id))
+        return ERR_PARAM;
+    char *id = curl_easy_escape(curl, customer_id, 0);
+    if (!id)
+        return ERR_CURL;
+    char *url = method == REQ_PUT ? curl_maprintf(CUSTOMERS_V5_URL "/%s?customer_id=%s", id, id)
+                                  : curl_maprintf(CUSTOMERS_V5_URL "/%s", id);
+    curl_free(id);
+    if (!url)
+        return ERR_CURL;
+    int result = bearer_request_format(method, url, body, true, CUSTOMER_RESPONSE);
+    curl_free(url);
+    return result;
+}
+
+int create_customer_v5(const char *json_body)
+{
+    int result = validate_customer_body(json_body);
+    if (result)
+        return result;
+    return bearer_request_format(REQ_POST, CUSTOMERS_V5_URL, json_body, true, CUSTOMER_RESPONSE);
+}
+
+int get_customer_v5(const char *customer_id)
+{
+    return customer_item_request(REQ_GET, customer_id, NULL);
+}
+
+int update_customer_v5(const char *customer_id, const char *json_body)
+{
+    int result = validate_customer_body(json_body);
+    if (result)
+        return result;
+    return customer_item_request(REQ_PUT, customer_id, json_body);
+}
+
+int delete_customer_v5(const char *customer_id)
+{
+    return customer_item_request(REQ_DELETE, customer_id, "{}");
 }
 
 static const char *nonzero_customer_number(uint64_t value, char *text, size_t size)
