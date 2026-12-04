@@ -6,6 +6,7 @@
 
 static const char device[] = "unit \"7\"\\A";
 static const char *url, *body, *reply, *format;
+static const char *expected_purchase;
 static curl_write_callback writer;
 static void *writer_data;
 static struct curl_slist *headers, *owned;
@@ -17,6 +18,7 @@ static void expect(const char *response, long http_code, const char *requested_f
     reply = response;
     status = http_code;
     format = requested_format;
+    expected_purchase = NULL;
     url = body = NULL;
     writer = NULL;
     writer_data = NULL;
@@ -86,14 +88,22 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
     ++transfers;
-    if (!post || !url || strcmp(url, "https://api.route4me.com/api/device/verify_device_license.php?api_key=off%26line") ||
+    const char *endpoint = expected_purchase ? "https://api.route4me.com/api/member/user_license.php?api_key=off%26line" :
+                                               "https://api.route4me.com/api/device/verify_device_license.php?api_key=off%26line";
+    if (!post || !url || strcmp(url, endpoint) ||
         !headers || headers->next || !headers->data || strcmp(headers->data, "Content-Type: application/json"))
         mismatch = 1;
     json_object *obj = body ? json_tokener_parse(body) : NULL;
-    if (!json_object_is_type(obj, json_type_object) || json_object_object_length(obj) != 3 ||
-        !field_matches(obj, "device_id", device) || !field_matches(obj, "device_type", "ipad") ||
-        !format || !field_matches(obj, "format", format))
+    if (expected_purchase) {
+        json_object *expected = json_tokener_parse(expected_purchase);
+        if (!expected || !obj || !json_object_equal(obj, expected))
+            mismatch = 1;
+        json_object_put(expected);
+    } else if (!json_object_is_type(obj, json_type_object) || json_object_object_length(obj) != 3 ||
+               !field_matches(obj, "device_id", device) || !field_matches(obj, "device_type", "ipad") ||
+               !format || !field_matches(obj, "format", format)) {
         mismatch = 1;
+    }
     json_object_put(obj);
     if (!writer || !reply) {
         mismatch = 1;
@@ -119,6 +129,10 @@ int main(void)
 {
     char key[] = "off&line";
     int result = 0;
+    const char purchase_json[] = "{\"member_id\":4294967301,\"session_guid\":\"offline\",\"device_id\":\"unit\","
+                                 "\"device_type\":\"tablet\",\"subscription_name\":\"sample\",\"token\":\"offline\","
+                                 "\"payload\":\"note \\\"2\\\" & test\",\"format\":\"json\",\"extra\":true}";
+    json_object *purchase = json_tokener_parse(purchase_json);
     init(key, 0);
 
     expect("{\"status\":\"valid\"}", 200, "json");
@@ -147,7 +161,26 @@ int main(void)
     CHECK(verify_device_license(device, "ipad", NULL) == ERR_PARAM);
     CHECK(verify_device_license(device, "ipad", "") == ERR_PARAM);
     CHECK(!transfers && !releases && !mismatch);
+    CHECK(purchase != NULL);
+    expect("{\"status\":true}", 200, NULL);
+    expected_purchase = purchase_json;
+    CHECK(purchase_user_license(purchase) == 0 && matched());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), reply) && getJSONResponse());
+    expect("Declined", 403, NULL);
+    expected_purchase = purchase_json;
+    CHECK(purchase_user_license(purchase) == ERR_CURL_RESP && matched());
+    CHECK(getErrorMessage() && !strcmp(getErrorMessage(), "User license request returned an unsuccessful HTTP status"));
+    CHECK(!getRawResponse() && !getJSONResponse());
+    expect("Receipt processed", 200, NULL);
+    expected_purchase = purchase_json;
+    CHECK(purchase_user_license(purchase) == 0 && matched() && !getJSONResponse());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), reply));
+    expect(NULL, 200, NULL);
+    CHECK(purchase_user_license(NULL) == ERR_PARAM);
+    json_object_object_del(purchase, "payload");
+    CHECK(purchase_user_license(purchase) == ERR_PARAM && !transfers && !releases);
 done:
+    json_object_put(purchase);
     cleanUp();
     return result;
 }
