@@ -3722,6 +3722,18 @@ int query_address_clusters_v5(const char *json_body)
 
 #define ADDRESS_BOOK_GROUP_URL "https://api.route4me.com/api.v4/address_book_group.php"
 
+#define V5_ADDRESS_BOOK_GROUPS_URL "https://wh.route4me.com/modules/api/v5.0/address-book/groups"
+
+int list_address_book_groups_v5(void)
+{
+    return request_with_api_key(REQ_GET, V5_ADDRESS_BOOK_GROUPS_URL, NULL, "?", NULL);
+}
+
+int filter_addresses_by_group_rules_v5(const char *json_body)
+{
+    return request_v5_json_body(REQ_POST, V5_ADDRESS_BOOK_GROUPS_URL "/filter/all", json_body);
+}
+
 int list_address_book_groups(const struct Limit *page)
 {
     if (!page)

@@ -271,6 +271,30 @@ int main(void)
     cleanUp();
     char escaped_key[] = "off&line";
     init(escaped_key, 0);
+    const char v5_groups_url[] = "https://wh.route4me.com/modules/api/v5.0/address-book/groups?api_key=off%26line";
+    const char v5_filter_url[] = "https://wh.route4me.com/modules/api/v5.0/address-book/groups/filter/all?api_key=off%26line";
+    const char v5_groups[] = "{\"results\":[{\"group_id\":\"g-7\",\"group_name\":\"North\",\"group_color\":\"blue\",\"filter\":{}}]}";
+    const char v5_filter[] = "{ \"rules\": {\"condition\":\"AND\",\"rules\":[{\"field\":\"address_city\",\"operator\":\"equal\","
+                             "\"value\":\"North & East\"}]}, \"fields\":[\"address_id\"], \"order_by\":[[\"address_1\",\"desc\"]] }\n";
+    const char v5_matches[] = "{\"results\":[{\"address_id\":42}],\"total\":1,\"fields\":null}";
+    json_object *v5_results = NULL, *v5_value = NULL;
+    expect(v5_groups_url, NULL, "GET", NULL, v5_groups);
+    CHECK(list_address_book_groups_v5() == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "results", &v5_results) &&
+          json_object_is_type(v5_results, json_type_array) && json_object_array_length(v5_results) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(v5_results, 0), "group_id", &v5_value) &&
+          json_object_is_type(v5_value, json_type_string) && !strcmp(json_object_get_string(v5_value), "g-7"));
+    expect_json(v5_filter_url, "POST", v5_filter, v5_matches);
+    CHECK(filter_addresses_by_group_rules_v5(v5_filter) == 0 && matched() && !headers);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "results", &v5_results) &&
+          json_object_is_type(v5_results, json_type_array) && json_object_array_length(v5_results) == 1);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(v5_results, 0), "address_id", &v5_value) &&
+          json_object_get_int(v5_value) == 42);
+    expect_json(v5_filter_url, "POST", v5_filter, "{} trailing");
+    CHECK(filter_addresses_by_group_rules_v5(v5_filter) == ERR_JSON && matched() && !getJSONResponse() && !headers);
+    expect(NULL, NULL, "POST", NULL, NULL);
+    CHECK(filter_addresses_by_group_rules_v5(NULL) == ERR_PARAM && filter_addresses_by_group_rules_v5("") == ERR_PARAM);
+    CHECK(transfers == 0);
     const char depots[] = "[{\"address_id\":17,\"is_depot\":1}]\n";
     expect(V5_ADDRESSES "/depots?api_key=off%26line", NULL, "GET", NULL, depots);
     CHECK(get_address_book_depots_v5() == 0 && matched());
