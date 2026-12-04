@@ -156,6 +156,38 @@ int main(void)
     CHECK(list_vehicle_profiles(0, 1, 100) == 0 && matched());
     CHECK(json_object_is_type(getJSONResponse(), json_type_array));
 
+    struct VehicleProfileQuery profile_query = {0};
+    const char collection[] = "{\"results\":[{\"name\":\"Service van\"}]}";
+    expect(COLLECTION, "GET", plain, 1, NULL, collection);
+    CHECK(list_vehicle_profiles_v5(NULL) == 0 && matched());
+    json_object *results = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "results", &results) &&
+          json_object_is_type(results, json_type_array) && json_object_array_length(results) == 1);
+    expect(COLLECTION, "GET", plain, 1, NULL, collection);
+    CHECK(list_vehicle_profiles_v5(&profile_query) == 0 && matched());
+    int pagination_flag = 0;
+    int64_t filter_id = INT64_C(9000000001);
+    profile_query.with_pagination = &pagination_flag;
+    profile_query.id = &filter_id;
+    const char *const filtered[] = {"api_key=test%26demo", "with_pagination=0", "id=9000000001"};
+    expect(COLLECTION, "GET", filtered, 3, NULL, collection);
+    CHECK(list_vehicle_profiles_v5(&profile_query) == 0 && matched());
+    pagination_flag = 1;
+    profile_query = (struct VehicleProfileQuery){.page = 2, .per_page = 10, .with_pagination = &pagination_flag};
+    expect(COLLECTION, "GET", paged, 4, NULL, "{\"data\":[],\"current_page\":2}");
+    CHECK(list_vehicle_profiles_v5(&profile_query) == 0 && matched());
+    const char *const per_page_only[] = {"api_key=test%26demo", "per_page=17"};
+    profile_query = (struct VehicleProfileQuery){.per_page = 17};
+    expect(COLLECTION, "GET", per_page_only, 2, NULL, "[] trailing");
+    CHECK(list_vehicle_profiles_v5(&profile_query) == ERR_JSON && transfers == 1 && !mismatch &&
+          !getJSONResponse() && getRawResponse() && !strcmp(getRawResponse(), reply));
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    pagination_flag = 2;
+    profile_query.with_pagination = &pagination_flag;
+    CHECK(list_vehicle_profiles_v5(&profile_query) == ERR_PARAM && transfers == 0);
+    profile_query = (struct VehicleProfileQuery){.page = -1};
+    CHECK(list_vehicle_profiles_v5(&profile_query) == ERR_PARAM && transfers == 0);
+
     expect(COLLECTION, "POST", plain, 1, create, profile);
     CHECK(create_vehicle_profile(create) == 0 && matched());
     expect(ITEM, "GET", plain, 1, NULL, profile);

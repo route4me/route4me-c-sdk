@@ -1091,6 +1091,22 @@ int get_telematics_gateway_vendors(const char *api_token);
  */
 int list_vehicle_profiles(int with_pagination, int page, int per_page);
 
+/** Optional query for the V5 vehicle profile collection. Set page and per_page
+ * to zero to omit them. A supplied with_pagination points to 0 or 1. A
+ * non-NULL id supplies the 64-bit profile ID filter. All fields are borrowed.
+ */
+struct VehicleProfileQuery {
+    int page;
+    int per_page;
+    const int *with_pagination;
+    const int64_t *id;
+};
+
+/** List ordinary vehicle profiles. Pass NULL for service defaults. The raw
+ * and parsed response getters expose the service's collection or page.
+ */
+int list_vehicle_profiles_v5(const struct VehicleProfileQuery *query);
+
 /** Create a V5 vehicle profile from the caller's nonempty JSON body. */
 int create_vehicle_profile(const char *json_body);
 

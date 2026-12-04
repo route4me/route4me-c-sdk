@@ -2184,6 +2184,24 @@ int get_paginated_vehicles(const struct VehiclePageQuery *query)
                             filters, sizeof(filters) / sizeof(filters[0]), query->sort, query->sort_count);
 }
 
+int list_vehicle_profiles_v5(const struct VehicleProfileQuery *query)
+{
+    if (!query)
+        return request_with_api_key(REQ_GET, VEHICLE_PROFILES_URL, NULL, "?", NULL);
+    const char *pagination = NULL;
+    if (query->with_pagination) {
+        if (*query->with_pagination != 0 && *query->with_pagination != 1)
+            return ERR_PARAM;
+        pagination = *query->with_pagination ? "1" : "0";
+    }
+    char id[sizeof(int64_t) * CHAR_BIT + 1];
+    if (query->id)
+        snprintf(id, sizeof(id), "%" PRId64, *query->id);
+    const struct query_filter filters[] = {{"with_pagination", pagination}, {"id", query->id ? id : NULL}};
+    return get_vehicle_page(VEHICLE_PROFILES_URL, query->page, query->per_page,
+                            filters, sizeof(filters) / sizeof(filters[0]), NULL, 0);
+}
+
 int list_vehicle_capacity_profiles_v5(const struct VehicleCapacityProfileQuery *query)
 {
     if (!query)
