@@ -10,7 +10,7 @@ static curl_write_callback writer;
 static void *writer_data;
 static struct curl_slist *headers, *owned;
 static long status;
-static int transfers, mismatch, releases, post;
+static int transfers, mismatch, releases, post, status_reads;
 
 static void expect(const char *response, long http_code, const char *requested_format)
 {
@@ -20,7 +20,7 @@ static void expect(const char *response, long http_code, const char *requested_f
     url = body = NULL;
     writer = NULL;
     writer_data = NULL;
-    transfers = releases = mismatch = post = 0;
+    transfers = releases = mismatch = post = status_reads = 0;
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -53,6 +53,8 @@ CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
 {
     (void)handle;
     if (info != CURLINFO_RESPONSE_CODE) return CURLE_UNKNOWN_OPTION;
+    ++status_reads;
+    if (transfers != 1) mismatch = 1;
     va_list args;
     va_start(args, info);
     long *code = va_arg(args, long *);
@@ -104,7 +106,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
 
 static int matched(void)
 {
-    return transfers == 1 && releases == 1 && !mismatch && !headers && !owned;
+    return transfers == 1 && status_reads == 1 && releases == 1 && !mismatch && !headers && !owned;
 }
 
 #define CHECK(condition) do { if (!(condition)) { \

@@ -10,6 +10,7 @@ static void *response_data;
 static void *watched_raw;
 static int raw_releases;
 static int transfers;
+static int status_reads;
 static int write_failed;
 static int redirect_leg, refuse_resize, resize_requests;
 static const char final_body[] = "{\"sequence\":41}";
@@ -81,9 +82,10 @@ CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
     (void)handle;
     va_list args;
     va_start(args, info);
-    if (info == CURLINFO_RESPONSE_CODE)
+    if (info == CURLINFO_RESPONSE_CODE) {
+        ++status_reads;
         *va_arg(args, long *) = 200;
-    else if (info == CURLINFO_REDIRECT_URL)
+    } else if (info == CURLINFO_REDIRECT_URL)
         *va_arg(args, char **) = redirect_leg == 2 ? (char *)"https://example.invalid/final" : NULL;
     va_end(args);
     return CURLE_OK;
@@ -191,6 +193,7 @@ int main(void)
     json_object_put(retained);
     retained = NULL;
     CHECK(released[1] == 1 && transfers == 4);
+    CHECK(status_reads == 0);
 
 done:
     if (initialized)
