@@ -128,31 +128,33 @@ void cleanUp(void)
     cleanCurrentResponse();
 }
 
-static void make_arg(char *url, json_object* params)
+static int make_arg(char *url, size_t capacity, json_object *params)
 {
-        int first = 1;
-
-        json_object_object_foreach(params, key, val)
-        {
-            if (first) {
-                strcat(url, "?");
-                first = 0;
-            }
-            else
-                strcat(url, "&");
-            strcat(url, key);
-            strcat(url,"=");
-
-            const char *json = json_object_to_json_string(val);
-            size_t length = strlen(json);
-
-            if (json[0] == '"')
-            {
-                ++json;
-                length -= 2;
-            }
-            strncat(url, json, length);
+    char *cursor = url + strlen(url);
+    char separator = '?';
+    json_object_object_foreach(params, key, val) {
+        const char *json = json_object_to_json_string(val);
+        if (!json)
+            return ERR_JSON;
+        size_t length = strlen(json);
+        if (json[0] == '"') {
+            ++json;
+            length -= 2;
         }
+        size_t key_length = strlen(key);
+        size_t remaining = capacity - (size_t)(cursor - url);
+        if (remaining < 3 || key_length > remaining - 3 || length > remaining - 3 - key_length)
+            return ERR_PARAM;
+        *cursor++ = separator;
+        memcpy(cursor, key, key_length);
+        cursor += key_length;
+        *cursor++ = '=';
+        memcpy(cursor, json, length);
+        cursor += length;
+        separator = '&';
+    }
+    *cursor = '\0';
+    return 0;
 }
 
 static size_t append_bytes(struct byte_buffer *mem, const char *contents, size_t size, size_t nmemb)
@@ -349,7 +351,9 @@ static int perform_request(enum ReqType method, const char *service_path, json_o
     } else {
         strcpy(url, altUrl);
     }
-    make_arg(url, props);
+    int result = make_arg(url, sizeof(url), props);
+    if (result)
+        return result;
     return transfer_request(method, url, payload, form, headers, LEGACY_JSON);
 }
 

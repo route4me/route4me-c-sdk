@@ -1,0 +1,31 @@
+name: Legacy query construction
+on:
+  push:
+    branches: [perf/legacy-query-cursor-110]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        repeat: [1, 2]
+    steps:
+      - name: Install build tools
+        run: dnf -y install gcc git tar gzip xz ninja-build pkgconf-pkg-config openssl-devel libpsl-devel perl-core
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned release dependencies
+        shell: bash
+        run: |
+          export CURL_HOME="$RUNNER_TEMP/curl-settings"
+          mkdir -p "$CURL_HOME"
+          printf '%s\n' 'retry = 2' 'retry-all-errors' 'retry-max-time = 100' 'connect-timeout = 20' > "$CURL_HOME/.curlrc"
+          bash ci/install-build-deps.sh "$RUNNER_TEMP/native"
+      - name: Compare bounded legacy requests
+        shell: bash
+        run: bash ci/study-legacy-query.sh "$RUNNER_TEMP/native"
