@@ -462,6 +462,36 @@ int create_custom_note_type_v4(const char *type, const json_object *values);
  * the result and affected count. */
 int delete_custom_note_type_v4(int64_t id);
 
+enum RouteNoteAuth { ROUTE_NOTE_BEARER, ROUTE_NOTE_QUERY_KEY };
+
+/** Create a V5 route note using the selected authentication method. The JSON
+ * object must contain nonblank route_id and strNoteContents strings. Additional
+ * fields are sent as supplied. Read the note from the SDK response getters. */
+int create_route_note_v5(enum RouteNoteAuth auth, const char *json_body);
+
+/** Read, update or delete a note by its nonblank ID using bearer authentication.
+ * Updates accept caller-supplied JSON. Deletions return an object whose status
+ * field gives the service outcome. */
+int get_route_note_v5(const char *note_id);
+int update_route_note_v5(const char *note_id, const char *json_body);
+int delete_route_note_v5(const char *note_id);
+
+/** Read a page of notes for a route or destination using bearer authentication.
+ * Zero omits page or per_page independently. Positive values are sent as given. */
+int list_route_notes_v5(const char *route_id, int page, int per_page);
+int list_destination_notes_v5(const char *destination_id, int page, int per_page);
+
+/** Read or create custom types on the V5 route notes resource. To create one,
+ * supply note_custom_type and a nonempty array of strings in note_custom_type_values.
+ * The optional numeric note_custom_field_type ranges from 1 through 4. */
+int list_route_note_custom_types_v5(void);
+int create_route_note_custom_type_v5(const char *json_body);
+
+/** Submit a JSON object with a nonempty notes array. Each note requires the
+ * same route_id and strNoteContents fields as a single creation. Inspect the
+ * service's status and async fields in the returned JSON object. */
+int bulk_create_route_notes_v5(const char *json_body);
+
 enum AddressBarcodeAuthentication { BARCODE_QUERY_KEY, BARCODE_BEARER };
 
 struct AddressBarcodeQuery {
