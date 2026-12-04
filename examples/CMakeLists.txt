@@ -134,6 +134,9 @@ TARGET_LINK_LIBRARIES(TeamUserWrites route4me)
 ADD_EXECUTABLE(AuthenticateUser AuthenticateUser.c)
 TARGET_LINK_LIBRARIES(AuthenticateUser route4me)
 
+ADD_EXECUTABLE(AuthHistoryConfig AuthHistoryConfig.c)
+TARGET_LINK_LIBRARIES(AuthHistoryConfig route4me)
+
 ADD_EXECUTABLE(AssetTracking AssetTracking.c)
 TARGET_LINK_LIBRARIES(AssetTracking route4me)
 
