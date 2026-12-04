@@ -838,6 +838,18 @@ int delete_vehicle_v5(const char *vehicle_id);
 /** Search V5 vehicles using a JSON object with vehicle_ids, lat and lng. */
 int search_vehicles_v5(const char *json_body);
 
+/** Submit asynchronous vehicle updates. The JSON body contains a vehicles
+ * array of objects with vehicle_id and the fields to update. Read the
+ * acceptance reply using the response getters.
+ */
+int bulk_update_vehicles_v5(const char *json_body);
+
+/** Execute a vehicle order using a JSON body with coordinates and a vehicle
+ * selector. Published clients send vehicle_id or a vehicle_ids array. The
+ * SDK sends the supplied bytes and exposes the returned vehicle_id and order_id.
+ */
+int execute_vehicle_order_v5(const char *json_body);
+
 /** Temporarily assign a V5 vehicle to a member. The JSON body identifies the
  * vehicle and includes assigned_member_id and expires_at (Unix seconds).
  */

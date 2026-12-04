@@ -56,12 +56,17 @@ int main(int argc, char **argv)
         result = search_vehicles_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "assign-member"))
         result = assign_vehicle_to_member_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "bulk-update"))
+        result = bulk_update_vehicles_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "execute"))
+        result = execute_vehicle_order_v5(argv[2]);
     else if (argc >= 3 && !strncmp(argv[1], "bulk-", 5))
         result = submit_bulk_action(argv[1], argc - 2, argv + 2);
 
     if (result == ERR_PARAM)
         fputs("Usage: VehicleOperations create JSON | get ID | update ID JSON | delete ID\n"
               "       VehicleOperations search JSON | assign-member JSON\n"
+              "       VehicleOperations bulk-update VEHICLES_JSON | execute ORDER_JSON\n"
               "       VehicleOperations bulk-activate|bulk-deactivate|bulk-delete|bulk-restore --ids ID [ID ...]\n"
               "       VehicleOperations bulk-activate|bulk-deactivate|bulk-restore --unfiltered\n", stderr);
     else if (result)
