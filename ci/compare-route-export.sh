@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
-# Compare route export on a hosted Release build with the same offline caller.
+# Compare route export or route-data scaling with the same offline Release caller.
 set -euo pipefail
-prefix=${1:?usage: compare-route-export.sh DEPENDENCY_PREFIX RELEASE_BUILD}
-build=${2:?usage: compare-route-export.sh DEPENDENCY_PREFIX RELEASE_BUILD}
+prefix=${1:?usage: compare-route-export.sh DEPENDENCY_PREFIX RELEASE_BUILD [export|data]}
+build=${2:?usage: compare-route-export.sh DEPENDENCY_PREFIX RELEASE_BUILD [export|data]}
+workload=${3:-export}
+tracked=(-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free)
+case "$workload" in
+    export) caller=RouteExportBenchmark ;;
+    data)
+        caller=RouteDataBenchmark
+        printf 'Route-data timings use process CPU nanoseconds per call.\n'
+        tracked+=(-Wl,--wrap=json_object_new_string,--wrap=json_object_array_add,--wrap=json_object_array_get_idx
+                  -Wl,--wrap=json_object_to_json_string_ext,--wrap=json_tokener_parse_ex,--wrap=json_object_is_type)
+        ;;
+    *) printf 'Unknown route benchmark: %s\n' "$workload" >&2; exit 2 ;;
+esac
 export PATH="$prefix/bin:$PATH" PKG_CONFIG_PATH="$prefix/lib/pkgconfig" LD_LIBRARY_PATH="$prefix/lib" LC_ALL=C
 
 baseline=cae017c43c729b3fc2b50410dad587d583278998
@@ -37,7 +49,7 @@ for mode in native tracked; do
     flags=()
     if [[ $mode == tracked ]]; then flags=(-DSDK_BENCHMARK_ALLOCATIONS); fi
     gcc "${common[@]}" "${flags[@]}" -I"$scratch/source/include" "${cflags[@]}" \
-        -c test/RouteExportBenchmark.c -o "$scratch/$mode.o"
+        -c "test/$caller.c" -o "$scratch/$mode.o"
 done
 gcc "${common[@]}" -c test/SdkRequestAllocations.c -o "$scratch/alloc.o"
 for version in baseline candidate; do
@@ -45,7 +57,7 @@ for version in baseline candidate; do
     if [[ $version == baseline ]]; then archive="$scratch/base/lib/libroute4me.a"; fi
     gcc "$scratch/native.o" "$archive" "${transport[@]}" "${libs[@]}" -o "$scratch/$version"
     gcc "$scratch/tracked.o" "$scratch/alloc.o" "$archive" "${transport[@]}" \
-        -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free "${libs[@]}" -o "$scratch/$version-tracked"
+        "${tracked[@]}" "${libs[@]}" -o "$scratch/$version-tracked"
     printf '%s offline response and request checks\n' "$version"
     "$scratch/$version" --check
     printf '%s direct SDK allocation counts\n' "$version"
@@ -61,29 +73,31 @@ for ((round=1; round<=rounds; ++round)); do
         "$scratch/$version" --time | awk -v v="$version" -v r="$round" '{print v, r, $0}' >> "$scratch/times"
     done
 done
-perl - "$rounds" "$scratch/times" <<'PERL'
+perl - "$rounds" "$workload" "$scratch/times" <<'PERL'
 use strict;
 use warnings;
 my $rounds = shift @ARGV;
-my @phases = qw(whole_ns setup_ns capture_ns consume_ns);
-my (%samples, %counts, %bytes);
+my $export = shift(@ARGV) eq 'export';
+my @phases = $export ? qw(whole_ns setup_ns capture_ns consume_ns) : qw(whole_ns);
+my $size_field = $export ? 'response_bytes' : 'items';
+my (%samples, %counts, %sizes);
 while (<>) {
     my ($version, $round, @fields) = split;
     my %row = map { split /=/, $_, 2 } @fields;
-    my ($name, $count, $bytes) = @row{qw(name count response_bytes)};
+    my ($name, $count, $size) = @row{'name', 'count', $size_field};
     die "Invalid sample: $_" unless defined $name && length $name &&
-        defined $count && $count =~ /^\d+$/ && $count > 0 && defined $bytes && $bytes =~ /^\d+$/;
+        defined $count && $count =~ /^\d+$/ && $count > 0 && defined $size && $size =~ /^\d+$/;
     die "Inconsistent call count for $name" if ($counts{$name} // $count) != $count;
     $counts{$name} = $count;
-    die "Inconsistent response size for $name" if ($bytes{$name} // $bytes) != $bytes;
-    $bytes{$name} = $bytes;
+    die "Inconsistent $size_field for $name" if ($sizes{$name} // $size) != $size;
+    $sizes{$name} = $size;
     die "Duplicate sample: $_" if exists $samples{$name}{$round}{$version};
     for my $phase (@phases) {
         die "Invalid $phase: $_" unless defined $row{$phase} && $row{$phase} =~ /^\d+(?:\.\d+)?$/;
         $samples{$name}{$round}{$version}{$phase} = $row{$phase};
     }
 }
-die "Missing route-export timing data" unless keys %samples;
+die "Missing route benchmark timing data" unless keys %samples;
 sub quartiles {
     my @v = sort { $a <=> $b } @_;
     return map {
@@ -105,11 +119,17 @@ for my $name (sort keys %samples) {
         printf "%s phase=%s calls_per_sample=%d pairs=%d median[q1,q3] " .
                "baseline=%.2f[%.2f,%.2f] candidate=%.2f[%.2f,%.2f] paired_delta=%.2f[%.2f,%.2f]\n",
                $name, $phase, $counts{$name}, $rounds, quartiles(@base), quartiles(@candidate), quartiles(@delta);
-        if ($phase eq 'capture_ns' && $bytes{$name}) {
-            my ($before) = quartiles(@base);
-            my ($after) = quartiles(@candidate);
-            printf "%s response_bytes=%d capture_ns_per_byte baseline=%.4f candidate=%.4f\n",
-                $name, $bytes{$name}, $before / $bytes{$name}, $after / $bytes{$name};
+        if ($phase eq ($export ? 'capture_ns' : 'whole_ns')) {
+            my $unit = $export ? 'capture_ns_per_byte' : 'whole_ns_per_item';
+            my $size = $sizes{$name};
+            if ($size > 0) {
+                my ($before) = quartiles(@base);
+                my ($after) = quartiles(@candidate);
+                printf "%s %s=%d %s baseline=%.4f candidate=%.4f\n",
+                    $name, $size_field, $size, $unit, $before / $size, $after / $size;
+            } elsif (!$export) {
+                printf "%s items=0 %s=n/a\n", $name, $unit;
+            }
         }
     }
 }
