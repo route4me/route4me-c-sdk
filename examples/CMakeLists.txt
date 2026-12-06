@@ -73,6 +73,8 @@ TARGET_LINK_LIBRARIES(GetAddress route4me)
 
 ADD_EXECUTABLE(RouteDestinationAddress RouteDestinationAddress.c)
 TARGET_LINK_LIBRARIES(RouteDestinationAddress route4me)
+ADD_EXECUTABLE(UpdateDestinationFieldsV4 UpdateDestinationFieldsV4.c)
+TARGET_LINK_LIBRARIES(UpdateDestinationFieldsV4 route4me)
 
 ADD_EXECUTABLE(RouteDestinationsV5 RouteDestinationsV5.c)
 TARGET_LINK_LIBRARIES(RouteDestinationsV5 route4me)

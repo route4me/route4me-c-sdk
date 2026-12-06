@@ -325,7 +325,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         return ERR_CURL_RESP;
     }
     if (method == REQ_PUT && format != ADDRESS_JOB_SUBMISSION &&
-        format != STRICT_2XX_JSON && format != CUSTOMER_RESPONSE)
+        format != STRICT_2XX_JSON && format != CUSTOMER_RESPONSE && format != PHP_JSON_OR_204)
     {
         // if server responds with HTTP 303, we should use GET and CURLOPT_FOLLOWLOCATION does not help
         char *redirect_url = 0;
@@ -1408,9 +1408,8 @@ int request_route_geometry_v4(enum RouteGeometryOperation operation, const char 
 
 /* Apache's UTF-8 form encoder leaves '*' literal and escapes '~' in both
  * UrlEncodedFormEntity and URIBuilder query parameters. */
-static bool append_java_form_value(struct byte_buffer *out, const char *value)
+static bool append_encoded_form_value(struct byte_buffer *out, const char *value, const char *safe)
 {
-    static const char safe[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.*";
     static const char hex[] = "0123456789ABCDEF";
     while (*value) {
         size_t run = strspn(value, safe);
@@ -1434,15 +1433,16 @@ static bool append_java_form_value(struct byte_buffer *out, const char *value)
 
 int rename_route_v4(const char *route_id, const char *route_name)
 {
+    static const char safe[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.*";
     if (!*m_key || str_empty(route_id) || str_empty(route_name))
         return ERR_PARAM;
     struct byte_buffer url = {0}, form = {0};
     struct curl_slist *headers = NULL;
     int result = ERR_CURL;
     if (!append_text(&url, "https://api.route4me.com/actions/route/rename_route.php?format=json&api_key=") ||
-        !append_java_form_value(&url, m_key) || !append_text(&form, "route_name=") ||
-        !append_java_form_value(&form, route_name) || !append_text(&form, "&route_id=") ||
-        !append_java_form_value(&form, route_id))
+        !append_encoded_form_value(&url, m_key, safe) || !append_text(&form, "route_name=") ||
+        !append_encoded_form_value(&form, route_name, safe) || !append_text(&form, "&route_id=") ||
+        !append_encoded_form_value(&form, route_id, safe))
         goto done;
     headers = curl_slist_append(NULL, "Content-Type: application/x-www-form-urlencoded; charset=UTF-8");
     if (headers) {
@@ -1580,6 +1580,71 @@ int share_routes(const char *route_id, const char *email, const char *format)
 }
 
 #define DESTINATION_ADDRESS_URL "https://api.route4me.com/api.v4/address.php"
+
+static int php_destination_put(const char *route_id, const int64_t *destination_id,
+                               const char *body, const char *header)
+{
+    static const char safe[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.";
+    if (!*m_key || (header && (!strchr(header, ':') || strpbrk(header, "\r\n"))))
+        return ERR_PARAM;
+    struct byte_buffer url = {0};
+    struct curl_slist *headers = NULL;
+    int result = ERR_CURL;
+    if (!append_text(&url, DESTINATION_ADDRESS_URL "?"))
+        goto done;
+    if (route_id && (!append_text(&url, "route_id=") || !append_encoded_form_value(&url, route_id, safe) ||
+                     !append_text(&url, "&")))
+        goto done;
+    if (destination_id) {
+        char field[64];
+        snprintf(field, sizeof(field), "route_destination_id=%" PRId64 "&", *destination_id);
+        if (!append_text(&url, field))
+            goto done;
+    }
+    if (!append_text(&url, "api_key=") || !append_encoded_form_value(&url, m_key, safe))
+        goto done;
+    if (header && !(headers = curl_slist_append(NULL, header)))
+        goto done;
+    result = transfer_request(REQ_PUT, url.memory, body, NULL, headers, PHP_JSON_OR_204);
+    if (headers)
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+done:
+    curl_slist_free_all(headers);
+    free(url.memory);
+    return php_response_result(result, "Route destination update returned errors");
+}
+
+int set_route_address_flags_v4(const char *route_id, const int64_t *destination_id,
+                               const int *visited, const int *departed)
+{
+    if ((visited && *visited != 0 && *visited != 1) || (departed && *departed != 0 && *departed != 1))
+        return ERR_PARAM;
+    if (!visited && !departed)
+        return php_destination_put(route_id, destination_id, "[]", NULL);
+    char body[64];
+    snprintf(body, sizeof(body), "{%s%s%s%s%s}", visited ? "\"is_visited\":" : "",
+             visited ? (*visited ? "true" : "false") : "", visited && departed ? "," : "",
+             departed ? "\"is_departed\":" : "", departed ? (*departed ? "true" : "false") : "");
+    return php_destination_put(route_id, destination_id, body, NULL);
+}
+
+int update_route_address_collection_v4(const char *route_id, const int64_t *destination_id,
+                                       const json_object *parameters, const json_object *addresses, const char *header)
+{
+    if ((parameters && !json_object_is_type(parameters, json_type_object)) ||
+        (addresses && !json_object_is_type(addresses, json_type_array)))
+        return ERR_PARAM;
+    const char *params = "null";
+    if (parameters)
+        params = json_object_object_length(parameters) ? json_object_to_json_string_ext(parameters, JSON_C_TO_STRING_PLAIN) : "[]";
+    const char *items = addresses ? json_object_to_json_string_ext(addresses, JSON_C_TO_STRING_PLAIN) : "null";
+    char *body = params && items ? curl_maprintf("{\"parameters\":%s,\"addresses\":%s}", params, items) : NULL;
+    if (!body)
+        return ERR_CURL;
+    int result = php_destination_put(route_id, destination_id, body, header);
+    curl_free(body);
+    return result;
+}
 
 static char *destination_address_url(const char *route_id, int64_t destination_id)
 {
