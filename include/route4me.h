@@ -535,6 +535,14 @@ int update_route_destination_address(const char *route_id, int64_t destination_i
  * inspect the complete address object or JSON null with the response getters. */
 int update_route_address_v4(json_object *address);
 
+/** Remove one route destination using a bodyless V4 address DELETE. HTTP
+ * 200 through 303 are accepted. The raw reply and any decoded JSON are
+ * available through the response getters. An optional deleted output is 1
+ * for true, 0 for false or -1 for an absent/null acknowledgement or an error.
+ * Requesting the output requires any non-null deleted field to be boolean.
+ * Pass NULL to ignore the acknowledgement, including a non-JSON reply. */
+int remove_route_destination_v4(const char *route_id, int64_t destination_id, int *deleted);
+
 /** Remove one destination from an optimization using the V4 API host. */
 int remove_optimization_destination_v4(const char *optimization_id, int64_t destination_id);
 
