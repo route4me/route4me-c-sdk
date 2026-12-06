@@ -508,6 +508,55 @@ done:
     return result;
 }
 
+static int check_mark_visit(void)
+{
+    const char full[] = "https://www.route4me.com/api/route/mark_address_visited.php?"
+                        "address_id=9223372036854775808123&api_key=off%26line&format=json&is_visited=1"
+                        "&member_id=4294967301&route_id=r%2F+%26%2B";
+    const char minimal[] = "https://www.route4me.com/api/route/mark_address_visited.php?api_key=off%26line&format=json";
+    int status = -1, result = 0;
+    json_object *other = NULL;
+    expect(full, "PUT", "{}\n", "{\"status\":true,\"extra\":7}");
+    CHECK(mark_route_address_visited("r/ &+", "9223372036854775808123", 1, INT64_C(4294967301), &status) == 0 &&
+          matched() && status == 1 && json_object_object_get_ex(getJSONResponse(), "extra", &other));
+    const struct { const char *body; int value; } valid[] = {
+        {"{\"status\":false}", 0}, {"{\"status\":null}", 0}, {"{}", 0}, {"null", 0}, {"{\"STATUS\":true}", 1}
+    };
+    for (size_t i = 0; i < sizeof(valid) / sizeof(valid[0]); ++i) {
+        status = -1;
+        expect(minimal, "PUT", "{}\n", valid[i].body);
+        CHECK(mark_route_address_visited(NULL, "", 0, 0, &status) == 0 && matched() && status == valid[i].value);
+    }
+    const char *invalid[] = {"{\"status\":\"true\"}", "42", "[]", "{} trailing", ""};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        expect(minimal, "PUT", "{}\n", invalid[i]);
+        status = -1;
+        CHECK(mark_route_address_visited("", NULL, 0, 0, &status) == ERR_JSON && matched() && !status && !getJSONResponse());
+    }
+    const struct { long code; const char *body; const char *error; } failures[] = {
+        {201, "{\"status\":true}", "Invalid status code"}, {204, "", "Invalid status code"},
+        {422, "{\"errors\":[\"one\",\"two\"]}", "one,two"},
+        {403, "{\"errors\":[\"one\",false]}", "Invalid status code"}, {500, "unavailable", "Invalid status code"}
+    };
+    for (size_t i = 0; i < sizeof(failures) / sizeof(failures[0]); ++i) {
+        expect(minimal, "PUT", "{}\n", failures[i].body);
+        reply_status = failures[i].code;
+        status = -1;
+        CHECK(mark_route_address_visited(NULL, NULL, 0, 0, &status) == ERR_CURL_RESP && !status &&
+              transfers == 1 && !mismatch && !headers && !getJSONResponse() && getErrorMessage() &&
+              !strcmp(getErrorMessage(), failures[i].error));
+        if (*failures[i].body)
+            CHECK(matched());
+    }
+    expect(minimal, "PUT", "{}\n", "{\"status\":true}");
+    CHECK(mark_route_address_visited(NULL, NULL, 0, 0, &status) == 0 && matched() && status && !getErrorCode());
+    expect(NULL, NULL, NULL, NULL);
+    CHECK(mark_route_address_visited("r", "1", -1, 1, &status) == ERR_PARAM && !status && !transfers);
+    CHECK(mark_route_address_visited("r", "1", 1, 1, NULL) == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 static int check_visit_updates(void)
 {
     int result = 0;
@@ -757,6 +806,8 @@ int main(void)
     json_object_put(options);
     options = NULL;
     CHECK(remove_address_from_route("route", "stop") == ERR_PARAM && !transfers);
+    int visit_status = -1;
+    CHECK(mark_route_address_visited("r", "1", 1, 0, &visit_status) == ERR_PARAM && !visit_status && !transfers);
     const char lookup[] = "{\"lat\":0,\"lng\":0,\"route_ids\":[\"a\"],\"route_info_server\":\"v5\"}";
     CHECK(lookup_route_destination_v5(ROUTE_LOOKUP_BEARER, lookup) == ERR_PARAM &&
           lookup_route_destination_v5(ROUTE_LOOKUP_QUERY_KEY, lookup) == ERR_PARAM && !transfers);
@@ -788,6 +839,7 @@ int main(void)
     CHECK(check_address_update() == 0);
     CHECK(check_route_lookup() == 0);
     CHECK(check_route_custom_data() == 0);
+    CHECK(check_mark_visit() == 0);
     CHECK(check_visit_updates() == 0);
 
     const char collection[] = "[{\"route_id\":\"one\"}]";
