@@ -4865,6 +4865,27 @@ int assign_vehicle_to_member_v5(const char *json_body)
     return post_vehicle_json(VEHICLES_V5_URL "/assign", json_body);
 }
 
+int assign_vehicle_to_route_v4(const char *route_id, const char *vehicle_id)
+{
+    if (!*m_key || str_empty(route_id) || str_empty(vehicle_id))
+        return ERR_PARAM;
+    json_object *envelope = json_object_new_object();
+    if (!envelope)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    json_object *parameters = json_object_new_object();
+    if (add_json_member(envelope, "parameters", parameters) &&
+        add_json_member(parameters, "vehicle_id", json_object_new_string(vehicle_id))) {
+        const char *body = json_object_to_json_string_ext(envelope, JSON_C_TO_STRING_PLAIN);
+        if (body) {
+            result = request_with_api_key_format(REQ_PUT, V4_ROUTE_BY_ID_URL, route_id, "&", body, STRICT_2XX_JSON);
+            result = route_object_result(result);
+        }
+    }
+    json_object_put(envelope);
+    return result;
+}
+
 int get_vehicle_job_status(const char *job_id)
 {
     if (!valid_path_id(job_id))
