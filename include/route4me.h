@@ -338,6 +338,20 @@ int get_route_path_points(const char* route_id, const char* route_path_output);
 */
 int get_route_directions(const char* route_id, int directions);
 
+enum RouteGeometryOperation {
+    ROUTE_GEOMETRY_POINTS,
+    ROUTE_GEOMETRY_COMPRESSED_POINTS,
+    ROUTE_GEOMETRY_DIRECTIONS,
+    ROUTE_GEOMETRY_RECOMPUTE
+};
+
+/** Send a V4 route geometry request with a caller-supplied JSON object.
+ * Points and directions use POST with the route document; recomputation uses
+ * PUT with its parameters document. The SDK sends the original JSON bytes.
+ * The response getters expose the complete route object, including any path
+ * and directions returned by the service. */
+int request_route_geometry_v4(enum RouteGeometryOperation operation, const char *route_id, const char *json_body);
+
 /** \brief Gets routes by query
 * \param route id
 * \param query - text pattern

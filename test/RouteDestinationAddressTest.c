@@ -16,6 +16,7 @@
 #define LIST_V5 "https://wh.route4me.com/modules/api/v5.0/routes"
 #define REOPT_V3 "https://api.route4me.com/api.v3/route/reoptimize_2.php?route_id=zone%2F4%20%26%3F"
 #define REOPT_V4 "https://api.route4me.com/api.v4/route.php?route_id=zone%2F4%20%26%3F"
+#define GEOMETRY_QUERY "https://api.route4me.com/api.v4/route.php?api_key=off%26line&route_id=zone%2F4%20%26%3F"
 #define STATUS_BASE "https://wh.route4me.com/modules/api/v5.0/route-status/"
 #define STATUS_ITEM STATUS_BASE "zone%2F4%20%26%3F"
 #define STATUS_AUTH "?api_key=off%26line"
@@ -165,6 +166,68 @@ static int matched(void)
     fprintf(stderr, "Destination check failed at line %d: %s\n", __LINE__, #condition); \
     result = 1; goto done; \
 } } while (0)
+
+static int check_route_geometry(void)
+{
+    int result = 0;
+    const char route[] = "zone/4 &?";
+    const char points[] = GEOMETRY_QUERY "&route_path_output=Points";
+    const char compressed[] = GEOMETRY_QUERY "&route_path_output=Points&compress_path_points=true";
+    const char directions[] = GEOMETRY_QUERY "&directions=1";
+    const char recompute[] = REOPT_V4 AUTH "&recompute_directions=1";
+    const char query[] = "{ \"addresses\":[{\"lat\":0,\"lng\":-3.5}], \"parameters\":{\"metric\":1}, \"extra\":true }\n";
+    const char update[] = "{ \"parameters\":{\"travel_mode\":\"Driving\"}, \"extra\":\"north & west\" }\n";
+    const char point_list[] = "{\"path\":[{\"lat\":0,\"lng\":-3.5}],\"route_id\":\"r7\",\"extra\":{\"count\":1}}";
+    json_object *field = NULL, *value = NULL;
+
+    expect(points, "POST", query, point_list);
+    CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_POINTS, route, query) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "path", &field) &&
+          json_object_is_type(field, json_type_array) && json_object_array_length(field) == 1 &&
+          json_object_object_get_ex(json_object_array_get_idx(field, 0), "lng", &value) &&
+          json_object_get_double(value) == -3.5);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "extra", &field) &&
+          json_object_object_get_ex(field, "count", &value) && json_object_get_int(value) == 1);
+    expect(compressed, "POST", "{}", "{\"path\":\"encoded-path\",\"route_id\":\"r7\"}");
+    reply_status = 201;
+    CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_COMPRESSED_POINTS, route, "{}") == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "path", &field) &&
+          json_object_is_type(field, json_type_string) && !strcmp(json_object_get_string(field), "encoded-path"));
+    expect(directions, "POST", query, "{\"path\":null,\"directions\":[{\"instruction\":\"turn left\"}]}");
+    CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_DIRECTIONS, route, query) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "path", &field) && !field &&
+          json_object_object_get_ex(getJSONResponse(), "directions", &field) &&
+          json_object_object_get_ex(json_object_array_get_idx(field, 0), "instruction", &value) &&
+          !strcmp(json_object_get_string(value), "turn left"));
+    expect(recompute, "PUT", update, "{\"route_id\":\"r7\",\"path\":null}");
+    reply_status = 202;
+    CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_RECOMPUTE, route, update) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "route_id", &field) &&
+          !strcmp(json_object_get_string(field), "r7"));
+
+    const char *const bad_responses[] = {"null", "[]", "{} trailing"};
+    for (size_t i = 0; i < sizeof(bad_responses) / sizeof(bad_responses[0]); ++i) {
+        expect(points, "POST", "{}", bad_responses[i]);
+        CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_POINTS, route, "{}") == ERR_JSON &&
+              matched() && !getJSONResponse());
+    }
+    expect(recompute, "PUT", update, "{}");
+    reply_status = 303;
+    CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_RECOMPUTE, route, update) == ERR_CURL_RESP &&
+          transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    expect(directions, "POST", "{}", "{}");
+    CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_DIRECTIONS, route, "{}") == 0 && matched() && !getErrorCode());
+
+    expect(NULL, NULL, NULL, NULL);
+    const char *const bad_inputs[] = {NULL, "", "null", "[]", "{} trailing"};
+    for (size_t i = 0; i < sizeof(bad_inputs) / sizeof(bad_inputs[0]); ++i)
+        CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_POINTS, route, bad_inputs[i]) == ERR_PARAM);
+    CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_COMPRESSED_POINTS, NULL, "{}") == ERR_PARAM);
+    CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_RECOMPUTE, "", "{}") == ERR_PARAM);
+    CHECK(request_route_geometry_v4((enum RouteGeometryOperation)-1, route, "{}") == ERR_PARAM && !transfers);
+done:
+    return result;
+}
 
 static void expect_remove(const char *response, long status)
 {
@@ -537,6 +600,7 @@ int main(void)
     const char *const no_key_ids[] = {"0123456789abcdef0123456789abcdef"};
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL);
+    CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_POINTS, "route", "{}") == ERR_PARAM && !transfers);
     options = json_object_new_object();
     CHECK(options && update_route_address_v4(options) == ERR_PARAM && !transfers);
     json_object_put(options);
@@ -551,6 +615,12 @@ int main(void)
           list_route_custom_data_keys_v5() == ERR_PARAM && !transfers);
     cleanUp();
     init(legacy_key, 0);
+    expect("https://www.route4me.com/api.v4/route.php?api_key=offline&route_id=r7&route_path_output=Points",
+           "GET", NULL, "{\"path\":null}");
+    CHECK(get_route_path_points("r7", "Points") == 0 && matched());
+    expect("https://www.route4me.com/api.v4/route.php?api_key=offline&route_id=r7&directions=1",
+           "GET", NULL, "{\"route_id\":\"r7\"}");
+    CHECK(get_route_directions("r7", 1) == 0 && matched());
     expect("https://www.route4me.com/api.v4/route.php?api_key=offline&route_id=r7&route_destination_id=17",
            "GET", NULL, "{}");
     CHECK(get_address("r7", "17") == 0 && matched());
@@ -559,6 +629,7 @@ int main(void)
     CHECK(remove_address_from_optimization("17", "opt7") == 0 && matched());
     cleanUp();
     init(key, 0);
+    CHECK(check_route_geometry() == 0);
     CHECK(check_remove_address() == 0);
     CHECK(check_address_update() == 0);
     CHECK(check_route_lookup() == 0);

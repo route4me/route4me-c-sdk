@@ -1319,6 +1319,44 @@ int get_route_directions(const char *route_id, int directions)
     return request(REQ_GET, ROUTE_HOST, props, NULL, NULL);
 }
 
+#define V4_ROUTE_URL "https://api.route4me.com/api.v4/route.php"
+
+int request_route_geometry_v4(enum RouteGeometryOperation operation, const char *route_id, const char *json_body)
+{
+    static const char *const flags[] = {
+        [ROUTE_GEOMETRY_POINTS] = "route_path_output=Points",
+        [ROUTE_GEOMETRY_COMPRESSED_POINTS] = "route_path_output=Points&compress_path_points=true",
+        [ROUTE_GEOMETRY_DIRECTIONS] = "directions=1",
+        [ROUTE_GEOMETRY_RECOMPUTE] = "recompute_directions=1"
+    };
+    if ((unsigned)operation >= sizeof(flags) / sizeof(flags[0]) || !*m_key || str_empty(route_id))
+        return ERR_PARAM;
+    int result = validate_object_body(json_body, NULL);
+    if (result)
+        return result;
+    char *key = curl_easy_escape(curl, m_key, 0);
+    char *id = curl_easy_escape(curl, route_id, 0);
+    char *url = NULL;
+    enum ReqType method = operation == ROUTE_GEOMETRY_RECOMPUTE ? REQ_PUT : REQ_POST;
+    if (id && key) {
+        if (method == REQ_PUT)
+            url = curl_maprintf(V4_ROUTE_URL "?route_id=%s&api_key=%s&%s", id, key, flags[operation]);
+        else
+            url = curl_maprintf(V4_ROUTE_URL "?api_key=%s&route_id=%s&%s", key, id, flags[operation]);
+    }
+    curl_free(id);
+    curl_free(key);
+    result = request_json_url(method, url, json_body, STRICT_2XX_JSON, false);
+    curl_free(url);
+    if (result || json_object_is_type(getJSONResponse(), json_type_object))
+        return result;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected a route object";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
 int get_route_query(const char *route_id, const char *query)
 {
     json_object* props = json_object_new_object();
@@ -1469,7 +1507,7 @@ int remove_optimization_destination_v4(const char *optimization_id, int64_t dest
                                 optimization_id, suffix, NULL);
 }
 
-#define V4_ROUTE_BY_ID_URL "https://api.route4me.com/api.v4/route.php?route_id="
+#define V4_ROUTE_BY_ID_URL V4_ROUTE_URL "?route_id="
 
 static int join_ids(struct byte_buffer *joined, const char *const ids[], size_t count)
 {
