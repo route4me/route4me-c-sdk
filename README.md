@@ -147,9 +147,16 @@ Read borrowed response data before making another request or calling `cleanUp()`
 
 ## Receive status of the pending optimization problems
 
-### More examples
+### V4 avoidance zones
 
-...
+With `ROUTE4ME_BUILD_EXAMPLES=ON` and `ROUTE4ME_API_KEY` set in your environment, run an operation from the repository root. Creation prints the zone object, including its assigned `territory_id`. Use that value for `ZONE_ID` when updating or deleting the zone. Edit the payload file to change the name, color or geometry.
+
+```sh
+./build/examples/AvoidanceZonesV4 create examples/avoidance-zone-circle.json
+./build/examples/AvoidanceZonesV4 list
+./build/examples/AvoidanceZonesV4 update "$ZONE_ID" examples/avoidance-zone-circle.json
+./build/examples/AvoidanceZonesV4 delete "$ZONE_ID"
+```
 
 **See other interesting video tutorials about Different Types of Routes [here](http://support.route4me.com/route-planning-help.php?id=manual0:tutorial2)**
 

@@ -1187,9 +1187,9 @@ int get_all_streets(const struct Limit* pLimit);
 int search_rapid_street_addresses(const char *zip_code, const char *house_number,
                                   const struct Limit *page);
 
-/** \brief Add avoidance zone
- * \param id
- * \param body
+/** \brief Add a V4 avoidance zone.
+ * \param id Territory ID, or NULL to let the service assign the ID.
+ * \param body Caller-owned zone object with territory_name and territory.
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
 int add_avoidance_zone(const char* id, json_object* body);

@@ -4219,12 +4219,28 @@ int search_rapid_street_addresses(const char *zip_code, const char *house_number
 }
 
 /* AVOIDANCE ZONES */
+static int avoidance_zone_request(enum ReqType method, const char *id, json_object *body)
+{
+    bool assigned_id = method == REQ_POST && !id;
+    if (assigned_id && (!*m_key || !json_object_is_type(body, json_type_object)))
+        return ERR_PARAM;
+    if (!id && (method == REQ_PUT || method == REQ_DELETE))
+        return ERR_PARAM;
+    char *url = url_with_api_key("https://www.route4me.com/api.v4/avoidance.php", NULL, "?");
+    int result = ERR_CURL;
+    if (url && append_query_filter(&url, "territory_id", id)) {
+        /* Preserve the existing methods' request headers and container replies. */
+        result = request_json_url_with_headers(method, url, json_payload(body),
+                                               assigned_id ? STRICT_2XX_JSON : LEGACY_CONTAINER_JSON,
+                                               assigned_id, false);
+    }
+    curl_free(url);
+    return result;
+}
+
 int add_avoidance_zone(const char *id, json_object *body)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "territory_id", json_object_new_string(id));
-    return request(REQ_POST, AVOIDANCE_HOST, props, json_payload(body), NULL);
+    return avoidance_zone_request(REQ_POST, id, body);
 }
 
 int get_avoidance_zone(const char *id)
@@ -4237,9 +4253,7 @@ int get_avoidance_zone(const char *id)
 
 int get_avoidance_zones(void)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(REQ_GET, AVOIDANCE_HOST, props, NULL, NULL);
+    return avoidance_zone_request(REQ_GET, NULL, NULL);
 }
 
 int list_avoidance_zones_v5(void)
@@ -4250,18 +4264,12 @@ int list_avoidance_zones_v5(void)
 
 int update_avoidance_zone(const char *id, json_object *body)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "territory_id", json_object_new_string(id));
-    return request(REQ_PUT, AVOIDANCE_HOST, props, json_payload(body), NULL);
+    return avoidance_zone_request(REQ_PUT, id, body);
 }
 
 int remove_avoidance_zone(const char *id)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "territory_id", json_object_new_string(id));
-    return request(REQ_DELETE, AVOIDANCE_HOST, props, NULL, NULL);
+    return avoidance_zone_request(REQ_DELETE, id, NULL);
 }
 
 /* VEHICLES */

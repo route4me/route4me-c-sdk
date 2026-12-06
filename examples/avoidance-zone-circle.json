@@ -1,0 +1,8 @@
+{
+  "territory_name": "Example circle",
+  "territory_color": "ff8800",
+  "territory": {
+    "type": "circle",
+    "data": ["40.7500,-73.9900", "500"]
+  }
+}

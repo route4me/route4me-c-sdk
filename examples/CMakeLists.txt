@@ -250,6 +250,9 @@ TARGET_LINK_LIBRARIES(ReverseGeocoder route4me)
 ADD_EXECUTABLE(AddAvoidanceZone AddAvoidanceZone.c)
 TARGET_LINK_LIBRARIES(AddAvoidanceZone route4me)
 
+ADD_EXECUTABLE(AvoidanceZonesV4 AddAvoidanceZone.c)
+TARGET_LINK_LIBRARIES(AvoidanceZonesV4 route4me)
+
 ADD_EXECUTABLE(GetAvoidanceZone GetAvoidanceZone.c)
 TARGET_LINK_LIBRARIES(GetAvoidanceZone route4me)
 
