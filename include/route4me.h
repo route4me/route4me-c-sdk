@@ -1718,6 +1718,19 @@ int login_oa_user(const char *email, const char *password);
  * login if available. The service acknowledges logout with a status string. */
 int logout_oa_user(void);
 
+/** Linux examples authenticate with a session token in x-auth-token. Windows
+ * examples use the configured API key in the query. Select one profile. */
+enum OaApiKeyAuth { OA_API_KEY_SESSION_TOKEN, OA_API_KEY_QUERY };
+
+/** List a page of OA API keys. Supply session_token for the header profile,
+ * or NULL for the configured query key. NULL pagination fields are omitted.
+ * The full response includes a data array containing private key material. */
+int list_oa_api_keys(enum OaApiKeyAuth auth, const char *session_token, const int64_t *offset, const int64_t *limit);
+
+/** Create an OA API key from the supplied JSON object, which may include a
+ * string user_id. The full data object contains the generated key material. */
+int create_oa_api_key(enum OaApiKeyAuth auth, const char *session_token, const char *json_body);
+
 /** List all OA member devices, or pass a member ID for a single member's
  * devices. The full JSON reply contains a data array and can include metadata. */
 int list_oa_member_devices(const char *member_id);
