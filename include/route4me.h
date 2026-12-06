@@ -240,6 +240,13 @@ int set_planned_route_status_v5(const char *json_body);
  * or "Empty". Read the complete reply with the standard response accessors. */
 int update_route_stop_status_v5(const char *json_body);
 
+/** POST a stop-status update with the configured API key as a bearer token.
+ * Supply a nonempty array of positive signed 64-bit destination_ids and a status
+ * string in the JSON object. Optional http_status receives the actual HTTP
+ * status or zero before a response. A successful call exposes the full JSON
+ * acknowledgment, including any false status and service-provided fields. */
+int update_route_stop_status_bearer_v5(const char *json_body, long *http_status);
+
 /** Route list query objects are optional and caller-owned. Fields may contain
  * strings, integers or booleans; the SDK supplies api_key. */
 int get_route_list_v4(const json_object *query);
