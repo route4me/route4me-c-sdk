@@ -373,12 +373,11 @@ int rename_route_v4(const char *route_id, const char *route_name);
 */
 int get_route_query(const char* route_id, const char* query);
 
-/** \brief Add address to specific route
-* \param route id
-* \param address as JSON object
-* \return \c 0 if the response was successfully received, \c error code if an error occurred.
-*/
-int add_route_destinations(const char*, json_object*);
+/** Add destinations to a route. Supply a nonempty route ID and a caller-owned
+ * object with an ordered addresses array and optional boolean optimal_position.
+ * All envelope and address fields are sent. On HTTP 2xx the response getters
+ * expose the full returned route object. */
+int add_route_destinations(const char *route_id, json_object *envelope);
 
 /** Remove one destination from a route using its route and destination IDs.
  * Both strings must be nonempty. The configured API key authenticates the

@@ -907,6 +907,62 @@ done:
 
 int __real_main(int argc, char **argv);
 
+static int check_add_addresses_example(void)
+{
+    char *args[] = {"RouteDestinationAddress", "add-addresses", "r", ADD_ADDRESSES_EXAMPLE, NULL};
+    json_object *sample = json_object_from_file(ADD_ADDRESSES_EXAMPLE);
+    if (!sample)
+        return 0;
+    const char *body = json_object_to_json_string_ext(sample, JSON_C_TO_STRING_PLAIN);
+    expect("https://api.route4me.com/api.v4/route.php?route_id=r" AUTH, "PUT", body,
+           "{\"route_id\":\"r\",\"addresses\":[{\"route_destination_id\":41}]}");
+    int ok = body && __real_main(4, args) == EXIT_SUCCESS && transfers == 1 && !mismatch;
+    json_object_put(sample);
+    return ok;
+}
+
+static int check_add_destinations(void)
+{
+    const char endpoint[] = "https://api.route4me.com/api.v4/route.php?route_id=zone%2F4%20%26%3F" AUTH;
+    const char route[] = "zone/4 &?";
+    const char body[] = "{\"addresses\":[{\"alias\":\"B\",\"unknown\":null},{\"alias\":\"A\",\"seq\":0}],"
+                        "\"optimal_position\":false,\"extension\":{}}";
+    const char response[] = "{ \"route_id\":\"new\", \"addresses\":[{\"id\":42}], \"extension\":true }";
+    int result = 0;
+    json_object *envelope = json_tokener_parse(body), *invalid = json_object_new_object(), *value = NULL;
+    CHECK(envelope && invalid);
+    expect(endpoint, "PUT", body, response);
+    reply_status = 201;
+    CHECK(add_route_destinations(route, envelope) == 0 && matched() &&
+          json_object_object_get_ex(getJSONResponse(), "extension", &value) && json_object_get_boolean(value));
+    CHECK(strcmp(json_object_to_json_string_ext(envelope, JSON_C_TO_STRING_PLAIN), body) == 0);
+    json_object_object_del(envelope, "optimal_position");
+    const char without_flag[] = "{\"addresses\":[{\"alias\":\"B\",\"unknown\":null},{\"alias\":\"A\",\"seq\":0}],"
+                                "\"extension\":{}}";
+    const char *bad[] = {"", "broken", "null", "[]"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+        expect(endpoint, "PUT", without_flag, bad[i]);
+        CHECK(add_route_destinations(route, envelope) == ERR_JSON && matched() && !getJSONResponse());
+    }
+    expect(endpoint, "PUT", without_flag, "{}");
+    reply_status = 303;
+    CHECK(add_route_destinations(route, envelope) == ERR_CURL_RESP && transfers == 1 && !mismatch && !getJSONResponse());
+    expect(endpoint, "PUT", without_flag, "{}");
+    CHECK(add_route_destinations(route, envelope) == 0 && matched() && !getErrorCode());
+
+    expect(NULL, NULL, NULL, NULL);
+    CHECK(add_route_destinations("", envelope) == ERR_PARAM && add_route_destinations(route, NULL) == ERR_PARAM);
+    CHECK(add_route_destinations(route, invalid) == ERR_PARAM);
+    json_object_object_add(invalid, "addresses", json_object_new_string("invalid"));
+    CHECK(add_route_destinations(route, invalid) == ERR_PARAM);
+    json_object_object_add(envelope, "optimal_position", json_object_new_int(1));
+    CHECK(add_route_destinations(route, envelope) == ERR_PARAM && !transfers);
+done:
+    json_object_put(invalid);
+    json_object_put(envelope);
+    return result;
+}
+
 static int run_bulk_move_cli(const char *input, int expected)
 {
     char *args[] = {"RouteDestinationAddress", "move-addresses", "r", NULL};
@@ -941,6 +997,7 @@ int __wrap_main(void)
     char empty_key[] = "";
     const char *const no_key_ids[] = {"0123456789abcdef0123456789abcdef"};
     CHECK(setenv("ROUTE4ME_API_KEY", key, 1) == 0);
+    CHECK(check_add_addresses_example());
     const char move_body[] = "{\"addresses\":[{\"route_destination_id\":1,\"is_depot\":true},"
                              "{\"route_destination_id\":2,\"sequence_no\":4}]}";
     expect("https://api.route4me.com/api.v4/route.php?route_id=r" AUTH, "PUT", move_body, "{\"addresses\":[]}");
@@ -950,6 +1007,10 @@ int __wrap_main(void)
     CHECK(run_bulk_move_cli("{\"addresses\":[{\"route_destination_id\":2,\"sequence_no\":4,\"unknown\":1}]}", EXIT_FAILURE) && !transfers);
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL);
+    options = json_tokener_parse("{\"addresses\":[]}");
+    CHECK(options && add_route_destinations("r", options) == ERR_PARAM && !transfers);
+    json_object_put(options);
+    options = NULL;
     CHECK(rename_route_v4("r", "new") == ERR_PARAM && !transfers);
     const int is_move_depot = 1;
     const struct RouteAddressMove depot_move = {1, NULL, &is_move_depot};
@@ -991,6 +1052,7 @@ int __wrap_main(void)
     CHECK(check_rename() == 0);
     CHECK(check_bulk_move() == 0);
     CHECK(check_visit_bytes() == 0);
+    CHECK(check_add_destinations() == 0);
     CHECK(check_destination_update_profiles() == 0);
     CHECK(check_bearer_stop_status() == 0);
     CHECK(check_remove_address() == 0);
