@@ -4980,6 +4980,60 @@ int get_oa_vendors(void)
     return get_with_filters("https://oa.route4me.com/api/v1/vendors", NULL, 0, true);
 }
 
+#define OA_DIRECTORY_URL "https://oa.route4me.com/api/v1/user/"
+
+static int read_oa_directory(enum OaDirectoryGroup group, const char *suffix, const char *id,
+                             const uint32_t *limit)
+{
+    static const char *const groups[] = {"admins", "affiliates", "participants", "vendors"};
+    if (!*m_key || (unsigned)group >= sizeof(groups) / sizeof(groups[0]))
+        return ERR_PARAM;
+    char endpoint[sizeof(OA_DIRECTORY_URL "participants/non-active")];
+    snprintf(endpoint, sizeof(endpoint), OA_DIRECTORY_URL "%s%s", groups[group], suffix);
+    char *url = url_with_api_key(endpoint, id, "?");
+    if (!url)
+        return ERR_CURL;
+    if (limit) {
+        char value[sizeof("4294967295")];
+        snprintf(value, sizeof(value), "%" PRIu32, *limit);
+        if (!append_query_filter(&url, "limit", value)) {
+            curl_free(url);
+            return ERR_CURL;
+        }
+    }
+    int result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    curl_free(url);
+    if (result)
+        return result;
+    json_object *data = NULL;
+    if (json_object_is_type(current_response.m_json_resp, json_type_object) &&
+        json_object_object_get_ex(current_response.m_json_resp, "data", &data) &&
+        (id ? json_object_is_type(data, json_type_object) : json_array_contains_only(data, json_type_object)))
+        return 0;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected an account directory data envelope";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
+int list_oa_directory_users(enum OaDirectoryGroup group, enum OaDirectoryView view, const uint32_t *limit)
+{
+    static const char *const views[] = {"", "/active", "/plain", "/non-active"};
+    if ((unsigned)view >= sizeof(views) / sizeof(views[0]) ||
+        ((group == OA_DIRECTORY_PARTICIPANTS) != (view == OA_DIRECTORY_PLAIN || view == OA_DIRECTORY_INACTIVE)) ||
+        (limit && (group != OA_DIRECTORY_AFFILIATES || view != OA_DIRECTORY_ALL)))
+        return ERR_PARAM;
+    return read_oa_directory(group, views[view], NULL, limit);
+}
+
+int get_oa_directory_user(enum OaDirectoryGroup group, const char *user_id)
+{
+    if (!valid_path_id(user_id) || !user_id[strspn(user_id, " \t\r\n\v\f")])
+        return ERR_PARAM;
+    return read_oa_directory(group, "/", user_id, NULL);
+}
+
 int get_oa_algorithms(void)
 {
     return get_with_filters("https://oa.route4me.com/api/v1/algos/", NULL, 0, true);

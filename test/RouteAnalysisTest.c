@@ -202,6 +202,75 @@ done:
     return result;
 }
 
+#define DIRECTORY "https://oa.route4me.com/api/v1/user/"
+
+static int check_directory_reads(void)
+{
+    const struct { enum OaDirectoryGroup group; enum OaDirectoryView view; const char *path; } lists[] = {
+        {OA_DIRECTORY_ADMINS, OA_DIRECTORY_ALL, DIRECTORY "admins"},
+        {OA_DIRECTORY_ADMINS, OA_DIRECTORY_ACTIVE, DIRECTORY "admins/active"},
+        {OA_DIRECTORY_AFFILIATES, OA_DIRECTORY_ALL, DIRECTORY "affiliates"},
+        {OA_DIRECTORY_AFFILIATES, OA_DIRECTORY_ACTIVE, DIRECTORY "affiliates/active"},
+        {OA_DIRECTORY_PARTICIPANTS, OA_DIRECTORY_PLAIN, DIRECTORY "participants/plain"},
+        {OA_DIRECTORY_PARTICIPANTS, OA_DIRECTORY_INACTIVE, DIRECTORY "participants/non-active"},
+        {OA_DIRECTORY_VENDORS, OA_DIRECTORY_ALL, DIRECTORY "vendors"},
+        {OA_DIRECTORY_VENDORS, OA_DIRECTORY_ACTIVE, DIRECTORY "vendors/active"}
+    };
+    const struct { enum OaDirectoryGroup group; const char *path; } users[] = {
+        {OA_DIRECTORY_ADMINS, DIRECTORY "admins/id%2F1%20%26%3F"},
+        {OA_DIRECTORY_AFFILIATES, DIRECTORY "affiliates/id%2F1%20%26%3F"},
+        {OA_DIRECTORY_PARTICIPANTS, DIRECTORY "participants/id%2F1%20%26%3F"},
+        {OA_DIRECTORY_VENDORS, DIRECTORY "vendors/id%2F1%20%26%3F"}
+    };
+    const char list[] = "{ \"data\": [{\"user_id\":\"example\",\"locale\":null}], \"metadata\":{\"recordsTotal\":2},\"extra\":true }\n";
+    const char user[] = "{\"data\":{\"user_id\":\"example\",\"vendor_id\":9,\"timezone\":null},\"extra\":1}";
+    const char empty[] = "{\"data\":[]}";
+    json_object *data = NULL, *meta = NULL, *field = NULL;
+    const uint32_t limit = 500, max_limit = UINT32_MAX;
+    int result = 0;
+    for (size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); ++i) {
+        expect(lists[i].path, KEY, JSON_ACCEPT, list, strlen(list), 200);
+        CHECK(list_oa_directory_users(lists[i].group, lists[i].view, NULL) == 0 && matched() && !strcmp(getRawResponse(), list));
+        CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data) && json_object_array_length(data) == 1);
+        CHECK(json_object_object_get_ex(getJSONResponse(), "metadata", &meta) &&
+              json_object_object_get_ex(meta, "recordsTotal", &field) && json_object_get_int(field) == 2);
+    }
+    for (size_t i = 0; i < sizeof(users) / sizeof(users[0]); ++i) {
+        expect(users[i].path, KEY, JSON_ACCEPT, user, strlen(user), 200);
+        CHECK(get_oa_directory_user(users[i].group, "id/1 &?") == 0 && matched() && !strcmp(getRawResponse(), user));
+        CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data) && json_object_object_get_ex(data, "user_id", &field));
+        CHECK(json_object_object_get_ex(data, "timezone", &field) && !field);
+    }
+    expect(DIRECTORY "affiliates", KEY "&limit=500", JSON_ACCEPT, empty, strlen(empty), 200);
+    CHECK(list_oa_directory_users(OA_DIRECTORY_AFFILIATES, OA_DIRECTORY_ALL, &limit) == 0 && matched());
+    expect(DIRECTORY "affiliates", KEY "&limit=4294967295", JSON_ACCEPT, empty, strlen(empty), 200);
+    CHECK(list_oa_directory_users(OA_DIRECTORY_AFFILIATES, OA_DIRECTORY_ALL, &max_limit) == 0 && matched());
+
+    const char *const malformed[] = {"null", "[]", "{}", "{\"data\":null}", "{\"data\":{}}", "{\"data\":[null]}", "{} trailing"};
+    for (size_t i = 0; i < sizeof(malformed) / sizeof(malformed[0]); ++i) {
+        expect(DIRECTORY "vendors", KEY, JSON_ACCEPT, malformed[i], strlen(malformed[i]), 200);
+        CHECK(list_oa_directory_users(OA_DIRECTORY_VENDORS, OA_DIRECTORY_ALL, NULL) == ERR_JSON &&
+              matched() && !getJSONResponse() && !strcmp(getRawResponse(), malformed[i]));
+    }
+    expect(DIRECTORY "admins/id", KEY, JSON_ACCEPT, empty, strlen(empty), 200);
+    CHECK(get_oa_directory_user(OA_DIRECTORY_ADMINS, "id") == ERR_JSON && matched() && !getJSONResponse());
+    expect(DIRECTORY "admins/id", KEY, JSON_ACCEPT, user, strlen(user), 403);
+    CHECK(get_oa_directory_user(OA_DIRECTORY_ADMINS, "id") == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect(DIRECTORY "admins/id", KEY, JSON_ACCEPT, user, strlen(user), 200);
+    CHECK(get_oa_directory_user(OA_DIRECTORY_ADMINS, "id") == 0 && matched() && !getErrorCode());
+    expect(NULL, NULL, NULL, NULL, 0, 0);
+    CHECK(get_oa_directory_user(OA_DIRECTORY_VENDORS, NULL) == ERR_PARAM && get_oa_directory_user(OA_DIRECTORY_ADMINS, " \t") == ERR_PARAM);
+    CHECK(get_oa_directory_user(OA_DIRECTORY_AFFILIATES, "..") == ERR_PARAM && get_oa_directory_user((enum OaDirectoryGroup)-1, "x") == ERR_PARAM);
+    CHECK(list_oa_directory_users(OA_DIRECTORY_PARTICIPANTS, OA_DIRECTORY_ACTIVE, NULL) == ERR_PARAM);
+    CHECK(list_oa_directory_users(OA_DIRECTORY_VENDORS, OA_DIRECTORY_PLAIN, NULL) == ERR_PARAM);
+    CHECK(list_oa_directory_users(OA_DIRECTORY_ADMINS, OA_DIRECTORY_ALL, &limit) == ERR_PARAM);
+    CHECK(list_oa_directory_users(OA_DIRECTORY_AFFILIATES, OA_DIRECTORY_ACTIVE, &limit) == ERR_PARAM);
+    CHECK(list_oa_directory_users((enum OaDirectoryGroup)99, OA_DIRECTORY_ALL, NULL) == ERR_PARAM);
+    CHECK(list_oa_directory_users(OA_DIRECTORY_ADMINS, (enum OaDirectoryView)-1, NULL) == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 static int check_report_settings(void)
 {
     int result = 0;
@@ -518,6 +587,8 @@ int main(void)
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL, 0, 0);
     CHECK(get_oa_grouped_statistics(OA_STATS_ROUTES, 0, 1) == ERR_PARAM && !transfers);
+    CHECK(list_oa_directory_users(OA_DIRECTORY_ADMINS, OA_DIRECTORY_ALL, NULL) == ERR_PARAM &&
+          get_oa_directory_user(OA_DIRECTORY_VENDORS, "sample") == ERR_PARAM && !transfers);
     CHECK(export_route_v5("sample", NULL, &length) == ERR_PARAM && !length && !transfers);
     CHECK(list_depot_jobs() == ERR_PARAM && get_depot_job("job", NULL) == ERR_PARAM &&
           get_depot_routes("job") == ERR_PARAM && delete_depot_job("job") == ERR_PARAM && !transfers);
@@ -530,6 +601,7 @@ int main(void)
     cleanUp();
     init(key, 0);
     CHECK(check_route_data_proxy() == 0);
+    CHECK(check_directory_reads() == 0);
     CHECK(check_grouped_statistics() == 0);
     CHECK(check_report_settings() == 0);
     CHECK(check_stop_detection() == 0);

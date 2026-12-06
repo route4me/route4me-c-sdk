@@ -1584,6 +1584,24 @@ int get_telematics_vendors(const struct VendorQuery *query);
 /** Read the OA vendor list. The response is available through the SDK getters. */
 int get_oa_vendors(void);
 
+/** Resources in the Optimization Analytics account directory. */
+enum OaDirectoryGroup {
+    OA_DIRECTORY_ADMINS, OA_DIRECTORY_AFFILIATES, OA_DIRECTORY_PARTICIPANTS, OA_DIRECTORY_VENDORS
+};
+enum OaDirectoryView {
+    OA_DIRECTORY_ALL, OA_DIRECTORY_ACTIVE, OA_DIRECTORY_PLAIN, OA_DIRECTORY_INACTIVE
+};
+
+/** Read a directory collection. Admins, affiliates, and vendors support all and
+ * active views. Participants support plain and inactive views. Only the all
+ * affiliates view accepts an optional limit. The full JSON envelope, including
+ * the data array and any metadata, is available through the response getters. */
+int list_oa_directory_users(enum OaDirectoryGroup group, enum OaDirectoryView view, const uint32_t *limit);
+
+/** Read one directory user. Pass the account's user ID within the selected
+ * group. The response getters expose the full envelope and its data object. */
+int get_oa_directory_user(enum OaDirectoryGroup group, const char *user_id);
+
 /** Read the OA system algorithm catalog. The JSON response contains a data array. */
 int get_oa_algorithms(void);
 
