@@ -9,6 +9,10 @@ on:
         description: Compare route export performance against the reference release
         type: boolean
         default: false
+      benchmark_route_data:
+        description: Compare bulk route ID and destination processing against the reference release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,3 +37,7 @@ jobs:
         if: inputs.benchmark_route_export || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'perf/route-export-'))
         shell: bash
         run: bash ci/compare-route-export.sh "$RUNNER_TEMP/native" "$RUNNER_TEMP/build"
+      - name: Compare bulk route IDs and destination processing
+        if: inputs.benchmark_route_data || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'perf/route-data-'))
+        shell: bash
+        run: bash ci/compare-route-export.sh "$RUNNER_TEMP/native" "$RUNNER_TEMP/build" data

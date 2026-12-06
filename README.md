@@ -133,6 +133,8 @@ Hosted CI also links the same C11 caller built with the pinned baseline header a
 
 To compare binary route exports, select **Run workflow** in the C SDK build on GitHub and enable **Compare route export performance against the reference release**. The same comparison runs on pull requests from branches beginning with `perf/route-export-`. The offline caller checks ordered form fields and binary results, then measures request setup, response capture and caller read time for small CSV and fragmented binary exports. [Route export comparison](ci/compare-route-export.sh)
 
+The **Compare bulk route ID and destination processing against the reference release** option measures CPU time by ID count and response size. Pull requests from branches beginning with `perf/route-data-` run this comparison automatically. The instrumented run counts serializer calls and array visits during the public SDK request.
+
 ## Making sequential requests
 
 Call `init(api_key, 0)` before the first request in a series that uses the same API key, and call `cleanUp()` after the last response. Keeping the SDK initialized lets successive requests reuse its libcurl handle.
