@@ -330,6 +330,24 @@ static int check_location_queries(void)
     expect_bearer_json(V5_LOCATIONS "/export", "POST", export_body, "{\"status\":true}", 200);
     CHECK(export_locations_v5(export_body) == 0 && matched() && !headers && !getErrorCode());
     CHECK(json_object_object_get_ex(getJSONResponse(), "status", &field) && json_object_get_boolean(field));
+    const long empty_statuses[] = {200, 202, 204};
+    for (size_t i = 0; i < sizeof(empty_statuses) / sizeof(empty_statuses[0]); ++i) {
+        expect_bearer_json(V5_LOCATIONS "/export", "POST", export_body, "", empty_statuses[i]);
+        CHECK(export_locations_v5(export_body) == 0 && matched() && !headers &&
+              !getJSONResponse() && !getErrorCode() && !getErrorMessage());
+    }
+    expect_bearer_json(V5_LOCATIONS "/export", "POST", export_body, "{\"job_id\":17}", 202);
+    CHECK(export_locations_v5(export_body) == 0 && matched() &&
+          json_object_object_get_ex(getJSONResponse(), "job_id", &field) && json_object_get_int(field) == 17);
+    expect_bearer_json(V5_LOCATIONS "/export", "POST", export_body, "{\"status\":null}", 202);
+    CHECK(export_locations_v5(export_body) == 0 && matched() &&
+          json_object_object_get_ex(getJSONResponse(), "status", &field) && !field);
+    expect_bearer_json(V5_LOCATIONS "/export", "POST", export_body, "null", 202);
+    CHECK(export_locations_v5(export_body) == ERR_JSON && matched() && !getJSONResponse());
+    expect_bearer_json(V5_LOCATIONS "/export", "POST", export_body, "", 503);
+    CHECK(export_locations_v5(export_body) == ERR_CURL_RESP && transfers == 1 && !mismatch && !getJSONResponse());
+    expect_bearer_json(V5_LOCATIONS "/list", "POST", query, "", 202);
+    CHECK(list_locations_v5(query) == ERR_JSON && matched() && !getJSONResponse());
 
     expect(NULL, NULL, NULL, NULL, NULL);
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)

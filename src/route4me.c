@@ -7953,9 +7953,12 @@ static int post_location_query(const char *url, const char *json_body, enum loca
     int result = validate_object_body(json_body, NULL);
     if (result)
         return result;
-    result = bearer_request_format(REQ_POST, url, json_body, true, STRICT_2XX_JSON);
+    enum response_format format = expected == LOCATION_EXPORT_STATUS ? STRICT_2XX_JSON_OR_EMPTY : STRICT_2XX_JSON;
+    result = bearer_request_format(REQ_POST, url, json_body, true, format);
     if (result)
         return result;
+    if (expected == LOCATION_EXPORT_STATUS && !*getRawResponse())
+        return 0;
 
     json_object *reply = getJSONResponse();
     json_object *status = NULL;
@@ -7965,8 +7968,8 @@ static int post_location_query(const char *url, const char *json_body, enum loca
             message = "Expected an array of location export columns";
     } else if (!json_object_is_type(reply, json_type_object)) {
         message = "Expected a location response object";
-    } else if (expected == LOCATION_EXPORT_STATUS &&
-               (!json_object_object_get_ex(reply, "status", &status) || !json_object_is_type(status, json_type_boolean))) {
+    } else if (expected == LOCATION_EXPORT_STATUS && json_object_object_get_ex(reply, "status", &status) &&
+               status && !json_object_is_type(status, json_type_boolean)) {
         message = "Expected a boolean location export status";
     }
     if (message) {
