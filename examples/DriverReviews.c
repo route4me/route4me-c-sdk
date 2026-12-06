@@ -10,6 +10,8 @@ static int usage(void)
           "       DriverReviews key|bearer create REVIEW.json\n"
           "       DriverReviews key|bearer put|patch RATING_ID REVIEW.json\n"
           "       DriverReviews key settings TRACKING_NUMBER | key member-settings\n"
+          "       DriverReviews key upload-settings SETTINGS.json\n"
+          "Example settings JSON: {\"question\":\"How was delivery?\",\"logo_background_color\":\"#ffffff\"}\n"
           "Example create JSON: {\"tracking_number\":\"YOUR_TRACKING_NUMBER\","
           "\"review\":\"Delivered on time\",\"rating\":5}\n", stderr);
     return EXIT_FAILURE;
@@ -35,7 +37,8 @@ int main(int argc, char **argv)
     int patch = !strcmp(command, "patch") && argc == 5;
     int settings = auth == DRIVER_REVIEW_QUERY_KEY && !strcmp(command, "settings") && argc == 4;
     int member_settings = auth == DRIVER_REVIEW_QUERY_KEY && !strcmp(command, "member-settings") && argc == 3;
-    if (!list && !get && !create && !put && !patch && !settings && !member_settings)
+    int upload = auth == DRIVER_REVIEW_QUERY_KEY && !strcmp(command, "upload-settings") && argc == 4;
+    if (!list && !get && !create && !put && !patch && !settings && !member_settings && !upload)
         return usage();
 
     char *key = getenv("ROUTE4ME_API_KEY");
@@ -44,13 +47,14 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     char *payload = NULL;
-    if ((create || put || patch) && deserialize(argv[argc - 1], &payload) != 0) {
-        fputs("Could not read the review JSON file.\n", stderr);
+    if ((create || put || patch || upload) && deserialize(argv[argc - 1], &payload) != 0) {
+        fputs("Could not read the JSON file.\n", stderr);
         return EXIT_FAILURE;
     }
 
     init(key, 0);
     int result;
+    long http_status = 0;
     if (list) {
         struct DriverReviewQuery query = {
             .tracking_number = argc == 4 ? argv[3] : NULL,
@@ -66,11 +70,21 @@ int main(int argc, char **argv)
         result = update_driver_review_v5(auth, argv[3], put ? REQ_PUT : REQ_PATCH, payload);
     } else if (settings) {
         result = get_driver_review_settings_v5(argv[3]);
+    } else if (upload) {
+        result = upload_driver_review_settings_v5(payload, &http_status);
     } else {
         result = get_member_driver_review_settings_v5();
     }
 
-    if (result)
+    if (upload && (result == 0 || result == ERR_API)) {
+        json_object *status = NULL, *messages = NULL;
+        json_object *ack = getJSONResponse();
+        json_object_object_get_ex(ack, "status", &status);
+        json_object_object_get_ex(ack, "messages", &messages);
+        printf("HTTP %ld, settings status %s, %zu validation fields\n", http_status,
+               status ? (json_object_get_boolean(status) ? "true" : "false") : "unspecified",
+               messages ? (size_t)json_object_object_length(messages) : (size_t)0);
+    } else if (result)
         fprintf(stderr, "Driver review request failed (SDK error %d).\n", result);
     else if (getRawResponse())
         puts(getRawResponse());

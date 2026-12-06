@@ -31,6 +31,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "LINKER:--wrap=main,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo")
         add_test(NAME DeviceLocationHistoryTest COMMAND DeviceLocationHistoryTest)
         set_tests_properties(DeviceLocationHistoryTest PROPERTIES LABELS offline)
+        add_executable(OaTelematicsConnectionsTest OaTelematicsConnectionsTest.c ../examples/OaTelematicsConnections.c)
+        target_link_libraries(OaTelematicsConnectionsTest PRIVATE route4me CURL::libcurl)
+        target_link_options(OaTelematicsConnectionsTest PRIVATE
+            "LINKER:--wrap=main,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo,--wrap=curl_mime_name,--wrap=curl_mime_data")
+        add_test(NAME OaTelematicsConnectionsTest COMMAND OaTelematicsConnectionsTest)
+        set_tests_properties(OaTelematicsConnectionsTest PROPERTIES LABELS offline)
         add_executable(AccountTeamReadsTest AccountTeamReadsTest.c ../examples/TeamUserWrites.c)
         target_link_libraries(AccountTeamReadsTest PRIVATE route4me CURL::libcurl)
         target_link_options(AccountTeamReadsTest PRIVATE

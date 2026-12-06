@@ -135,11 +135,56 @@ static int matched(void)
     return !mismatch && transfers == 1 && !headers;
 }
 
+static int check_settings_upload(void)
+{
+    int result = 0;
+    const char endpoint[] = REVIEWS "/settings/upload";
+    const char *const query[] = {KEY};
+    const char settings[] = "{ \"question\":\"How was delivery?\", \"logo_background_color\":\"\" }\n";
+    const char rejected[] = "{\"status\":false,\"code\":406,\"exit_code\":1,\"messages\":{\"question\":[\"Already configured\"]}}";
+    const char invalid_logo[] = "{\"status\":false,\"code\":406,\"exit_code\":1,\"messages\":{\"logo_picture\":[\"Invalid image\"]}}";
+    const char ack[] = "{\"status\":true,\"code\":9007199254740993,\"exit_code\":0,\"messages\":{},\"extra\":1}";
+    long http = -1;
+    json_object *field = NULL;
+    expect(endpoint, "POST", settings, query, COUNT(query), 0, 201, ack);
+    CHECK(upload_driver_review_settings_v5(settings, &http) == 0 && matched() && http == 201 &&
+          !strcmp(getRawResponse(), ack) && json_object_object_get_ex(getJSONResponse(), "code", &field) &&
+          json_object_get_int64(field) == INT64_C(9007199254740993) &&
+          json_object_object_get_ex(getJSONResponse(), "extra", &field));
+    expect(endpoint, "POST", settings, query, COUNT(query), 0, 200, rejected);
+    CHECK(upload_driver_review_settings_v5(settings, &http) == ERR_API && matched() && http == 200 &&
+          getErrorCode() == ERR_API && !strcmp(getRawResponse(), rejected) &&
+          json_object_object_get_ex(getJSONResponse(), "messages", &field) && json_object_object_get_ex(field, "question", &field));
+    expect(endpoint, "POST", "{}", query, COUNT(query), 0, 406, invalid_logo);
+    CHECK(upload_driver_review_settings_v5("{}", &http) == ERR_CURL_RESP && matched() && http == 406 &&
+          !getJSONResponse() && getRawResponse() && !strcmp(getRawResponse(), invalid_logo));
+    expect(endpoint, "POST", "{}", query, COUNT(query), 0, 303, "{}");
+    redirect = "https://example.invalid/unused";
+    CHECK(upload_driver_review_settings_v5("{}", &http) == ERR_CURL_RESP && matched() && http == 303);
+    const char *bad_ack[] = {"[]", "", "{} tail", "{\"status\":1}", "{\"code\":[]}",
+                             "{\"messages\":[]}", "{\"messages\":{\"question\":[false]}}"};
+    for (size_t i = 0; i < COUNT(bad_ack); ++i) {
+        expect(endpoint, "POST", "{}", query, COUNT(query), 0, 200, bad_ack[i]);
+        CHECK(upload_driver_review_settings_v5("{}", &http) == ERR_JSON && matched() && http == 200 && !getJSONResponse());
+    }
+    expect(endpoint, "POST", "{}", query, COUNT(query), 0, 200, "{\"status\":null,\"code\":null,\"messages\":null}");
+    CHECK(upload_driver_review_settings_v5("{}", NULL) == 0 && matched() && !getErrorCode() && getJSONResponse());
+    expect(endpoint, "POST", "{}", query, COUNT(query), 0, 200, "{}");
+    CHECK(upload_driver_review_settings_v5("{}", &http) == 0 && matched() && http == 200);
+    expect(NULL, "POST", NULL, NULL, 0, 0, 200, "{}");
+    const char *bad_inputs[] = {NULL, "", "[]", "{} trailing", "{\"question\":1}", "{\"logo_background_color\":false}"};
+    for (size_t i = 0; i < COUNT(bad_inputs); ++i)
+        CHECK(upload_driver_review_settings_v5(bad_inputs[i], &http) == ERR_PARAM && !transfers && !http);
+done:
+    return result;
+}
+
 int main(void)
 {
     int result = 0;
     char key[] = "sample+/";
     init(key, 0);
+    CHECK(check_settings_upload() == 0);
     const char *const key_only[] = {KEY};
     const char *const filters[] = {KEY, "comments=presence", "start=2022-01-01", "end=2022-02-01",
         "text=A%20%26%20B", "tracking_number=ref%20%2F%2B", "rating=5", "rating=2",
@@ -215,6 +260,12 @@ int main(void)
     CHECK(update_driver_review_v5(DRIVER_REVIEW_QUERY_KEY, NULL, REQ_PATCH, body) == ERR_PARAM);
     CHECK(update_driver_review_v5(DRIVER_REVIEW_QUERY_KEY, "r", REQ_PUT, "") == ERR_PARAM);
     CHECK(get_driver_review_settings_v5("") == ERR_PARAM && !transfers);
+    cleanUp();
+    char empty_key[] = "";
+    init(empty_key, 0);
+    long http = -1;
+    expect(NULL, "POST", NULL, NULL, 0, 0, 200, "{}");
+    CHECK(upload_driver_review_settings_v5("{}", &http) == ERR_PARAM && !http && !transfers);
 done:
     cleanUp();
     return result;

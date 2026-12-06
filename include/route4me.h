@@ -1022,6 +1022,14 @@ int update_driver_review_v5(enum DriverReviewAuth auth, const char *rating_id,
 int get_driver_review_settings_v5(const char *tracking_number);
 int get_member_driver_review_settings_v5(void);
 
+/** POST JSON driver-review settings with the configured query key. The object
+ * may contain question and logo_background_color strings. A 2xx reply with
+ * status false returns ERR_API and keeps the full parsed acknowledgment,
+ * including code, exit_code and messages. HTTP failures return ERR_CURL_RESP
+ * with the raw response. http_status is optional and zero before a response.
+ */
+int upload_driver_review_settings_v5(const char *json_body, long *http_status);
+
 /** Read the V5 team user collection, available through the response getters. */
 int list_team_users(void);
 
@@ -1702,6 +1710,21 @@ int update_oa_directory_user(enum OaDirectoryGroup group, const char *user_id, c
 /** Request an active (1) or inactive (0) account. The response getters expose
  * the returned user object inside data; the service may omit the activity flag. */
 int set_oa_directory_user_active(enum OaDirectoryGroup group, const char *user_id, int active);
+
+enum OaDirectoryDrawResource {
+    OA_DRAW_PLAIN_PARTICIPANTS,
+    OA_DRAW_TELEMATICS_CONNECTIONS
+};
+
+/* The JSON getters expose the complete service envelope. Non-success HTTP replies retain
+ * their raw body and, for a JSON object, the parsed validation details. */
+int create_oa_participant_connection(const char *participant_id, const char *json_body);
+int get_oa_participant_connection(const char *participant_id, const char *connection_id);
+int update_oa_participant_connection(const char *participant_id, const char *connection_id, const char *json_body);
+int delete_oa_participant_connection(const char *participant_id, const char *connection_id);
+int list_oa_telematics_connections(const uint32_t *offset, const uint32_t *limit);
+/* Read a table page using multipart start, length and draw fields. */
+int draw_oa_user_directory(enum OaDirectoryDrawResource resource, int64_t start, int64_t length, int64_t draw);
 
 /** Read the OA system algorithm catalog. The JSON response contains a data array. */
 int get_oa_algorithms(void);
