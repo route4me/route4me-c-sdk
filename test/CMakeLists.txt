@@ -38,6 +38,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(NAME AvoidanceZonesV4ExampleTest COMMAND AvoidanceZonesV4ExampleTest
                  "${CMAKE_CURRENT_SOURCE_DIR}/../examples/avoidance-zone-circle.json")
         set_tests_properties(AvoidanceZonesV4ExampleTest PROPERTIES LABELS offline)
+        add_executable(RemoveRouteDestinationExampleTest ../examples/RemoveRouteDestination.c RemoveRouteDestinationExampleTest.c)
+        target_link_libraries(RemoveRouteDestinationExampleTest PRIVATE route4me CURL::libcurl)
+        target_link_options(RemoveRouteDestinationExampleTest PRIVATE
+            "LINKER:--wrap=main,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo")
+        add_test(NAME RemoveRouteDestinationExampleTest COMMAND RemoveRouteDestinationExampleTest)
+        set_tests_properties(RemoveRouteDestinationExampleTest PROPERTIES LABELS offline)
         add_executable(GetRouteNotesExampleTest ../examples/GetRouteNotes.c GetRouteNotesExampleTest.c)
         target_link_libraries(GetRouteNotesExampleTest PRIVATE route4me CURL::libcurl)
         target_link_options(GetRouteNotesExampleTest PRIVATE
