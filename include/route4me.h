@@ -586,6 +586,19 @@ int update_route_address_visit(const char *route_id, int64_t address_id, int vis
 int mark_route_destination_detected_visited_v4(const char *route_id, int64_t destination_id, int visited);
 int mark_route_destination_detected_departed_v4(const char *route_id, int64_t destination_id, int departed);
 
+/** Update either or both address flags in one V4 request. NULL omits a query
+ * identifier or a flag. Supply 0 or 1 for each flag. Both address update
+ * operations accept JSON on HTTP 200, 201 or 202 and an empty HTTP 204. */
+int set_route_address_flags_v4(const char *route_id, const int64_t *destination_id,
+                               const int *visited, const int *departed);
+
+/** Update a destination with a parameters object and an ordered addresses
+ * array. Both are caller-owned. NULL values are sent as JSON null. An empty
+ * parameters object serializes as an empty PHP property list ([]). Either
+ * query identifier and the single optional HTTP header may be NULL. */
+int update_route_address_collection_v4(const char *route_id, const int64_t *destination_id,
+                                       const json_object *parameters, const json_object *addresses, const char *header);
+
 /** \brief Add a route note using multipart form fields.
 * \param route_id route ID
 * \param destination_id route destination ID
