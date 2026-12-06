@@ -352,6 +352,13 @@ enum RouteGeometryOperation {
  * and directions returned by the service. */
 int request_route_geometry_v4(enum RouteGeometryOperation operation, const char *route_id, const char *json_body);
 
+/** Rename a route using a nonempty route ID and UTF-8 name. On HTTP 200
+ * through 303 the response getters expose the complete status object or JSON
+ * null. Check for success equal to true to confirm the rename; error may
+ * contain the service's explanation. Unsuccessful HTTP replies retain their
+ * raw response for inspection. */
+int rename_route_v4(const char *route_id, const char *route_name);
+
 /** \brief Gets routes by query
 * \param route id
 * \param query - text pattern
