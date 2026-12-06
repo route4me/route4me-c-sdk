@@ -216,7 +216,7 @@ enum response_format { LEGACY_JSON, LEGACY_CONTAINER_JSON, STRICT_JSON, STRICT_2
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD,
                        PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, V5_STATUS_RESPONSE, GO_MARK_VISIT_RESPONSE,
-                       OA_SESSION_JSON, PRIVATE_JSON, PRIVATE_JSON_OR_EMPTY, PRIVATE_OPTIONAL_JSON,
+                       OA_SESSION_JSON, PRIVATE_JSON, PRIVATE_JSON_OR_EMPTY, PRIVATE_OPTIONAL_JSON, PRIVATE_200_BYTES,
                        BULK_ROUTE_MOVE_RESPONSE, ROUTE_DESTINATION_REMOVAL_RESPONSE, ORDER_ROUTE_RESPONSE, PYTHON_GROUPED_ORDERS };
 
 static void set_mark_visit_http_error(const char *body, size_t size);
@@ -226,7 +226,7 @@ static bool append_query_integer(struct byte_buffer *query, const char *name, in
 static bool private_response_format(enum response_format format)
 {
     return format == OA_SESSION_JSON || format == PRIVATE_JSON ||
-           format == PRIVATE_JSON_OR_EMPTY || format == PRIVATE_OPTIONAL_JSON;
+           format == PRIVATE_JSON_OR_EMPTY || format == PRIVATE_OPTIONAL_JSON || format == PRIVATE_200_BYTES;
 }
 
 static const char *response_status_error(enum response_format format)
@@ -301,10 +301,11 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     CURL *easy = session_request ? oa_session_http : curl;
     bool python_response = format == BULK_ROUTE_MOVE_RESPONSE || format == PYTHON_GROUPED_ORDERS;
     bool raw_bytes = format == RAW_HTTP_BYTES;
+    bool private_200_bytes = format == PRIVATE_200_BYTES;
     if (raw_bytes || private_request)
         format = STRICT_2XX_JSON;
     bool go_mark_visit = format == GO_MARK_VISIT_RESPONSE;
-    bool require_http_200 = format == STRICT_200_JSON || go_mark_visit;
+    bool require_http_200 = format == STRICT_200_JSON || go_mark_visit || private_200_bytes;
     bool keep_error_body = format == V5_STATUS_RESPONSE || format == ROUTE_RENAME_RESPONSE ||
                            format == ROUTE_DESTINATION_REMOVAL_RESPONSE || go_mark_visit;
     if (format == STRICT_2XX_JSON_OR_EMPTY || require_http_200 || format == V5_STATUS_RESPONSE)
@@ -459,7 +460,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
             empty_ack = true;
         if (http_code == 204 && format == PHP_JSON_OR_204)
             format = STRICT_204_EMPTY;
-        if (raw_bytes || format == OA_ANALYSIS_DOWNLOAD || format == ROUTE_EXPORT_DOWNLOAD) {
+        if (raw_bytes || private_200_bytes || format == OA_ANALYSIS_DOWNLOAD || format == ROUTE_EXPORT_DOWNLOAD) {
             cleanCurrentResponse();
             if (format == OA_ANALYSIS_DOWNLOAD && !chunk.size) {
                 free(chunk.memory);
@@ -4297,6 +4298,34 @@ int validate_session(const char *session_id, const char *member_id, const char *
     json_object_object_add(props, "member_id", json_object_new_string(member_id));
     json_object_object_add(props, "format", json_object_new_string(format));
     return request(REQ_GET, VALIDATE_SESSION, props, NULL, NULL);
+}
+
+int expire_member_session(const char *session_guid, int64_t user_id, size_t *response_size)
+{
+    if (!response_size)
+        return ERR_PARAM;
+    *response_size = 0;
+    if (!session_guid || !session_guid[strspn(session_guid, " \t\r\n\v\f")] ||
+        !m_key[strspn(m_key, " \t\r\n\v\f")] || user_id <= 0)
+        return ERR_PARAM;
+
+    char *key = curl_easy_escape(curl, m_key, 0);
+    char *session = curl_easy_escape(curl, session_guid, 0);
+    char *url = NULL;
+    if (key && session) {
+        url = curl_maprintf("https://api.route4me.com/datafeed/session/expire_session.php"
+                            "?api_key=%s&session_guid=%s&user_id=%" PRId64 "&format=json",
+                            key, session, user_id);
+    }
+    curl_free(key);
+    curl_free(session);
+    cleanCurrentResponse();
+    if (!url)
+        return ERR_CURL;
+    int result = transfer_request_with_size(REQ_GET, url, NULL, NULL, NULL, PRIVATE_200_BYTES, response_size);
+    curl_easy_reset(curl);
+    curl_free(url);
+    return result;
 }
 
 int validate_session_json(enum SessionValidationProfile profile, const char *session_id, int64_t member_id)

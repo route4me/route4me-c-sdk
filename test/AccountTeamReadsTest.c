@@ -26,6 +26,9 @@ static int bearer, mismatch, transfers, releases;
 static int session_accept, session_content_type;
 static int legacy_member;
 static long config_status = 200;
+static int session_expiry;
+static size_t reply_length;
+static CURLcode transfer_status;
 
 static void expect(const char *endpoint, const char *verb, const char *payload, int require_bearer,
                    const char *response)
@@ -37,12 +40,15 @@ static void expect(const char *endpoint, const char *verb, const char *payload, 
     body = NULL;
     bearer = require_bearer;
     reply = response;
+    reply_length = response ? strlen(response) : 0;
+    transfer_status = CURLE_OK;
     url = NULL;
     writer = NULL;
     writer_data = NULL;
     transfers = releases = mismatch = 0;
     session_accept = session_content_type = 0;
     legacy_member = 0;
+    session_expiry = 0;
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -63,8 +69,22 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
             break;
         case CURLOPT_POST: if (va_arg(args, long)) method = "POST"; break;
         case CURLOPT_CUSTOMREQUEST: method = va_arg(args, const char *); break;
+        case CURLOPT_COPYPOSTFIELDS:
         case CURLOPT_POSTFIELDS: body = va_arg(args, const char *); break;
         case CURLOPT_MIMEPOST: mismatch = 1; break;
+        case CURLOPT_COOKIE:
+        case CURLOPT_COOKIEFILE:
+        case CURLOPT_COOKIEJAR:
+        case CURLOPT_COOKIELIST:
+            if (va_arg(args, char *) && session_expiry) mismatch = 1;
+            break;
+        case CURLOPT_VERBOSE:
+        case CURLOPT_COOKIESESSION:
+        case CURLOPT_FOLLOWLOCATION:
+        case CURLOPT_NOBODY:
+        case CURLOPT_UPLOAD:
+            if (va_arg(args, long) && session_expiry) mismatch = 1;
+            break;
         default: break;
     }
     va_end(args);
@@ -110,25 +130,31 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         mismatch = 1;
         return CURLE_OK;
     }
-    size_t len = strlen(reply);
-    if (writer((char *)reply, 1, len, writer_data) != len) mismatch = 1;
-    return CURLE_OK;
+    if (reply_length && writer((char *)reply, 1, reply_length, writer_data) != reply_length) mismatch = 1;
+    return transfer_status;
+}
+
+static int matched_request(void)
+{
+    return transfers == 1 && !mismatch && !headers && !owned && releases == (bearer || expected_body != NULL || session_accept);
 }
 
 static int matched(void)
 {
-    return transfers == 1 && !mismatch && !headers && !owned && releases == (bearer || expected_body != NULL || session_accept) &&
-           getRawResponse() && !strcmp(getRawResponse(), reply);
+    return matched_request() && getRawResponse() && !strcmp(getRawResponse(), reply);
 }
 
 CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
 {
     (void)handle;
-    if (info != CURLINFO_RESPONSE_CODE)
+    if (info != CURLINFO_RESPONSE_CODE && info != CURLINFO_REDIRECT_URL)
         return CURLE_UNKNOWN_OPTION;
     va_list args;
     va_start(args, info);
-    *va_arg(args, long *) = config_status;
+    if (info == CURLINFO_RESPONSE_CODE)
+        *va_arg(args, long *) = config_status;
+    else
+        *va_arg(args, char **) = config_status == 302 ? "https://redirect.invalid/expiry" : NULL;
     va_end(args);
     return CURLE_OK;
 }
@@ -201,6 +227,77 @@ done:
     return result;
 }
 
+static void expect_expiry(long status, const char *response, size_t length)
+{
+    const char *endpoint = "https://api.route4me.com/datafeed/session/expire_session.php" KEY
+                           "&session_guid=session-mark%2F%2B%26%3F&user_id=9223372036854775807&format=json";
+    expect(endpoint, "GET", NULL, 0, response);
+    session_expiry = 1;
+    config_status = status;
+    reply_length = length;
+}
+
+static int discarded_expiry_response(void)
+{
+    const char *message = getErrorMessage();
+    return !getJSONResponse() && (!getRawResponse() || !*getRawResponse()) &&
+           (!message || (!strstr(message, "offline") && !strstr(message, "session-mark") &&
+                         !strstr(message, "payload-marker")));
+}
+
+static int check_session_expiry(void)
+{
+    int result = 0;
+    const char session[] = "session-mark/+&?";
+    const char binary[] = "{\0\xff}\r\n";
+    const char json[] = "{\"status\":false}";
+    const char failure[] = "payload-marker offline+key/ session-mark/+&?";
+    size_t size = SIZE_MAX;
+
+    expect_session("https://api.route4me.com/datafeed/session/validate_session.php" KEY
+                   "&session_guid=fixture&member_id=42&format=json", 200, 0, "{\"status\":true,\"member_id\":42}");
+    CHECK(!validate_session_json(SESSION_VALIDATION_MEMBER_RESPONSE, "fixture", 42) && matched() && getJSONResponse());
+    expect_expiry(200, json, sizeof(json) - 1);
+    CHECK(!expire_member_session(session, INT64_MAX, &size) && matched_request());
+    CHECK(size == sizeof(json) - 1 && getRawResponse() && !memcmp(getRawResponse(), json, size) && !getJSONResponse());
+    expect_expiry(200, binary, sizeof(binary) - 1);
+    CHECK(!expire_member_session(session, INT64_MAX, &size) && matched_request());
+    CHECK(size == sizeof(binary) - 1 && getRawResponse() && !memcmp(getRawResponse(), binary, size) && !getJSONResponse());
+
+    const long rejected[] = {201, 204, 302, 401, 500};
+    for (size_t i = 0; i < sizeof(rejected) / sizeof(rejected[0]); ++i) {
+        size = SIZE_MAX;
+        expect_expiry(rejected[i], failure, sizeof(failure) - 1);
+        CHECK(expire_member_session(session, INT64_MAX, &size) == ERR_CURL_RESP && matched_request());
+        CHECK(!size && discarded_expiry_response());
+    }
+    expect_expiry(200, binary, sizeof(binary) - 1);
+    CHECK(!expire_member_session(session, INT64_MAX, &size) && matched_request() && size == sizeof(binary) - 1);
+    expect_expiry(200, failure, sizeof(failure) - 1);
+    transfer_status = CURLE_PARTIAL_FILE;
+    CHECK(expire_member_session(session, INT64_MAX, &size) == ERR_CURL_RESP && matched_request());
+    CHECK(!size && discarded_expiry_response());
+    expect_expiry(200, "", 0);
+    size = SIZE_MAX;
+    CHECK(!expire_member_session(session, INT64_MAX, &size) && matched_request() && !getErrorCode());
+    CHECK(!size && !getJSONResponse() && (!getRawResponse() || !*getRawResponse()));
+
+    expect(NULL, NULL, NULL, 0, NULL);
+    const char *bad_sessions[] = {NULL, "", " \t\r\n"};
+    for (size_t i = 0; i < sizeof(bad_sessions) / sizeof(bad_sessions[0]); ++i) {
+        size = SIZE_MAX;
+        CHECK(expire_member_session(bad_sessions[i], 1, &size) == ERR_PARAM && !size);
+    }
+    size = SIZE_MAX;
+    CHECK(expire_member_session(session, 0, &size) == ERR_PARAM && !size);
+    size = SIZE_MAX;
+    CHECK(expire_member_session(session, -1, &size) == ERR_PARAM && !size);
+    CHECK(expire_member_session(session, 1, NULL) == ERR_PARAM && !transfers && !mismatch);
+done:
+    config_status = 200;
+    return result;
+}
+
 int __real_main(int argc, char **argv);
 
 static int check_legacy_member_examples(void)
@@ -241,9 +338,26 @@ int __wrap_main(void)
     json_object *value = NULL;
     int result = 0;
     char empty_key[] = "";
+    char blank_key[] = " \t";
+    size_t size = SIZE_MAX;
     init(empty_key, 0);
     expect(NULL, NULL, NULL, 0, NULL);
     CHECK(validate_session_json(SESSION_VALIDATION_MEMBER_RESPONSE, "offline", 7) == ERR_PARAM && !transfers);
+    CHECK(expire_member_session("fixture", 1, &size) == ERR_PARAM && !size && !transfers);
+    cleanUp();
+    init(blank_key, 0);
+    size = SIZE_MAX;
+    CHECK(expire_member_session("fixture", 1, &size) == ERR_PARAM && !size && !transfers);
+    cleanUp();
+    char validation_key[] = "offline-validation";
+    init(validation_key, 0);
+    expect("https://www.route4me.com/datafeed/session/validate_session.php?"
+           "api_key=offline-validation&session_guid=fixture&member_id=42&format=json", "GET", NULL, 0,
+           "{\"status\":true,\"member_id\":42}");
+    CHECK(!validate_session("fixture", "42", "json") && matched() && getJSONResponse());
+    cleanUp();
+    init(key, 1);
+    CHECK(check_session_expiry() == 0);
     cleanUp();
     init(key, 0);
     CHECK(check_session_validation() == 0);
