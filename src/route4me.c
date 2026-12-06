@@ -4101,9 +4101,10 @@ done:
 
 int modify_user(const char *data, enum ReqType req)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(req, USERS_HOST, props, data, NULL);
+    char *url = url_with_api_key("https://www.route4me.com/api/member/view_users.php", NULL, "?");
+    int result = url ? transfer_request(req, url, data, NULL, NULL, LEGACY_CONTAINER_JSON) : ERR_CURL;
+    curl_free(url);
+    return result;
 }
 
 int validate_session(const char *session_id, const char *member_id, const char *format)
