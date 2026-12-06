@@ -63,10 +63,14 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
 CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
 {
     (void)handle;
-    CHECK(info == CURLINFO_RESPONSE_CODE);
     va_list args;
     va_start(args, info);
-    *va_arg(args, long *) = http_code;
+    if (info == CURLINFO_RESPONSE_CODE)
+        *va_arg(args, long *) = http_code;
+    else {
+        CHECK(info == CURLINFO_REDIRECT_URL && !strcmp(method, "PUT"));
+        *va_arg(args, char **) = NULL;
+    }
     va_end(args);
     return CURLE_OK;
 }
