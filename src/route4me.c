@@ -5601,7 +5601,7 @@ static int oa_api_key_request(enum OaApiKeyAuth auth, const char *token, const i
     if (!append_query_filter(&url, "offset", offset ? offset_text : NULL) ||
         !append_query_filter(&url, "limit", limit ? limit_text : NULL))
         goto done;
-    result = request_json_url_with_extra_header(body ? REQ_POST : REQ_GET, url, body, OA_PRIVATE_JSON,
+    result = request_json_url_with_extra_header(body ? REQ_POST : REQ_GET, url, body, PRIVATE_JSON,
                                                 body != NULL, true, header);
 done:
     curl_free(header);
