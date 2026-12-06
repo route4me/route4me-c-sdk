@@ -967,6 +967,25 @@ int update_user_v4(const char *json_body);
 /** Remove a V4 account user by positive member ID. The response object contains status. */
 int remove_user_v4(int64_t member_id);
 
+/** Initialize this output to {0} before first use. The SDK replaces its contents on reuse.
+ * Headers and body retain all received bytes, including partial and non-200 replies.
+ * Release both buffers with free_account_http_response() after the final call. */
+struct AccountHttpResponse {
+    long status;
+    char *headers;
+    size_t headers_size;
+    char *body;
+    size_t body_size;
+};
+void free_account_http_response(struct AccountHttpResponse *response);
+/** Stream a local file as upload_file with its basename. NULL tags omit the multipart field.
+ * Empty tags send an empty field. HTTP 200 returns the original acknowledgment bytes. */
+int upload_team_file_v5(const char *path, const char *tags, struct AccountHttpResponse *response);
+/** Send the three supplied strings as multipart fields, including empty values. An HTTP 200
+ * returns the original response bytes. */
+int update_account_geofence_settings(const char *type, const char *size, const char *time_on_site,
+                                     struct AccountHttpResponse *response);
+
 /** Read the V5 account profile using the configured API key as a bearer token.
  * The returned object can include root_member_id and preferred_units.
  */

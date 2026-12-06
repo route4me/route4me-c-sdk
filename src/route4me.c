@@ -5904,29 +5904,115 @@ void free_depot_http_response(struct DepotHttpResponse *response)
     }
 }
 
-static int receive_depot_response(enum ReqType method, const char *url, curl_mime *form,
-                                  struct DepotHttpResponse *response)
+static int receive_raw_http(enum ReqType method, const char *url, curl_mime *form, struct curl_slist *request_headers,
+                            long *status, struct byte_buffer *headers, struct byte_buffer *body)
 {
-    struct byte_buffer headers = {0}, body = {0};
     int result = ERR_CURL;
     curl_easy_reset(curl);
     if (curl_easy_setopt(curl, CURLOPT_URL, url) == CURLE_OK &&
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, read_http_resp) == CURLE_OK &&
-        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body) == CURLE_OK &&
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, body) == CURLE_OK &&
         curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, read_http_resp) == CURLE_OK &&
-        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &headers) == CURLE_OK &&
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, headers) == CURLE_OK &&
+        (!request_headers || curl_easy_setopt(curl, CURLOPT_HTTPHEADER, request_headers) == CURLE_OK) &&
         (!form || curl_easy_setopt(curl, CURLOPT_MIMEPOST, form) == CURLE_OK) &&
         (method != REQ_PUT || curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT") == CURLE_OK)) {
         CURLcode transfer = curl_easy_perform(curl);
-        CURLcode info = curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response->status);
-        result = transfer == CURLE_OK && info == CURLE_OK &&
-                 response->status >= 200 && response->status < 300 ? 0 : ERR_CURL_RESP;
+        CURLcode info = curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, status);
+        result = transfer == CURLE_OK && info == CURLE_OK ? 0 : ERR_CURL_RESP;
     }
     curl_easy_reset(curl);
+    return result;
+}
+
+static int receive_depot_response(enum ReqType method, const char *url, curl_mime *form,
+                                  struct DepotHttpResponse *response)
+{
+    struct byte_buffer headers = {0}, body = {0};
+    int result = receive_raw_http(method, url, form, NULL, &response->status, &headers, &body);
     response->headers = headers.memory;
     response->headers_size = headers.size;
     response->body = body.memory;
     response->body_size = body.size;
+    if (!result && (response->status < 200 || response->status >= 300))
+        return ERR_CURL_RESP;
+    return result;
+}
+
+void free_account_http_response(struct AccountHttpResponse *response)
+{
+    if (response) {
+        free(response->headers);
+        free(response->body);
+        *response = (struct AccountHttpResponse){0};
+    }
+}
+
+static int post_account_form(const char *endpoint, curl_mime *form, bool accept_json, struct AccountHttpResponse *response)
+{
+    char *key = escape_form_value(m_key, 0);
+    char *url = key ? curl_maprintf("%s?api_key=%s", endpoint, key) : NULL;
+    curl_free(key);
+    struct curl_slist *request_headers = accept_json ? curl_slist_append(NULL, "Accept: application/json") : NULL;
+    struct byte_buffer headers = {0}, body = {0};
+    int result = ERR_CURL;
+    if (url && (!accept_json || request_headers))
+        result = receive_raw_http(REQ_POST, url, form, request_headers, &response->status, &headers, &body);
+    curl_slist_free_all(request_headers);
+    curl_free(url);
+    response->headers = headers.memory;
+    response->headers_size = headers.size;
+    response->body = body.memory;
+    response->body_size = body.size;
+    if (!result && response->status != 200)
+        return ERR_CURL_RESP;
+    return result;
+}
+
+int upload_team_file_v5(const char *path, const char *tags, struct AccountHttpResponse *response)
+{
+    if (!response || !*m_key || str_empty(path) || strpbrk(path, "\r\n")) {
+        free_account_http_response(response);
+        return ERR_PARAM;
+    }
+    const char *filename = path;
+    for (const char *p = path; *p; ++p)
+        if (*p == '/' || *p == '\\')
+            filename = p + 1;
+    if (!valid_path_id(filename)) {
+        free_account_http_response(response);
+        return ERR_PARAM;
+    }
+    struct AccountHttpResponse next = {0};
+    curl_mime *form = curl_mime_init(curl);
+    curl_mimepart *part = form ? curl_mime_addpart(form) : NULL;
+    int result = ERR_CURL;
+    if (part && curl_mime_name(part, "upload_file") == CURLE_OK && curl_mime_filedata(part, path) == CURLE_OK &&
+        curl_mime_filename(part, filename) == CURLE_OK && curl_mime_type(part, "application/octet-stream") == CURLE_OK &&
+        (!tags || add_mime_text_field(form, "tags", tags)))
+        result = post_account_form("https://wh.route4me.com/modules/api/v5.0/team/files", form, true, &next);
+    curl_mime_free(form);
+    free_account_http_response(response);
+    *response = next;
+    return result;
+}
+
+int update_account_geofence_settings(const char *type, const char *size, const char *time_on_site,
+                                     struct AccountHttpResponse *response)
+{
+    if (!response || !*m_key || !type || !size || !time_on_site) {
+        free_account_http_response(response);
+        return ERR_PARAM;
+    }
+    struct AccountHttpResponse next = {0};
+    curl_mime *form = curl_mime_init(curl);
+    int result = ERR_CURL;
+    if (form && add_mime_text_field(form, "geofence_type", type) && add_mime_text_field(form, "geofence_size", size) &&
+        add_mime_text_field(form, "geofence_time_on_site", time_on_site))
+        result = post_account_form("https://api.route4me.com/actions/myAccount_settings_action.php", form, false, &next);
+    curl_mime_free(form);
+    free_account_http_response(response);
+    *response = next;
     return result;
 }
 
