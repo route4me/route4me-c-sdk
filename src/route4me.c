@@ -7,6 +7,7 @@
 #endif
 #include <curl/curl.h>
 #include <curl/mprintf.h>
+#include <ctype.h>
 #include "../include/route4me.h"
 #include "string_utils.h"
 #include <stdio.h>
@@ -7331,6 +7332,24 @@ int get_address_book_contacts_by_ids_v5(const char *json_body)
     return request_v5_json_body(REQ_POST, V5_ADDRESSES_URL "/show", json_body);
 }
 
+int get_address_book_contact_v5(int64_t address_id)
+{
+    if (!*m_key || address_id <= 0)
+        return ERR_PARAM;
+    char id[sizeof("9223372036854775807")];
+    snprintf(id, sizeof(id), "%" PRId64, address_id);
+    char *url = url_with_api_key(V5_ADDRESSES_URL "/show?address_id=", id, "&");
+    int result = request_json_url(REQ_GET, url, NULL, STRICT_200_JSON, true);
+    curl_free(url);
+    if (result || json_object_is_type(getJSONResponse(), json_type_object))
+        return result;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected an address book contact object";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
 int get_address_book_contacts_by_ids_bearer_v5(const char *json_body)
 {
     if (str_empty(json_body))
@@ -7589,11 +7608,53 @@ int remove_address_book_group(const char *group_id)
     return result;
 }
 
+#define CONTACTS_V4_URL "https://www.route4me.com/api.v4/address_book.php"
+
+/* V4 callers could supply form-encoded query values before these helpers
+ * accepted plain text. Retain existing %HH escapes and '+' as a form space. */
+static char *escape_v4_contact_filter(const char *value)
+{
+    char *encoded = curl_easy_escape(curl, value, 0);
+    if (!encoded)
+        return NULL;
+    char *dst = encoded, *src = encoded;
+    while (*src) {
+        if (!strncmp(src, "%25", 3) && isxdigit((unsigned char)src[3]) && isxdigit((unsigned char)src[4])) {
+            *dst++ = '%';
+            src += 3;
+            *dst++ = *src++;
+            *dst++ = *src++;
+        } else if (!strncmp(src, "%2B", 3)) {
+            *dst++ = '+';
+            src += 3;
+        } else {
+            *dst++ = *src++;
+        }
+    }
+    *dst = '\0';
+    return encoded;
+}
+
+static int request_v4_contact(enum ReqType method, const char *id, const char *body)
+{
+    char *base = url_with_api_key(CONTACTS_V4_URL, NULL, "?");
+    if (!base)
+        return ERR_CURL;
+    char *url = base;
+    if (id) {
+        char *encoded = escape_v4_contact_filter(id);
+        url = encoded ? curl_maprintf("%s&address_id=%s", base, encoded) : NULL;
+        curl_free(encoded);
+        curl_free(base);
+    }
+    int result = url ? transfer_request(method, url, body, NULL, NULL, LEGACY_JSON) : ERR_CURL;
+    curl_free(url);
+    return result;
+}
+
 int add_address_book_contact(const char *json_body)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(REQ_POST, ADDRESS_BOOK_HOST, props, json_body, NULL);
+    return request_v4_contact(REQ_POST, NULL, json_body);
 }
 
 int add_address_book_contact_for_member_v4(int64_t member_id, const char *json_body)
@@ -7608,20 +7669,29 @@ int add_address_book_contact_for_member_v4(int64_t member_id, const char *json_b
 
 int get_address_book_by_text(const char *text, const struct Limit* pLimit)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "limit", json_object_new_int(pLimit->limit));
-    json_object_object_add(props, "offset", json_object_new_int(pLimit->offset));
-    json_object_object_add(props, "query", json_object_new_string(text));
-    return request(REQ_GET, ADDRESS_BOOK_HOST, props, NULL, NULL);
+    if (!text)
+        return ERR_PARAM;
+    char *url = url_with_api_key(CONTACTS_V4_URL, NULL, "?");
+    char *escaped = escape_v4_contact_filter(text);
+    char *query = NULL;
+    if (url && escaped) {
+        if (pLimit)
+            query = curl_maprintf("%s&limit=%d&offset=%d&query=%s", url, pLimit->limit, pLimit->offset, escaped);
+        else
+            query = curl_maprintf("%s&query=%s", url, escaped);
+    }
+    curl_free(escaped);
+    curl_free(url);
+    if (!query)
+        return ERR_CURL;
+    int result = transfer_request(REQ_GET, query, NULL, NULL, NULL, LEGACY_JSON);
+    curl_free(query);
+    return result;
 }
 
 int get_address_book_contacts(const char *id)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "address_id", json_object_new_string(id));
-    return request(REQ_GET, ADDRESS_BOOK_HOST, props, NULL, NULL);
+    return !id ? ERR_PARAM : request_v4_contact(REQ_GET, id, NULL);
 }
 
 int get_all_address_book_contacts(const struct Limit *pLimit)
@@ -7754,10 +7824,19 @@ int get_address_book_locations_v4(const struct AddressBookLocationQuery *query)
 
 int update_address_book_contact(const char *id, const char *json_body)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "address_id", json_object_new_string(id));
-    return request(REQ_PUT, ADDRESS_BOOK_HOST, props, json_body, NULL);
+    if (id)
+        return request_v4_contact(REQ_PUT, id, json_body);
+    json_object *contact = NULL, *identifier = NULL;
+    int result = parse_object_body(json_body, &contact);
+    if (result)
+        return result;
+    bool valid = json_object_object_get_ex(contact, "address_id", &identifier) &&
+                 ((json_object_is_type(identifier, json_type_int) && json_object_get_int64(identifier) > 0) ||
+                  (json_object_is_type(identifier, json_type_string) && json_object_get_string_len(identifier) > 0));
+    json_object_put(contact);
+    if (!valid || !*m_key)
+        return ERR_PARAM;
+    return request_with_api_key_format(REQ_PUT, CONTACTS_V4_URL, NULL, "?", json_body, STRICT_2XX_JSON);
 }
 
 int remove_address_book_contacts_v4(json_object *address_ids)
@@ -7789,8 +7868,5 @@ int remove_address_book_contacts_v4(json_object *address_ids)
 
 int remove_address_book_contact(const char *id)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "address_id", json_object_new_string(id));
-    return request(REQ_DELETE, ADDRESS_BOOK_HOST, props, NULL, NULL);
+    return !id ? ERR_PARAM : request_v4_contact(REQ_DELETE, id, NULL);
 }
