@@ -1228,13 +1228,10 @@ int remove_avoidance_zone(const char* id);
 */
 int add_order(json_object*);
 
-/** \brief Add order to route
- * \param id
- * \param JSON data
- * \param redirect
-* \return \c 0 if the response was successfully received, \c error code if an error occurred.
-*/
-int add_order_to_route(const char*, json_object*,int);
+/** Add orders to an existing route. Pass the route ID and a borrowed JSON body
+ * with an addresses array containing the order IDs. The redirect argument is
+ * sent in the query. Read the returned route with getJSONResponse(). */
+int add_order_to_route(const char *id, json_object *data, int redirect);
 
 /** \brief Get order
  * \param id

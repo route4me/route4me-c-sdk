@@ -76,6 +76,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set_tests_properties(VehicleProfilesRequestTest PROPERTIES LABELS offline)
         target_link_options(TerritoryCoverageTest PRIVATE "LINKER:--wrap=curl_slist_free_all,--wrap=curl_easy_getinfo")
         target_link_options(OrderCustomFieldsTest PRIVATE "LINKER:--wrap=curl_slist_free_all")
+        target_sources(OrderReadsTest PRIVATE ../examples/OrderBatch.c)
+        target_link_options(OrderReadsTest PRIVATE "LINKER:--wrap=main,--wrap=curl_easy_getinfo")
         add_executable(NoteRequestTest NoteRequestTest.c)
         target_link_libraries(NoteRequestTest PRIVATE route4me CURL::libcurl)
         target_link_options(NoteRequestTest PRIVATE
