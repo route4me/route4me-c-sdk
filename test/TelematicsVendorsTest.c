@@ -419,6 +419,26 @@ int main(int argc, char **argv)
 #ifdef VENDOR_COUNTERS
     init(key, 1);
     CHECK(check_connection_detail() == 0);
+    const char registration_url[] = "https://production-api-telematics.route4me.com/api";
+    const char *vendor_query[] = {"api_key=offline", "member_id=4294967297", "is_virtual=true"};
+    const char registered[] = "{\"id\":4294967297,\"api_token\":\"fixture\",\"extra\":null}";
+    expect_gateway_fields(registration_url, vendor_query, COUNT(vendor_query), registered, 201);
+    require_quiet = 1;
+    CHECK(register_telematics_vendor_account(INT64_C(4294967297), 1) == 0 && received(json_type_object));
+    vendor_query[2] = "is_virtual=false";
+    expect_gateway_fields(registration_url, vendor_query, COUNT(vendor_query), registered, 200);
+    require_quiet = 1;
+    CHECK(register_telematics_vendor_account(INT64_C(4294967297), 0) == 0 && received(json_type_object));
+    expect_gateway_fields(registration_url, vendor_query, COUNT(vendor_query), "{\"id\":7}", 200);
+    require_quiet = 1;
+    CHECK(register_telematics_vendor_account(INT64_C(4294967297), 0) == ERR_JSON && matched_request() &&
+          !getJSONResponse() && !getRawResponse());
+    expect_gateway_fields(registration_url, vendor_query, COUNT(vendor_query), "{\"error\":\"declined\"}", 403);
+    require_quiet = 1;
+    CHECK(register_telematics_vendor_account(INT64_C(4294967297), 0) == ERR_CURL_RESP && matched_request());
+    expect(NULL, NULL, 0, NULL, 0);
+    CHECK(register_telematics_vendor_account(0, 1) == ERR_PARAM &&
+          register_telematics_vendor_account(9, 2) == ERR_PARAM && !transfers);
     cleanUp();
 #endif
     init(key, 0);

@@ -74,26 +74,29 @@ int main(int argc, char **argv)
     if (argc == 3 && *argv[2] && (!strcmp(argv[1], "vehicle-info") || !strcmp(argv[1], "vehicle-track")))
         return gateway_command(argv[1], argv[2]);
     int registration = argc == 3 && !strcmp(argv[1], "register-member");
+    int vendor_registration = argc == 4 && !strcmp(argv[1], "register-vendor") &&
+                              (!strcmp(argv[3], "virtual") || !strcmp(argv[3], "standard"));
     int create = argc == 2 && !strcmp(argv[1], "create");
     int update = argc == 2 && !strcmp(argv[1], "update");
     int remove = argc == 2 && !strcmp(argv[1], "delete");
     int list = argc == 2 && !strcmp(argv[1], "list-v5");
     int sync = argc == 2 && !strcmp(argv[1], "sync-pending");
-    if (!(registration || create || update || remove || list || sync)) {
+    if (!(registration || vendor_registration || create || update || remove || list || sync)) {
         fputs("TelematicsGateway register-member MEMBER_ID | create | update | delete | list-v5 | sync-pending\n"
+              "                 register-vendor MEMBER_ID virtual|standard\n"
               "                 accounts | connection | connection-vendor | errors | vehicles | vehicle-locations | resync-vehicles\n"
               "                 info-vehicles | vehicle-info VEHICLE_ID | vehicle-track VEHICLE_ID\n", stderr);
         return EXIT_FAILURE;
     }
 
     char empty_key[] = "";
-    int needs_key = registration || list || sync;
+    int needs_key = registration || vendor_registration || list || sync;
     char *key = needs_key ? getenv("ROUTE4ME_API_KEY") : empty_key;
     const char *api_token = getenv("ROUTE4ME_API_TOKEN");
     const char *connection_token = getenv("ROUTE4ME_CONNECTION_TOKEN");
     const char *body = getenv(sync ? "ROUTE4ME_VEHICLE_JSON" : "ROUTE4ME_CONNECTION_JSON");
     int64_t member_id = 0;
-    if (registration) {
+    if (registration || vendor_registration) {
         char *end;
         errno = 0;
         intmax_t parsed = strtoimax(argv[2], &end, 10);
@@ -131,6 +134,8 @@ int main(int argc, char **argv)
     int status;
     if (registration)
         status = register_telematics_member(member_id);
+    else if (vendor_registration)
+        status = register_telematics_vendor_account(member_id, !strcmp(argv[3], "virtual"));
     else if (list)
         status = list_telematics_connections_v5(1, 10, connection_token);
     else if (sync)

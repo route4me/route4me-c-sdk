@@ -175,6 +175,16 @@ within one process. The example prints only the operation outcome. SDK
 callers can access sensitive response fields through the response getters
 until the next request or cleanup. [Published OA session requests](https://github.com/route4me/route4me-curl/tree/c96af7da7f3fbd11b71b84e172c10e32401d619c/Linux/Route4Me%20OA/Login%20and%20Logout)
 
+### List or create OA API keys
+
+Run `examples/OaApiKeys list token [OFFSET LIMIT]` to read one page, or
+`examples/OaApiKeys create token USER_ID` to issue a key. Supply
+`ROUTE4ME_OA_SESSION_TOKEN` from your credential manager in the process
+environment. Use `key` as the authentication argument to select the
+`ROUTE4ME_API_KEY` query profile. The example prints a count or outcome.
+The SDK response getters expose the full result, including private key fields.
+[Header authentication examples](https://github.com/route4me/route4me-curl/tree/c96af7da7f3fbd11b71b84e172c10e32401d619c/Linux/Route4Me%20OA/API%20Keys) · [Query authentication examples](https://github.com/route4me/route4me-curl/tree/c96af7da7f3fbd11b71b84e172c10e32401d619c/Windows/Route4Me%20OA/API%20Keys)
+
 ### Read OA member devices, tracks and stops
 
 With `ROUTE4ME_API_KEY` set, run these commands from the build directory.
@@ -200,6 +210,10 @@ Set `ROUTE4ME_API_KEY` in the environment. The upload streams a local file and s
 ./build/examples/AccountForms upload routes.xlsx "xlsx file"
 ./build/examples/AccountForms geofence circle 30 21
 ```
+
+### Read a page of account activities
+
+Set `ROUTE4ME_API_KEY` in the environment and run `./build/examples/ActivityFeedReads account-v5 0 40` to read the first 40 account activities from the V5 feed. Pass the next offset to read another page. The command prints the number returned. The SDK response retains the activity rows, nested member data and total.
 
 ### Read device location history
 

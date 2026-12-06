@@ -15,7 +15,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_libraries(SdkRequestBenchmark PRIVATE route4me CURL::libcurl)
         target_link_options(SdkRequestBenchmark PRIVATE
             "LINKER:--wrap=curl_easy_reset,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_mime_name,--wrap=curl_mime_data")
-        foreach(name IN ITEMS OaAccountSessionTest AccountRegistrationTest AddressBookGroupRequests StreetRequestTest RequestBodyTest OptimizationRequestTest MimeRequestTest QueryArgumentTest TerritoryCoverageTest ActivityFeedReadsTest RouteSchedulesTest
+        foreach(name IN ITEMS OaApiKeysTest OaAccountSessionTest AccountRegistrationTest AddressBookGroupRequests StreetRequestTest RequestBodyTest OptimizationRequestTest MimeRequestTest QueryArgumentTest TerritoryCoverageTest ActivityFeedReadsTest RouteSchedulesTest
                               UserLocationsRequestTest OrderCustomFieldsTest OrderReadsTest OrderBearerOperationsTest RouteDataTableTest RouteDestinationAddressTest
                               BulkDeleteRoutesTest AddressBarcodesTest AddressBookJobsTest RouteAnalysisTest DriverReviewRequestsTest PodWorkflowsTest
                               RouteDestinationsV5Test)
@@ -155,6 +155,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(MimeRequestTest PRIVATE "LINKER:--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_mime_free")
         target_link_options(AccountRegistrationTest PRIVATE "LINKER:--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_easy_getinfo")
         target_link_options(OaAccountSessionTest PRIVATE "LINKER:--wrap=curl_easy_getinfo")
+        target_sources(OaApiKeysTest PRIVATE ../examples/OaApiKeys.c)
+        target_link_options(OaApiKeysTest PRIVATE "LINKER:--wrap=main,--wrap=curl_easy_getinfo")
         target_sources(AddressBookGroupRequests PRIVATE ../examples/AddressBookReads.c)
         target_link_options(AddressBookGroupRequests PRIVATE "LINKER:--wrap=main,--wrap=curl_easy_getinfo")
         target_sources(RouteDestinationAddressTest PRIVATE ../examples/RouteDestinationAddress.c)
@@ -171,6 +173,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "LINKER:--wrap=main,--wrap=curl_easy_reset,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo,--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_mime_filedata,--wrap=curl_mime_filename,--wrap=curl_mime_type")
         add_test(NAME AccountFormsTest COMMAND AccountFormsTest)
         set_tests_properties(AccountFormsTest PROPERTIES LABELS offline)
+        target_sources(ActivityFeedReadsTest PRIVATE ../examples/ActivityFeedReads.c)
+        target_link_options(ActivityFeedReadsTest PRIVATE "LINKER:--wrap=main,--wrap=curl_easy_getinfo")
         target_link_options(RouteAnalysisTest PRIVATE "LINKER:--wrap=curl_easy_getinfo")
         target_sources(UserLocationsRequestTest PRIVATE ../examples/RouteDeviceHistory.c)
         add_library(LocationLookupExampleEntry OBJECT ../examples/LocationLookup.c)

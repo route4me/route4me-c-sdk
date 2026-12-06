@@ -922,6 +922,10 @@ int log_custom_activity(const char *route_id, const char *activity_type,
 */
 int get_activity_by_type(const char* type);
 
+/** Read one V5 account activity page with nonnegative offset and limit. The getters retain
+ * the JSON results, total and additional fields. A non-null errors member returns ERR_API. */
+int get_account_activities_v5(int64_t offset, int64_t limit);
+
 /** Read a page of the V4 activity feed. Both limit and offset must be
  * nonnegative. Access the result using getJSONResponse() or getRawResponse().
  */
@@ -1723,6 +1727,19 @@ int login_oa_user(const char *email, const char *password);
  * login if available. The service acknowledges logout with a status string. */
 int logout_oa_user(void);
 
+/** Linux examples authenticate with a session token in x-auth-token. Windows
+ * examples use the configured API key in the query. Select one profile. */
+enum OaApiKeyAuth { OA_API_KEY_SESSION_TOKEN, OA_API_KEY_QUERY };
+
+/** List a page of OA API keys. Supply session_token for the header profile,
+ * or NULL for the configured query key. NULL pagination fields are omitted.
+ * The full response includes a data array containing private key material. */
+int list_oa_api_keys(enum OaApiKeyAuth auth, const char *session_token, const int64_t *offset, const int64_t *limit);
+
+/** Create an OA API key from the supplied JSON object, which may include a
+ * string user_id. The full data object contains the generated key material. */
+int create_oa_api_key(enum OaApiKeyAuth auth, const char *session_token, const char *json_body);
+
 /** List all OA member devices, or pass a member ID for a single member's
  * devices. The full JSON reply contains a data array and can include metadata. */
 int list_oa_member_devices(const char *member_id);
@@ -1933,6 +1950,11 @@ int list_telematics_connections_v5(int page, int per_page, const char *connectio
 
 /** Register a V4 telematics member by positive ID with the configured API key. */
 int register_telematics_member(int64_t member_id);
+
+/** Register a vendor account on the telematics gateway using the configured
+ * SDK key. member_id must be positive; is_virtual is explicitly 0 or 1.
+ * The complete response carries the new gateway credential. */
+int register_telematics_vendor_account(int64_t member_id, int is_virtual);
 
 /** Create a V4 gateway connection with its API token and caller-supplied JSON body. */
 int create_telematics_connection(const char *api_token, const char *json_body);
