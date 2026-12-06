@@ -5354,6 +5354,30 @@ int get_oa_analysis_monitoring(int start, int length, int64_t ts_from, int64_t t
     return oa_analysis_get(url, NULL, NULL);
 }
 
+int detect_oa_stops(const char *json_body)
+{
+    if (!*m_key)
+        return ERR_PARAM;
+    json_object *request = NULL;
+    int result = parse_object_body(json_body, &request);
+    if (result)
+        return result;
+    json_object_put(request);
+    char *url = url_with_api_key("https://oa.route4me.com/api/v1/stops/detect", NULL, "?");
+    result = request_json_url(REQ_POST, url, json_body, STRICT_2XX_JSON, true);
+    curl_free(url);
+    if (result)
+        return result;
+    json_object *stops = NULL;
+    if (json_object_object_get_ex(getJSONResponse(), "stops", &stops) && json_object_is_type(stops, json_type_array))
+        return 0;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected a stop detection object containing a stops array";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
 #define OA_AUDIT_MEMBERS_URL "https://oa.route4me.com/api/v1/audit/members/"
 
 static int oa_detected_routes(int64_t member_id, const char *route_id, int64_t from, int64_t to)

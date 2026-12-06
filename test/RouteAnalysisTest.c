@@ -164,6 +164,44 @@ static void expect_report_settings(const char *endpoint, const char *verb, const
     expected_body = payload;
 }
 
+static void expect_stop_detection(const char *request, const char *response, long code)
+{
+    expect("https://oa.route4me.com/api/v1/stops/detect", KEY, JSON_ACCEPT, response, strlen(response), code);
+    expected_method = "POST";
+    expected_body = request;
+}
+
+static int check_stop_detection(void)
+{
+    int result = 0;
+    const char request[] = "{ \"vehicle_median_int\":30, \"max_distance\":50, \"extension\":false,"
+                           "\"trace\":[[41.0,-73.0,1700000000,0],[41.0,-73.0,1700000300,0]] }\n";
+    const char response[] = "{\"stops\":[{\"index\":0,\"point\":[41.0,-73.0],\"timestamp\":1700000000,"
+                            "\"timestamp_next\":1700000300,\"stop_duration\":300,\"label\":\"yard\"}],\"version\":1}";
+    expect_stop_detection(request, response, 200);
+    CHECK(detect_oa_stops(request) == 0 && matched() && !strcmp(getRawResponse(), response));
+    json_object *stops = NULL, *field = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "stops", &stops) && json_object_array_length(stops) == 1);
+    json_object *stop = json_object_array_get_idx(stops, 0);
+    CHECK(json_object_object_get_ex(stop, "stop_duration", &field) && json_object_get_int(field) == 300 &&
+          json_object_object_get_ex(stop, "label", &field) && json_object_object_get_ex(getJSONResponse(), "version", &field));
+
+    const char *bad[] = {"{}", "{\"stops\":{}}", "[]", "null", "{\"stops\":[]} tail", ""};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+        expect_stop_detection(request, bad[i], 200);
+        CHECK(detect_oa_stops(request) == ERR_JSON && matched() && !getJSONResponse() && !strcmp(getRawResponse(), bad[i]));
+    }
+    expect_stop_detection(request, response, 403);
+    CHECK(detect_oa_stops(request) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_stop_detection(request, "{\"stops\":[]}", 200);
+    CHECK(detect_oa_stops(request) == 0 && matched() && !getErrorCode());
+    expect(NULL, NULL, NULL, NULL, 0, 0);
+    CHECK(detect_oa_stops(NULL) == ERR_PARAM && detect_oa_stops("[]") == ERR_PARAM &&
+          detect_oa_stops("{} trailing") == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 static int check_report_settings(void)
 {
     int result = 0;
@@ -486,6 +524,7 @@ int main(void)
     CHECK(get_oa_report_settings("u") == ERR_PARAM && delete_oa_report_settings("u") == ERR_PARAM &&
           create_oa_report_settings("{\"user_id\":\"u\",\"settings\":{}}") == ERR_PARAM && !transfers);
     CHECK(get_oa_route_data_proxy(OA_ROUTE_DATA_PLANNED, "p") == ERR_PARAM && !transfers);
+    CHECK(detect_oa_stops("{}") == ERR_PARAM && !transfers);
     expect_depot_read(DEPOT_DOCS, NULL, "{\"swagger\":\"2.0\",\"paths\":{}}", 200);
     CHECK(get_depot_docs() == 0 && matched());
     cleanUp();
@@ -493,6 +532,7 @@ int main(void)
     CHECK(check_route_data_proxy() == 0);
     CHECK(check_grouped_statistics() == 0);
     CHECK(check_report_settings() == 0);
+    CHECK(check_stop_detection() == 0);
     CHECK(check_depot_api() == 0);
     CHECK(check_route_export() == 0);
 

@@ -1676,6 +1676,12 @@ int get_oa_analysis_monitoring(int start, int length, int64_t ts_from, int64_t t
 int download_oa_analysis_report(int64_t member_id, int64_t from_ts, int64_t trim_ts, size_t *size);
 int download_oa_routes_comparison_report(const char *analyzed_route_id, size_t *size);
 
+/** Detect vehicle stops through Optimization Analytics. Supply a complete JSON
+ * object; the SDK sends the original bytes, including the ordered trace.
+ * On a successful HTTP response, the getters expose the full object with its
+ * stops array, which may be empty. The input remains caller-owned. */
+int detect_oa_stops(const char *json_body);
+
 /** Read the detected routes for a member, or the entries for one internal route
  * ID. The OA response is a JSON object with a data array. member_id must be
  * positive and the timestamp range must be ordered, nonnegative Unix seconds.
