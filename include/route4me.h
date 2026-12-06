@@ -1564,8 +1564,9 @@ int get_vehicle_profile_by_license_plate_v5(const char *license_plate);
 /** Submit a V5 bulk vehicle action. A supplied array must contain one or more
  * nonempty string IDs. The request borrows the array and preserves its order.
  * Activate, deactivate and restore accept NULL to submit an unfiltered action.
- * Delete requires explicit IDs. The response getters expose the acceptance
- * reply from the service. Completion of the action is asynchronous.
+ * Delete requires explicit IDs. An empty HTTP 202 acknowledges submission.
+ * A non-2xx response returns ERR_CURL_RESP and leaves the raw reply available.
+ * Completion of the action is asynchronous.
  */
 int bulk_activate_vehicles_v5(const json_object *vehicle_ids);
 int bulk_deactivate_vehicles_v5(const json_object *vehicle_ids);
