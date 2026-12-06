@@ -1920,6 +1920,91 @@ done:
     return result;
 }
 
+enum route_custom_data_reply { ROUTE_CUSTOM_DATA_MAP, ROUTE_CUSTOM_DATA_BULK, ROUTE_CUSTOM_DATA_KEYS };
+
+static bool is_route_custom_data_map(json_object *map)
+{
+    if (!json_object_is_type(map, json_type_object))
+        return false;
+    json_object_object_foreach(map, key, value) {
+        (void)key;
+        if (!json_object_is_type(value, json_type_string))
+            return false;
+    }
+    return true;
+}
+
+static bool valid_route_custom_data_reply(json_object *reply, enum route_custom_data_reply expected)
+{
+    if (expected == ROUTE_CUSTOM_DATA_KEYS)
+        return json_array_contains_only(reply, json_type_string);
+    if (expected == ROUTE_CUSTOM_DATA_MAP)
+        return is_route_custom_data_map(reply);
+    json_object *routes = NULL;
+    if (!json_object_object_get_ex(reply, "data", &routes) || !json_object_is_type(routes, json_type_object))
+        return false;
+    json_object_object_foreach(routes, id, fields) {
+        (void)id;
+        if (!is_route_custom_data_map(fields))
+            return false;
+    }
+    return true;
+}
+
+static int route_custom_data_request(enum ReqType method, const char *url, const char *body,
+                                     enum route_custom_data_reply expected)
+{
+    int result = bearer_request_format(method, url, body, true, STRICT_2XX_JSON);
+    if (result || valid_route_custom_data_reply(getJSONResponse(), expected))
+        return result;
+    const char *message = "Unexpected route custom data response";
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    setCurrentResponse(ERR_JSON, message, strlen(message));
+    return ERR_JSON;
+}
+
+int get_route_custom_data_v5(const char *route_id)
+{
+    if (!route_id || strlen(route_id) != 32 || strspn(route_id, "0123456789abcdefABCDEF") != 32)
+        return ERR_PARAM;
+    char url[sizeof(ROUTES_V5_URL "//custom-data") + 32];
+    snprintf(url, sizeof(url), ROUTES_V5_URL "/%s/custom-data", route_id);
+    return route_custom_data_request(REQ_GET, url, NULL, ROUTE_CUSTOM_DATA_MAP);
+}
+
+int get_bulk_route_custom_data_v5(const char *const *route_ids, size_t count)
+{
+    if (!route_ids || !count)
+        return ERR_PARAM;
+    json_object *body = json_object_new_object();
+    if (!body)
+        return ERR_CURL;
+    int result = ERR_CURL;
+    json_object *ids = json_object_new_array();
+    if (!add_json_member(body, "route_ids", ids))
+        goto done;
+    for (size_t i = 0; i < count; ++i) {
+        if (!route_ids[i]) {
+            result = ERR_PARAM;
+            goto done;
+        }
+        if (!append_json_item(ids, json_object_new_string(route_ids[i])))
+            goto done;
+    }
+    const char *payload = json_object_to_json_string_ext(body, JSON_C_TO_STRING_PLAIN);
+    if (payload)
+        result = route_custom_data_request(REQ_POST, ROUTES_V5_URL "/custom-data/bulk", payload, ROUTE_CUSTOM_DATA_BULK);
+done:
+    json_object_put(body);
+    return result;
+}
+
+int list_route_custom_data_keys_v5(void)
+{
+    return route_custom_data_request(REQ_GET, ROUTES_V5_URL "/custom-data/keys", NULL, ROUTE_CUSTOM_DATA_KEYS);
+}
+
 static const char CUSTOM_NOTE_TYPE_URL[] = "https://wh.route4me.com/modules/api/v5.0/custom-note-type";
 static const char CUSTOM_NOTE_TYPES_V4_URL[] = "https://api.route4me.com/api.v4/note_custom_types.php";
 
