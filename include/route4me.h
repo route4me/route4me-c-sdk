@@ -491,6 +491,13 @@ int get_route_destination_sequence_v5(const char *json_body);
  */
 int update_route_destination_address(const char *route_id, int64_t destination_id, const char *json_body);
 
+/** Update a V4 address using a caller-owned JSON object and the configured API key.
+ * The SDK sends every supplied field, including empty strings, zero and false.
+ * A nonempty string route_id and a finite numeric route_destination_id are also
+ * sent in the URL when present. Both identifiers are optional. On HTTP 200,
+ * inspect the complete address object or JSON null with the response getters. */
+int update_route_address_v4(json_object *address);
+
 /** Remove one destination from an optimization using the V4 API host. */
 int remove_optimization_destination_v4(const char *optimization_id, int64_t destination_id);
 

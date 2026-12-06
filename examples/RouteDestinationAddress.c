@@ -33,14 +33,16 @@ int main(int argc, char **argv)
     int detected_departure = argc == 5 && !strcmp(argv[1], "detect-departure");
     int remove = argc == 4 && !strcmp(argv[1], "remove-from-optimization");
     int remove_from_route = argc == 4 && !strcmp(argv[1], "remove-from-route");
+    int update_address = argc == 3 && !strcmp(argv[1], "update-address-v4");
     int move = (argc == 4 || argc == 5) && !strcmp(argv[1], "move");
     int resequence = (argc == 4 || argc == 5) && !strcmp(argv[1], "resequence");
-    if (!(remove || remove_from_route || move || resequence || v4_visited || v4_departed || member_departure || member_visit ||
+    if (!(remove || remove_from_route || update_address || move || resequence || v4_visited || v4_departed || member_departure || member_visit ||
           detected_visit || detected_departure ||
           (argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")) ||
           ((set_visited || set_departed) && (argc == 5 || argc == 6)))) {
         fputs("Usage: RouteDestinationAddress get ROUTE_ID DESTINATION_ID\n"
               "       RouteDestinationAddress update ROUTE_ID DESTINATION_ID JSON\n"
+              "       RouteDestinationAddress update-address-v4 ADDRESS_JSON\n"
               "       RouteDestinationAddress remove-from-optimization OPTIMIZATION_ID DESTINATION_ID\n"
               "       RouteDestinationAddress remove-from-route ROUTE_ID DESTINATION_ID\n"
               "       RouteDestinationAddress move TO_ROUTE_ID DESTINATION_ID [AFTER_DESTINATION_ID]\n"
@@ -52,7 +54,8 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     int64_t id, member, after;
-    if ((!resequence && !remove_from_route && !positive_id(argv[3], &id)) || (resequence && argc == 5 && !positive_id(argv[4], &id)) ||
+    if ((!resequence && !remove_from_route && !update_address && !positive_id(argv[3], &id)) ||
+        (resequence && argc == 5 && !positive_id(argv[4], &id)) ||
         (argc == 6 && !positive_id(argv[5], &member)) || (move && argc == 5 && !positive_id(argv[4], &after))) {
         fputs("Destination and member IDs must be positive 64-bit integers.\n", stderr);
         return EXIT_FAILURE;
@@ -70,6 +73,18 @@ int main(int argc, char **argv)
         result = remove_optimization_destination_v4(argv[2], id);
     else if (remove_from_route)
         result = remove_address_from_route(argv[2], argv[3]);
+    else if (update_address) {
+        struct json_tokener *tok = json_tokener_new();
+        result = ERR_CURL;
+        if (tok) {
+            json_tokener_set_flags(tok, JSON_TOKENER_STRICT);
+            json_object *address = json_tokener_parse_ex(tok, argv[2], -1);
+            result = json_tokener_get_error(tok) == json_tokener_success &&
+                     json_tokener_get_parse_end(tok) == strlen(argv[2]) ? update_route_address_v4(address) : ERR_PARAM;
+            json_object_put(address);
+            json_tokener_free(tok);
+        }
+    }
     else if (move)
         result = move_route_destination(argv[2], id, argc == 5 ? &after : NULL);
     else if (resequence)
