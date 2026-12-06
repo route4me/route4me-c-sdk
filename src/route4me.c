@@ -2040,7 +2040,9 @@ int get_bulk_route_custom_data_v5(const char *const *route_ids, size_t count)
     if (!body)
         return ERR_CURL;
     int result = ERR_CURL;
-    json_object *ids = json_object_new_array();
+    /* Size common batches once and bound the reservation before validating the IDs. */
+    int initial_capacity = count > 4096 ? 4096 : (int)count;
+    json_object *ids = json_object_new_array_ext(initial_capacity);
     if (!add_json_member(body, "route_ids", ids))
         goto done;
     for (size_t i = 0; i < count; ++i) {

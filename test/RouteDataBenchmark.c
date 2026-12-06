@@ -8,7 +8,8 @@
 #include <string.h>
 #include <time.h>
 
-#define MAX_ITEMS 4096
+#define LARGE_BATCH 4096
+#define MAX_ITEMS (LARGE_BATCH + 1)
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define BASE "https://wh.route4me.com/modules/api/v5.0"
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "%s: route data check at %d: %s\n", \
@@ -24,11 +25,12 @@ struct workload {
 };
 static const struct workload workloads[] = {
     {"bulk-0", BULK, 0, VALID}, {"bulk-1", BULK, 1, VALID}, {"bulk-16", BULK, 16, VALID},
-    {"bulk-256", BULK, 256, VALID}, {"bulk-4096", BULK, MAX_ITEMS, VALID}, {"bulk-null-id", BULK, 16, NULL_ID},
-    {"list-0", LIST, 0, VALID}, {"list-1", LIST, 1, VALID}, {"list-4096", LIST, MAX_ITEMS, VALID},
+    {"bulk-256", BULK, 256, VALID}, {"bulk-4096", BULK, LARGE_BATCH, VALID}, {"bulk-4097", BULK, MAX_ITEMS, VALID},
+    {"bulk-null-id", BULK, 16, NULL_ID},
+    {"list-0", LIST, 0, VALID}, {"list-1", LIST, 1, VALID}, {"list-4096", LIST, LARGE_BATCH, VALID},
     {"sequence-0", SEQUENCE, 0, VALID}, {"sequence-1", SEQUENCE, 1, VALID},
-    {"sequence-4096", SEQUENCE, MAX_ITEMS, VALID}, {"sequence-bad-first", SEQUENCE, MAX_ITEMS, FIRST},
-    {"sequence-bad-middle", SEQUENCE, MAX_ITEMS, MIDDLE}, {"sequence-bad-last", SEQUENCE, MAX_ITEMS, LAST},
+    {"sequence-4096", SEQUENCE, LARGE_BATCH, VALID}, {"sequence-bad-first", SEQUENCE, LARGE_BATCH, FIRST},
+    {"sequence-bad-middle", SEQUENCE, LARGE_BATCH, MIDDLE}, {"sequence-bad-last", SEQUENCE, LARGE_BATCH, LAST},
     {"list-malformed", LIST, 1, MALFORMED}, {"list-wrong-outer", LIST, 1, WRONG_OUTER},
     {"sequence-bad-input", SEQUENCE, 0, BAD_INPUT}
 };
@@ -346,7 +348,7 @@ static void run_workload(const struct workload *w, int time_calls)
     verify(call());
     if (time_calls) {
         checking = 0;
-        size_t iterations = w->items >= MAX_ITEMS ? 8 : (w->items >= 256 ? 32 : 128);
+        size_t iterations = w->items >= LARGE_BATCH ? 8 : (w->items >= 256 ? 32 : 128);
         uint64_t elapsed = 0;
         for (size_t i = 0; i < iterations; ++i) {
             uint64_t start = cpu_ns();
