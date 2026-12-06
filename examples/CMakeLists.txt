@@ -184,6 +184,9 @@ TARGET_LINK_LIBRARIES(AuthHistoryConfig route4me)
 ADD_EXECUTABLE(AssetTracking AssetTracking.c)
 TARGET_LINK_LIBRARIES(AssetTracking route4me)
 
+ADD_EXECUTABLE(DeviceLocationHistory DeviceLocationHistory.c)
+TARGET_LINK_LIBRARIES(DeviceLocationHistory route4me)
+
 ADD_EXECUTABLE(RouteDeviceHistory RouteDeviceHistory.c)
 TARGET_LINK_LIBRARIES(RouteDeviceHistory route4me)
 
