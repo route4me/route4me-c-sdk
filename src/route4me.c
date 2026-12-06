@@ -2258,6 +2258,151 @@ int bulk_create_route_notes_v5(const char *json_body)
     return bearer_note_request(REQ_POST, ROUTE_NOTES_V5_URL "/bulk-create", json_body, NOTE_STATUS);
 }
 
+#define ROUTE_DESTINATIONS_V5_URL "https://wh.route4me.com/modules/api/v5.0/route-destinations"
+
+enum destination_reply {
+    DESTINATION_RECORD, DESTINATION_COLUMNS, DESTINATION_COLUMN_ORDER,
+    DESTINATION_FIELDS, DESTINATION_ITEMS, DESTINATION_SEQUENCE
+};
+
+static bool optional_destination_array(json_object *object, const char *name, enum json_type item_type)
+{
+    json_object *array = NULL;
+    return !json_object_object_get_ex(object, name, &array) || json_array_contains_only(array, item_type);
+}
+
+static bool valid_destination_reply(json_object *object, enum destination_reply expected)
+{
+    if (!json_object_is_type(object, json_type_object))
+        return false;
+    switch (expected) {
+        case DESTINATION_RECORD:
+            return true;
+        case DESTINATION_COLUMNS:
+            return optional_destination_array(object, "categories", json_type_object) &&
+                   optional_destination_array(object, "order", json_type_string) &&
+                   optional_destination_array(object, "default_order", json_type_string);
+        case DESTINATION_COLUMN_ORDER:
+            return optional_destination_array(object, "order", json_type_string);
+        case DESTINATION_FIELDS:
+            return optional_destination_array(object, "fields", json_type_object);
+        case DESTINATION_ITEMS:
+            return optional_destination_array(object, "items", json_type_object);
+        case DESTINATION_SEQUENCE:
+            return optional_destination_array(object, "optimized_sequence", json_type_int);
+    }
+    return false;
+}
+
+static int route_destination_v5_request(enum ReqType method, const char *url, const char *body,
+                                        enum destination_reply expected)
+{
+    int result = bearer_request_format(method, url, body, true, STRICT_2XX_JSON);
+    if (result || valid_destination_reply(getJSONResponse(), expected))
+        return result;
+    const char *message = "Unexpected V5 route destination response";
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    setCurrentResponse(ERR_JSON, message, strlen(message));
+    return ERR_JSON;
+}
+
+static int read_destination_argument(const char *prefix, const char *value, bool path_segment,
+                                     enum destination_reply expected)
+{
+    if (path_segment ? !valid_path_id(value) : str_empty(value))
+        return ERR_PARAM;
+    char *encoded = curl_easy_escape(curl, value, 0);
+    if (!encoded)
+        return ERR_CURL;
+    char *url = curl_maprintf("%s%s", prefix, encoded);
+    curl_free(encoded);
+    if (!url)
+        return ERR_CURL;
+    int result = route_destination_v5_request(REQ_GET, url, NULL, expected);
+    curl_free(url);
+    return result;
+}
+
+int get_route_destination_columns_v5(const char *columns_configurator_key)
+{
+    return read_destination_argument(ROUTE_DESTINATIONS_V5_URL "/columns?columns_configurator_key=",
+                                     columns_configurator_key, false, DESTINATION_COLUMNS);
+}
+
+int update_route_destination_columns_v5(const char *json_body)
+{
+    json_object *object;
+    int result = parse_object_body(json_body, &object);
+    if (result)
+        return result;
+    json_object *key = NULL;
+    bool valid = (!json_object_object_get_ex(object, "columns_configurator_key", &key) ||
+                  json_object_is_type(key, json_type_string)) &&
+                 optional_destination_array(object, "order", json_type_string);
+    json_object_put(object);
+    if (!valid)
+        return ERR_PARAM;
+    return route_destination_v5_request(REQ_PUT, ROUTE_DESTINATIONS_V5_URL "/columns", json_body, DESTINATION_COLUMN_ORDER);
+}
+
+int get_route_destination_fields_v5(void)
+{
+    return route_destination_v5_request(REQ_GET, ROUTE_DESTINATIONS_V5_URL "/list/fields", NULL, DESTINATION_FIELDS);
+}
+
+int get_route_destination_v5(const char *id)
+{
+    return read_destination_argument(ROUTE_DESTINATIONS_V5_URL "/", id, true, DESTINATION_RECORD);
+}
+
+int get_route_destination_by_label_v5(const char *label_code)
+{
+    return read_destination_argument(ROUTE_DESTINATIONS_V5_URL "/sorting?label_code=", label_code, false, DESTINATION_RECORD);
+}
+
+int get_route_destinations_by_order_v5(const char *order_uuid)
+{
+    return read_destination_argument(ROUTE_DESTINATIONS_V5_URL "/order/", order_uuid, true, DESTINATION_ITEMS);
+}
+
+int list_route_destinations_v5(const char *json_body)
+{
+    int result = validate_object_body(json_body, NULL);
+    if (result)
+        return result;
+    return route_destination_v5_request(REQ_POST, ROUTE_DESTINATIONS_V5_URL "/list", json_body, DESTINATION_ITEMS);
+}
+
+static bool has_coordinate_number(json_object *coordinate, const char *name)
+{
+    json_object *value = NULL;
+    return json_object_object_get_ex(coordinate, name, &value) &&
+           (json_object_is_type(value, json_type_double) || json_object_is_type(value, json_type_int));
+}
+
+int get_route_destination_sequence_v5(const char *json_body)
+{
+    json_object *object;
+    int result = parse_object_body(json_body, &object);
+    if (result)
+        return result;
+    json_object *coordinates = NULL;
+    bool valid = json_object_object_get_ex(object, "coordinates", &coordinates) &&
+                 json_object_is_type(coordinates, json_type_array) && json_object_array_length(coordinates) > 0;
+    if (valid) {
+        size_t count = json_object_array_length(coordinates);
+        for (size_t i = 0; i < count && valid; ++i) {
+            json_object *coordinate = json_object_array_get_idx(coordinates, i);
+            valid = has_coordinate_number(coordinate, "lat") && has_coordinate_number(coordinate, "lng");
+        }
+    }
+    json_object_put(object);
+    if (!valid)
+        return ERR_PARAM;
+    return route_destination_v5_request(REQ_POST, ROUTE_DESTINATIONS_V5_URL "/sequence", json_body, DESTINATION_SEQUENCE);
+}
+
 /* OPTIMIZATIONS */
 static json_object *optimization_query(const char *id)
 {
