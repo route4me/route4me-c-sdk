@@ -1,8 +1,11 @@
+#define _POSIX_C_SOURCE 200809L
 #include <curl/curl.h>
 #include <route4me.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define BASE "https://wh.route4me.com/modules/api/v5.0"
 #define KEY_PARAM "api_key=offline%2Bkey%2F"
@@ -21,6 +24,7 @@ static curl_write_callback writer;
 static void *writer_data;
 static int bearer, mismatch, transfers, releases;
 static int session_accept, session_content_type;
+static int legacy_member;
 static long config_status = 200;
 
 static void expect(const char *endpoint, const char *verb, const char *payload, int require_bearer,
@@ -38,6 +42,7 @@ static void expect(const char *endpoint, const char *verb, const char *payload, 
     writer_data = NULL;
     transfers = releases = mismatch = 0;
     session_accept = session_content_type = 0;
+    legacy_member = 0;
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -85,7 +90,9 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         !method || !expected_method || strcmp(method, expected_method)) mismatch = 1;
     if (expected_body ? !body || strcmp(body, expected_body) : body != NULL) mismatch = 1;
     const char *header = bearer ? BEARER : (expected_body ? "Content-Type: application/json" : NULL);
-    if (session_accept) {
+    if (legacy_member) {
+        if (headers) mismatch = 1;
+    } else if (session_accept) {
         int accept = 0, type = 0;
         for (const struct curl_slist *field = headers; field; field = field->next) {
             if (!strcmp(field->data, "Accept: application/json")) ++accept;
@@ -194,8 +201,41 @@ done:
     return result;
 }
 
-int main(void)
+int __real_main(int argc, char **argv);
+
+static int check_legacy_member_examples(void)
 {
+    const char endpoint[] = "https://www.route4me.com/api/member/view_users.php" KEY;
+    const char payload[] = "{\"member_id\":4294967321,\"member_first_name\":\"Sample\"}";
+    char path[] = "legacy-member-XXXXXX";
+    int file = mkstemp(path);
+    if (file < 0)
+        return 1;
+    int valid_file = write(file, payload, sizeof(payload) - 1) == (ssize_t)(sizeof(payload) - 1);
+    int result = close(file) != 0 || !valid_file;
+    char *args[] = {"TeamUserWrites", "legacy-edit", path, NULL};
+    if (result || setenv("ROUTE4ME_API_KEY", "offline+key/", 1) != 0) {
+        unlink(path);
+        return 1;
+    }
+    expect(endpoint, "PUT", payload, 0, "{ \"member_id\": 4294967321 }");
+    legacy_member = 1;
+    result = __real_main(3, args) != EXIT_SUCCESS || transfers != 1 || mismatch || releases;
+    args[1] = "legacy-remove";
+    expect(endpoint, "DELETE", payload, 0, "{ \"status\": true }");
+    legacy_member = 1;
+    result |= __real_main(3, args) != EXIT_SUCCESS || transfers != 1 || mismatch || releases;
+    expect(endpoint, "DELETE", payload, 0, "{\"status\":false}");
+    legacy_member = 1;
+    result |= __real_main(3, args) != EXIT_FAILURE || transfers != 1 || mismatch || releases;
+    unlink(path);
+    return result;
+}
+
+int __wrap_main(void)
+{
+    if (check_legacy_member_examples())
+        return 1;
     char key[] = "offline+key/";
     char bad_key[] = "demo\r\ninvalid";
     json_object *value = NULL;

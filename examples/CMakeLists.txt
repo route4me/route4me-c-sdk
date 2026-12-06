@@ -166,6 +166,9 @@ TARGET_LINK_LIBRARIES(GetActivityByType route4me)
 ADD_EXECUTABLE(GetAllUsers GetAllUsers.c)
 TARGET_LINK_LIBRARIES(GetAllUsers route4me)
 
+ADD_EXECUTABLE(AccountForms AccountForms.c)
+TARGET_LINK_LIBRARIES(AccountForms route4me)
+
 ADD_EXECUTABLE(AccountTeamReads AccountTeamReads.c)
 TARGET_LINK_LIBRARIES(AccountTeamReads route4me)
 
@@ -236,6 +239,9 @@ TARGET_LINK_LIBRARIES(OaDirectory route4me)
 
 ADD_EXECUTABLE(OaMemberDevices OaMemberDevices.c)
 TARGET_LINK_LIBRARIES(OaMemberDevices route4me)
+
+ADD_EXECUTABLE(OaAccountSession OaAccountSession.c)
+TARGET_LINK_LIBRARIES(OaAccountSession route4me)
 
 ADD_EXECUTABLE(DetectStops DetectStops.c)
 TARGET_LINK_LIBRARIES(DetectStops route4me)

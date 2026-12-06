@@ -15,7 +15,10 @@ int main(int argc, char **argv)
     int create_v4 = argc == 3 && !strcmp(argv[1], "create-v4");
     int update_v4 = argc == 3 && !strcmp(argv[1], "update-v4");
     int remove_v4 = argc == 3 && !strcmp(argv[1], "remove-v4");
-    if (!create && !update && !remove && !bulk && !assign_skills && !create_v4 && !update_v4 && !remove_v4) {
+    int legacy_edit = argc == 3 && !strcmp(argv[1], "legacy-edit");
+    int legacy_remove = argc == 3 && !strcmp(argv[1], "legacy-remove");
+    if (!create && !update && !remove && !bulk && !assign_skills && !create_v4 && !update_v4 && !remove_v4 &&
+        !legacy_edit && !legacy_remove) {
         fputs("TeamUserWrites create PAYLOAD_FILE\n"
               "TeamUserWrites update MEMBER_ID PAYLOAD_FILE\n"
               "TeamUserWrites remove MEMBER_ID\n"
@@ -23,7 +26,8 @@ int main(int argc, char **argv)
               "TeamUserWrites skills MEMBER_ID SKILL [SKILL ...]\n"
               "TeamUserWrites create-v4 PAYLOAD_FILE\n"
               "TeamUserWrites update-v4 PAYLOAD_FILE (include member_id in the JSON)\n"
-              "TeamUserWrites remove-v4 MEMBER_ID\n", stderr);
+              "TeamUserWrites remove-v4 MEMBER_ID\n"
+              "TeamUserWrites legacy-edit|legacy-remove MEMBER_JSON_FILE\n", stderr);
         return EXIT_FAILURE;
     }
     int64_t id = 0;
@@ -49,7 +53,15 @@ int main(int argc, char **argv)
     }
     init(key, 0);
     int status;
-    if (create)
+    if (legacy_edit || legacy_remove) {
+        status = modify_user(payload, legacy_edit ? REQ_PUT : REQ_DELETE);
+        json_object *field = NULL;
+        if (!status && (json_object_object_get_ex(getJSONResponse(), "errors", &field) && field))
+            status = ERR_API;
+        if (!status && json_object_object_get_ex(getJSONResponse(), "status", &field) &&
+            json_object_is_type(field, json_type_boolean) && !json_object_get_boolean(field))
+            status = ERR_API;
+    } else if (create)
         status = create_team_user(payload);
     else if (update)
         status = update_team_user(id, payload);
