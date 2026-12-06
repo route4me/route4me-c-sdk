@@ -104,6 +104,9 @@ TARGET_LINK_LIBRARIES(ExportRouteV5 route4me)
 ADD_EXECUTABLE(RouteCustomData RouteCustomData.c)
 TARGET_LINK_LIBRARIES(RouteCustomData route4me)
 
+ADD_EXECUTABLE(LookupRouteDestination LookupRouteDestination.c)
+TARGET_LINK_LIBRARIES(LookupRouteDestination route4me)
+
 ADD_EXECUTABLE(CustomNoteTypes CustomNoteTypes.c)
 TARGET_LINK_LIBRARIES(CustomNoteTypes route4me)
 

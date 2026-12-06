@@ -299,6 +299,16 @@ int get_route_data_table_page(enum RouteDataTableSource source, const json_objec
  * filters, search_query, page, per_page, order_by and timezone. */
 int get_route_data_table(enum RouteDataTableSource source, const char *filters_json);
 
+enum RouteLookupAuth { ROUTE_LOOKUP_BEARER, ROUTE_LOOKUP_QUERY_KEY };
+
+/** Look up candidate routes for a destination. Supply a caller-owned JSON
+ * object with numeric lat and lng and either scheduled_for (YYYY-MM-DD) or
+ * a nonempty route_ids array of strings. Both selectors may be supplied.
+ * The query-key profile requires "route_info_server":"v5" in the object.
+ * Both profiles send the original JSON bytes, including optional filters.
+ * The response getters expose the complete array of candidate objects. */
+int lookup_route_destination_v5(enum RouteLookupAuth auth, const char *json_body);
+
 /** \brief Gets info about a Route.
 * \param props api call parameters
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.

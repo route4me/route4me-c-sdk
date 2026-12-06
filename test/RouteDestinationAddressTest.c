@@ -309,6 +309,64 @@ done:
     return result;
 }
 
+static void expect_lookup(enum RouteLookupAuth auth, const char *payload, const char *response, long status)
+{
+    static const char bearer_url[] = LIST_V5 "/lookup-for-new-destination";
+    static const char query_url[] = LIST_V5 "/lookup-for-new-destination" STATUS_AUTH;
+    int bearer = auth == ROUTE_LOOKUP_BEARER;
+    expect(bearer ? bearer_url : query_url, "POST", payload, response);
+    expect_bearer = expect_accept = bearer;
+    reply_status = status;
+}
+
+static int check_route_lookup(void)
+{
+    int result = 0;
+    const char by_date[] = "{ \"lat\":1.25, \"lng\":0, \"scheduled_for\":\"2026-12-07\", \"insert_mode\":\"beginning_of_route\","
+                           " \"recommend_by\":\"distance\", \"lookup_results_limit\":2, \"route_ids\":null, \"extra\":true }\n";
+    const char by_ids[] = "{ \"route_info_server\":\"v5\", \"route_ids\":[\"route & 1\",\"r/2\"], \"scheduled_for\":null,"
+                          " \"lat\":0, \"lng\":-2.5, \"max_increase_percent_allowed\":15,"
+                          " \"insert_mode\":\"optimal_after_last_visited\", \"recommend_by\":\"duration\" }\n";
+    const char candidates[] = "[{\"route_id\":\"r/2\",\"recommended_insertion_stop_number\":3,\"new_distance\":8.25,"
+                              "\"time_violation\":0.0,\"extra\":\"retained\"},{\"route_id\":\"route & 1\"}]";
+    const enum RouteLookupAuth modes[] = {ROUTE_LOOKUP_BEARER, ROUTE_LOOKUP_QUERY_KEY};
+    json_object *field = NULL;
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
+        enum RouteLookupAuth mode = modes[i];
+        const char *payload = mode == ROUTE_LOOKUP_BEARER ? by_date : by_ids;
+        expect_lookup(mode, payload, candidates, 200);
+        CHECK(lookup_route_destination_v5(mode, payload) == 0 && matched());
+        CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 2);
+        json_object *first = json_object_array_get_idx(getJSONResponse(), 0);
+        CHECK(json_object_object_get_ex(first, "recommended_insertion_stop_number", &field) && json_object_get_int(field) == 3);
+        CHECK(json_object_object_get_ex(first, "extra", &field) && !strcmp(json_object_get_string(field), "retained"));
+        expect_lookup(mode, payload, "{\"message\":\"no matching route\"}", 406);
+        CHECK(lookup_route_destination_v5(mode, payload) == ERR_CURL_RESP &&
+              transfers == 1 && !mismatch && !headers && !getJSONResponse());
+        const char *const invalid_replies[] = {"{\"data\":[]}", "[null]", "[] trailing", ""};
+        for (size_t j = 0; j < sizeof(invalid_replies) / sizeof(invalid_replies[0]); ++j) {
+            expect_lookup(mode, payload, invalid_replies[j], 200);
+            CHECK(lookup_route_destination_v5(mode, payload) == ERR_JSON && matched() && !getJSONResponse());
+        }
+        expect_lookup(mode, payload, "[]", 200);
+        CHECK(lookup_route_destination_v5(mode, payload) == 0 && matched() && !getErrorCode() &&
+              json_object_is_type(getJSONResponse(), json_type_array) && !json_object_array_length(getJSONResponse()));
+    }
+    const char *const invalid_inputs[] = {NULL, "{}", "{\"lat\":0,\"lng\":0}", "{\"scheduled_for\":\"x\",\"lat\":1}",
+        "{\"lat\":\"0\",\"lng\":1,\"scheduled_for\":\"x\"}", "{\"lat\":0,\"lng\":1,\"scheduled_for\":\" \"}",
+        "{\"lat\":0,\"lng\":1,\"route_ids\":[]}", "{\"lat\":0,\"lng\":1,\"route_ids\":[1]}",
+        "{\"lat\":0,\"lng\":1,\"route_ids\":[\" \"]}"};
+    expect(NULL, NULL, NULL, NULL);
+    for (size_t i = 0; i < sizeof(invalid_inputs) / sizeof(invalid_inputs[0]); ++i)
+        CHECK(lookup_route_destination_v5(ROUTE_LOOKUP_BEARER, invalid_inputs[i]) == ERR_PARAM);
+    CHECK(lookup_route_destination_v5(ROUTE_LOOKUP_QUERY_KEY, by_date) == ERR_PARAM);
+    CHECK(lookup_route_destination_v5(ROUTE_LOOKUP_QUERY_KEY,
+          "{\"lat\":0,\"lng\":0,\"route_ids\":[\"a\"],\"route_info_server\":\"v4\"}") == ERR_PARAM);
+    CHECK(lookup_route_destination_v5((enum RouteLookupAuth)99, by_date) == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 int main(void)
 {
     char legacy_key[] = "offline", key[] = "off&line";
@@ -322,6 +380,9 @@ int main(void)
     const char *const no_key_ids[] = {"0123456789abcdef0123456789abcdef"};
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL);
+    const char lookup[] = "{\"lat\":0,\"lng\":0,\"route_ids\":[\"a\"],\"route_info_server\":\"v5\"}";
+    CHECK(lookup_route_destination_v5(ROUTE_LOOKUP_BEARER, lookup) == ERR_PARAM &&
+          lookup_route_destination_v5(ROUTE_LOOKUP_QUERY_KEY, lookup) == ERR_PARAM && !transfers);
     CHECK(get_route_custom_data_v5(no_key_ids[0]) == ERR_PARAM &&
           update_route_custom_data_v5(no_key_ids[0], "{}") == ERR_PARAM &&
           get_bulk_route_custom_data_v5(no_key_ids, 1) == ERR_PARAM &&
@@ -336,6 +397,7 @@ int main(void)
     CHECK(remove_address_from_optimization("17", "opt7") == 0 && matched());
     cleanUp();
     init(key, 0);
+    CHECK(check_route_lookup() == 0);
     CHECK(check_route_custom_data() == 0);
     CHECK(check_visit_updates() == 0);
 
