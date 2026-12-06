@@ -1607,6 +1607,36 @@ int list_vehicle_capacity_profiles_v5(const struct VehicleCapacityProfileQuery *
  */
 int update_vehicle_capacity_profile_v5(const char *id, const char *json_body);
 
+/** Create, read or delete a V5 capacity profile with the configured query key.
+ * The ID is an opaque path segment. Creation takes one complete JSON object.
+ * Successful replies retain the full envelope, including its data object.
+ */
+int create_vehicle_capacity_profile_v5(const char *json_body);
+int get_vehicle_capacity_profile_v5(const char *id);
+int delete_vehicle_capacity_profile_v5(const char *id);
+
+/** The bearer variants use the configured key as a bearer token. Item IDs
+ * are nonzero signed integers. Deletion sends an empty JSON object.
+ */
+int create_vehicle_capacity_profile_bearer_v5(const char *json_body);
+int get_vehicle_capacity_profile_bearer_v5(int64_t id);
+int delete_vehicle_capacity_profile_bearer_v5(int64_t id);
+
+/** Zero-initialize before use. merge_page is 0 or 1. A NULL pointer omits the
+ * corresponding filter, and a pointer to zero sends zero. All fields are borrowed.
+ */
+struct VehicleCapacityProfileBearerQuery {
+    int merge_page;
+    const uint32_t *page;
+    const uint32_t *per_page;
+    const int64_t *id;
+};
+
+/** GET with bearer authentication, merge_page (default 0) and any supplied
+ * page, perPage and id. The full response includes data and optional pagination.
+ */
+int list_vehicle_capacity_profiles_bearer_v5(const struct VehicleCapacityProfileBearerQuery *query);
+
 /** Optional telematics vendor query fields. Zero-initialize this structure
  * before assigning filters. NULL strings are omitted. vendor_ids contains
  * comma-separated vendor IDs. A non-NULL is_integrated points to 0 or 1.
@@ -1647,6 +1677,20 @@ int list_oa_directory_users(enum OaDirectoryGroup group, enum OaDirectoryView vi
 /** Read one directory user. Pass the account's user ID within the selected
  * group. The response getters expose the full envelope and its data object. */
 int get_oa_directory_user(enum OaDirectoryGroup group, const char *user_id);
+
+/** List all OA member devices, or pass a member ID for a single member's
+ * devices. The full JSON reply contains a data array and can include metadata. */
+int list_oa_member_devices(const char *member_id);
+
+/** Look up a device by its opaque ID. The service returns a data array. */
+int get_oa_member_device(const char *device_id);
+
+/** Read the track as an ordered array of position records, including custom_data. */
+int get_oa_member_device_track(const char *device_id);
+
+/** Read a device stop by Unix timestamp in seconds. The full response contains
+ * a data object with stop information. A service error returns ERR_CURL_RESP. */
+int get_oa_member_device_stop(const char *device_id, uint64_t timestamp);
 
 /** Create an OA admin, participant, or vendor from the supplied JSON object. */
 int create_oa_directory_user(enum OaDirectoryGroup group, const char *json_body);

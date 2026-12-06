@@ -3576,7 +3576,7 @@ int get_member_configuration_settings_v5(void)
 
 #define DRIVER_REVIEWS_URL "https://wh.route4me.com/modules/api/v5.0/driver-reviews"
 
-static bool append_review_pair(struct byte_buffer *query, const char *name, const char *encoded)
+static bool append_query_pair(struct byte_buffer *query, const char *name, const char *encoded)
 {
     return append_text(query, query->size ? "&" : "?") && append_text(query, name) &&
            append_text(query, "=") && append_text(query, encoded);
@@ -3587,16 +3587,16 @@ static bool append_review_text(struct byte_buffer *query, const char *name, cons
     if (!value)
         return true;
     char *encoded = curl_easy_escape(curl, value, 0);
-    bool added = encoded && append_review_pair(query, name, encoded);
+    bool added = encoded && append_query_pair(query, name, encoded);
     curl_free(encoded);
     return added;
 }
 
-static bool append_review_integer(struct byte_buffer *query, const char *name, int64_t value)
+static bool append_query_integer(struct byte_buffer *query, const char *name, int64_t value)
 {
     char number[sizeof(value) * CHAR_BIT + 1];
     snprintf(number, sizeof(number), "%" PRId64, value);
-    return append_review_pair(query, name, number);
+    return append_query_pair(query, name, number);
 }
 
 static bool append_review_filters(struct byte_buffer *query, const struct DriverReviewQuery *filters)
@@ -3606,15 +3606,15 @@ static bool append_review_filters(struct byte_buffer *query, const struct Driver
         !append_review_text(query, "text", filters->text) || !append_review_text(query, "tracking_number", filters->tracking_number))
         return false;
     for (size_t i = 0; i < filters->rating_count; ++i) {
-        if (!append_review_integer(query, "rating", filters->ratings[i]))
+        if (!append_query_integer(query, "rating", filters->ratings[i]))
             return false;
     }
     for (size_t i = 0; i < filters->member_id_count; ++i) {
-        if (!append_review_integer(query, "member_ids", filters->member_ids[i]))
+        if (!append_query_integer(query, "member_ids", filters->member_ids[i]))
             return false;
     }
-    return (!filters->page || append_review_integer(query, "page", filters->page)) &&
-           (!filters->per_page || append_review_integer(query, "per_page", filters->per_page));
+    return (!filters->page || append_query_integer(query, "page", filters->page)) &&
+           (!filters->per_page || append_query_integer(query, "per_page", filters->per_page));
 }
 
 static int driver_review_request(enum DriverReviewAuth auth, enum ReqType method, const char *rating_id,
@@ -5160,6 +5160,101 @@ int update_vehicle_capacity_profile_v5(const char *id, const char *json_body)
     return request_with_api_key(REQ_PATCH, VEHICLE_CAPACITY_PROFILES_URL "/", id, "?", json_body);
 }
 
+static int capacity_profile_request(enum ReqType method, const char *url, const char *body, bool bearer, bool list)
+{
+    if (!*m_key)
+        return ERR_PARAM;
+    if (method == REQ_POST) {
+        int result = validate_object_body(body, NULL);
+        if (result)
+            return result;
+    }
+    int result = bearer ? bearer_request_format(method, url, body, true, V5_STATUS_RESPONSE) :
+                          request_json_url_with_headers(method, url, body, V5_STATUS_RESPONSE, true, true);
+    if (result)
+        return result;
+    json_object *data = NULL;
+    if (json_object_is_type(getJSONResponse(), json_type_object) &&
+        json_object_object_get_ex(getJSONResponse(), "data", &data) &&
+        (list ? json_array_contains_only(data, json_type_object) : json_object_is_type(data, json_type_object)))
+        return 0;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected a vehicle capacity profile data envelope";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
+static int query_key_capacity_profile(enum ReqType method, const char *id, const char *body)
+{
+    if (!*m_key || (method != REQ_POST && !valid_path_id(id)))
+        return ERR_PARAM;
+    const char *endpoint = id ? VEHICLE_CAPACITY_PROFILES_URL "/" : VEHICLE_CAPACITY_PROFILES_URL;
+    char *url = url_with_api_key(endpoint, id, "?");
+    if (!url)
+        return ERR_CURL;
+    int result = capacity_profile_request(method, url, body, false, false);
+    curl_free(url);
+    return result;
+}
+
+int create_vehicle_capacity_profile_v5(const char *json_body)
+{
+    return query_key_capacity_profile(REQ_POST, NULL, json_body);
+}
+
+int get_vehicle_capacity_profile_v5(const char *id)
+{
+    return query_key_capacity_profile(REQ_GET, id, NULL);
+}
+
+int delete_vehicle_capacity_profile_v5(const char *id)
+{
+    return query_key_capacity_profile(REQ_DELETE, id, NULL);
+}
+
+int create_vehicle_capacity_profile_bearer_v5(const char *json_body)
+{
+    return capacity_profile_request(REQ_POST, VEHICLE_CAPACITY_PROFILES_URL "?", json_body, true, false);
+}
+
+static int bearer_capacity_profile_item(enum ReqType method, int64_t id)
+{
+    if (!id)
+        return ERR_PARAM;
+    char url[sizeof(VEHICLE_CAPACITY_PROFILES_URL "/?&merge_page=0") + sizeof(id) * CHAR_BIT + 1];
+    snprintf(url, sizeof(url), VEHICLE_CAPACITY_PROFILES_URL "/%" PRId64 "?%s", id,
+             method == REQ_GET ? "&merge_page=0" : "");
+    return capacity_profile_request(method, url, method == REQ_DELETE ? "{}" : NULL, true, false);
+}
+
+int get_vehicle_capacity_profile_bearer_v5(int64_t id)
+{
+    return bearer_capacity_profile_item(REQ_GET, id);
+}
+
+int delete_vehicle_capacity_profile_bearer_v5(int64_t id)
+{
+    return bearer_capacity_profile_item(REQ_DELETE, id);
+}
+
+int list_vehicle_capacity_profiles_bearer_v5(const struct VehicleCapacityProfileBearerQuery *query)
+{
+    int merge = query ? query->merge_page : 0;
+    if (!*m_key || (merge != 0 && merge != 1))
+        return ERR_PARAM;
+    struct byte_buffer url = {0};
+    int result = ERR_CURL;
+    if (append_text(&url, VEHICLE_CAPACITY_PROFILES_URL "?") &&
+        append_query_integer(&url, "merge_page", merge) &&
+        (!query || !query->page || append_query_integer(&url, "page", *query->page)) &&
+        (!query || !query->per_page || append_query_integer(&url, "perPage", *query->per_page)) &&
+        (!query || !query->id || append_query_integer(&url, "id", *query->id)))
+        result = capacity_profile_request(REQ_GET, url.memory, NULL, true, true);
+    free(url.memory);
+    return result;
+}
+
 int get_vehicles(const struct Limit* pLimit)
 {
     json_object* props = json_object_new_object();  
@@ -5310,6 +5405,68 @@ int list_oa_directory_users(enum OaDirectoryGroup group, enum OaDirectoryView vi
 static bool valid_oa_user_id(const char *id)
 {
     return valid_path_id(id) && id[strspn(id, " \t\r\n\v\f")];
+}
+
+enum oa_device_result { OA_DEVICE_ROWS, OA_DEVICE_TRACK, OA_DEVICE_STOP };
+
+#define OA_MEMBERS_URL OA_DIRECTORY_URL "members/"
+#define OA_DEVICES_URL OA_MEMBERS_URL "devices/"
+
+static int oa_device_request(const char *prefix, const char *id, const char *suffix, enum oa_device_result shape)
+{
+    if (!*m_key || !valid_oa_user_id(id))
+        return ERR_PARAM;
+    char *url = url_with_api_key(prefix, id, suffix);
+    int result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    curl_free(url);
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse(), *data = NULL;
+    if (shape == OA_DEVICE_TRACK && json_array_contains_only(reply, json_type_object))
+        return 0;
+    if (json_object_is_type(reply, json_type_object)) {
+        if (json_object_object_get_ex(reply, "data", &data) &&
+            ((shape == OA_DEVICE_ROWS && json_array_contains_only(data, json_type_object)) ||
+             (shape == OA_DEVICE_STOP && json_object_is_type(data, json_type_object))))
+            return 0;
+        json_object *code = NULL, *error = NULL;
+        if (json_object_object_get_ex(reply, "code", &code) && json_object_is_type(code, json_type_string) &&
+            json_object_object_get_ex(reply, "error", &error) && json_object_is_type(error, json_type_string)) {
+            cleanCurrentResponse();
+            const char message[] = "Member device request returned a service error";
+            setCurrentResponse(ERR_CURL_RESP, message, sizeof(message) - 1);
+            return ERR_CURL_RESP;
+        }
+    }
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Unexpected member device response shape";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
+int list_oa_member_devices(const char *member_id)
+{
+    if (member_id)
+        return oa_device_request(OA_MEMBERS_URL, member_id, "/devices?", OA_DEVICE_ROWS);
+    return oa_device_request(OA_MEMBERS_URL, "devices", "?", OA_DEVICE_ROWS);
+}
+
+int get_oa_member_device(const char *device_id)
+{
+    return oa_device_request(OA_DEVICES_URL, device_id, "?", OA_DEVICE_ROWS);
+}
+
+int get_oa_member_device_track(const char *device_id)
+{
+    return oa_device_request(OA_DEVICES_URL, device_id, "/track?", OA_DEVICE_TRACK);
+}
+
+int get_oa_member_device_stop(const char *device_id, uint64_t timestamp)
+{
+    char suffix[sizeof("/stops/18446744073709551615?")];
+    snprintf(suffix, sizeof(suffix), "/stops/%" PRIu64 "?", timestamp);
+    return oa_device_request(OA_DEVICES_URL, device_id, suffix, OA_DEVICE_STOP);
 }
 
 enum oa_connection_reply { OA_CONNECTION_RECORD, OA_CONNECTION_REMOVAL, OA_CONNECTION_LIST, OA_CONNECTION_DRAW };

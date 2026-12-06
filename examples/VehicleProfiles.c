@@ -19,6 +19,17 @@ static int nonnegative(const char *text, int *value)
     return 1;
 }
 
+static int read_int64(const char *text, int64_t *value)
+{
+    char *end;
+    errno = 0;
+    intmax_t number = strtoimax(text, &end, 10);
+    if (end == text || *end || errno == ERANGE || number < INT64_MIN || number > INT64_MAX)
+        return 0;
+    *value = (int64_t)number;
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     char *key = getenv("ROUTE4ME_API_KEY");
@@ -30,6 +41,7 @@ int main(int argc, char **argv)
     init(key, 0);
     int result = ERR_PARAM;
     int pagination, page, per_page;
+    int64_t id;
     if (argc == 5 && !strcmp(argv[1], "list") &&
         nonnegative(argv[2], &pagination) && nonnegative(argv[3], &page) &&
         nonnegative(argv[4], &per_page))
@@ -37,11 +49,7 @@ int main(int argc, char **argv)
     else if (argc == 2 && !strcmp(argv[1], "list"))
         result = list_vehicle_profiles_v5(NULL);
     else if (argc == 3 && !strcmp(argv[1], "list-by-id")) {
-        char *end;
-        errno = 0;
-        intmax_t number = strtoimax(argv[2], &end, 10);
-        if (end != argv[2] && !*end && errno != ERANGE && number >= INT64_MIN && number <= INT64_MAX) {
-            int64_t id = (int64_t)number;
+        if (read_int64(argv[2], &id)) {
             struct VehicleProfileQuery query = {.id = &id};
             result = list_vehicle_profiles_v5(&query);
         }
@@ -62,6 +70,31 @@ int main(int argc, char **argv)
         result = list_vehicle_capacity_profiles_v5(&query);
     } else if (argc == 4 && !strcmp(argv[1], "capacity-update"))
         result = update_vehicle_capacity_profile_v5(argv[2], argv[3]);
+    else if (argc == 3 && !strcmp(argv[1], "capacity-create"))
+        result = create_vehicle_capacity_profile_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "capacity-get"))
+        result = get_vehicle_capacity_profile_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "capacity-delete"))
+        result = delete_vehicle_capacity_profile_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "capacity-create-bearer"))
+        result = create_vehicle_capacity_profile_bearer_v5(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "capacity-get-bearer") && read_int64(argv[2], &id))
+        result = get_vehicle_capacity_profile_bearer_v5(id);
+    else if (argc == 3 && !strcmp(argv[1], "capacity-delete-bearer") && read_int64(argv[2], &id))
+        result = delete_vehicle_capacity_profile_bearer_v5(id);
+    else if (argc == 2 && !strcmp(argv[1], "capacity-list-bearer"))
+        result = list_vehicle_capacity_profiles_bearer_v5(NULL);
+    else if (argc == 6 && !strcmp(argv[1], "capacity-list-bearer")) {
+        int64_t page_arg, per_page_arg;
+        if (nonnegative(argv[2], &pagination) && pagination <= 1 &&
+            read_int64(argv[3], &page_arg) && page_arg >= 0 && page_arg <= UINT32_MAX &&
+            read_int64(argv[4], &per_page_arg) && per_page_arg >= 0 && per_page_arg <= UINT32_MAX &&
+            read_int64(argv[5], &id)) {
+            uint32_t current_page = (uint32_t)page_arg, size = (uint32_t)per_page_arg;
+            struct VehicleCapacityProfileBearerQuery query = {pagination, &current_page, &size, &id};
+            result = list_vehicle_capacity_profiles_bearer_v5(&query);
+        }
+    }
 
     if (result == ERR_PARAM)
         fputs("Usage: VehicleProfiles list [PAGINATE PAGE PER_PAGE] | list-by-id PROFILE_ID\n"
@@ -71,7 +104,11 @@ int main(int argc, char **argv)
               "       VehicleProfiles delete PROFILE_ID\n"
               "       VehicleProfiles capacity-list [PAGE PER_PAGE]\n"
               "       VehicleProfiles capacity-update CAPACITY_PROFILE_ID PARTIAL_PROFILE_JSON\n"
-              "PAGINATE is 0 or 1. PAGE and PER_PAGE start at 1.\n"
+              "       VehicleProfiles capacity-create PROFILE_JSON | capacity-create-bearer PROFILE_JSON\n"
+              "       VehicleProfiles capacity-get ID | capacity-delete ID\n"
+              "       VehicleProfiles capacity-get-bearer NUMERIC_ID | capacity-delete-bearer NUMERIC_ID\n"
+              "       VehicleProfiles capacity-list-bearer [MERGE_PAGE PAGE PER_PAGE ID]\n"
+              "PAGINATE and MERGE_PAGE are 0 or 1. On capacity-list, PAGE and PER_PAGE start at 1.\n"
               "Example JSON: {\"name\":\"Delivery van\"}\n", stderr);
     else if (result)
         fprintf(stderr, "Vehicle profile request failed (SDK error %d).\n", result);
