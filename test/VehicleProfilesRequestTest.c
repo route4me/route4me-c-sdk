@@ -175,6 +175,48 @@ static int matched(void)
     result = 1; goto done; \
 } } while (0)
 
+static void expect_vehicle_job(const char *endpoint, long code, const char *response)
+{
+    expect(endpoint, "GET", NULL, 0, NULL, response);
+    exact_url = endpoint;
+    expect_bearer = expect_accept = 1;
+    response_code = code;
+}
+
+static int check_vehicle_job_bearer(void)
+{
+    int result = 0;
+    long code = -1;
+    const char id[] = "job/7 &?";
+    const char status_url[] = VEHICLES "/job-tracker/status/job%2F7%20%26%3F";
+    const char result_url[] = VEHICLES "/job-tracker/result/job%2F7%20%26%3F";
+    const char reply[] = "{\"status\":false,\"status_code\":202,\"is_success_status_code\":false,\"extra\":7}";
+    json_object *field = NULL;
+    expect_vehicle_job(status_url, 200, reply);
+    CHECK(get_vehicle_job_status_bearer_v5(id, &code) == 0 && matched() && code == 200 &&
+          json_object_object_get_ex(getJSONResponse(), "status", &field) && !json_object_get_boolean(field) &&
+          json_object_object_get_ex(getJSONResponse(), "extra", &field));
+    expect_vehicle_job(result_url, 202, "{\"status\":true,\"status_code\":null,\"is_success_status_code\":true}");
+    CHECK(get_vehicle_job_result_bearer_v5(id, &code) == 0 && matched() && code == 202);
+    expect_vehicle_job(result_url, 200, "null");
+    CHECK(get_vehicle_job_result_bearer_v5(id, NULL) == 0 && captured() && !getJSONResponse());
+    const char *bad[] = {"[]", "{\"status\":\"done\"}", "{\"status_code\":2147483648}",
+                         "{\"is_success_status_code\":null}", "{} tail", ""};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+        expect_vehicle_job(status_url, 200, bad[i]);
+        CHECK(get_vehicle_job_status_bearer_v5(id, &code) == ERR_JSON && captured() && !getJSONResponse() && code == 200);
+    }
+    expect_vehicle_job(result_url, 403, "{\"status\":false,\"messages\":{\"job\":[\"unavailable\"]}}");
+    CHECK(get_vehicle_job_result_bearer_v5(id, &code) == ERR_CURL_RESP && captured() && !getJSONResponse() && code == 403);
+    expect_vehicle_job(status_url, 200, "{}");
+    CHECK(get_vehicle_job_status_bearer_v5(id, &code) == 0 && matched() && !getErrorCode() && code == 200);
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(get_vehicle_job_result_bearer_v5("..", &code) == ERR_PARAM && code == 0 && !transfers);
+    CHECK(get_vehicle_job_status_bearer_v5(NULL, &code) == ERR_PARAM && code == 0 && !transfers);
+done:
+    return result;
+}
+
 int main(void)
 {
     char key[] = "test&demo";
@@ -190,11 +232,18 @@ int main(void)
     char legacy_key[] = "offline";
     const char *const legacy_page[] = {"api_key=offline", "offset=3", "limit=4"};
     struct Limit limit = { .offset = 3, .limit = 4 };
+    char empty_key[] = "";
+    long job_http_status = -1;
+    init(empty_key, 0);
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(get_vehicle_job_result_bearer_v5("job", &job_http_status) == ERR_PARAM && !job_http_status && !transfers);
+    cleanUp();
     init(legacy_key, 0);
     expect("https://www.route4me.com/api/vehicles/view_vehicles.php", "GET", legacy_page, 3, NULL, "[]");
     CHECK(get_vehicles(&limit) == 0 && matched());
     cleanUp();
     init(key, 0);
+    CHECK(check_vehicle_job_bearer() == 0);
 
     const char *const gps_query[] = {"api_key=test%26demo", "format=json", "vehicle_id=id%2F7%20%26%23"};
     expect(GPS_HISTORY, "GET", gps_query, 3, NULL, "[{\"sample\":1}]");

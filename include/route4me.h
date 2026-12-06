@@ -1460,6 +1460,14 @@ int assign_vehicle_to_member_v5(const char *json_body);
 int get_vehicle_job_status(const char *job_id);
 int get_vehicle_job_result(const char *job_id);
 
+/** Read a V5 vehicle job with the configured API key as a bearer token.
+ * The optional http_status receives the actual HTTP code or zero before a
+ * response. HTTP 2xx accepts a complete status response object or JSON null.
+ * The response getters retain the service's fields, including false status.
+ * Use the HTTP code to distinguish successful transport from the job's data. */
+int get_vehicle_job_status_bearer_v5(const char *job_id, long *http_status);
+int get_vehicle_job_result_bearer_v5(const char *job_id, long *http_status);
+
 /** Get the latest V5 locations for a borrowed, nonempty array of nonempty string
  * vehicle IDs. The indexed query preserves order and duplicates. The response
  * getters expose the service's object with its data array of vehicle locations.
