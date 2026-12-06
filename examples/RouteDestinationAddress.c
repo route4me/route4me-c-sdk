@@ -52,6 +52,89 @@ static int visit_raw(char *key, char **argv)
     return result ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
+/* This batch changes destinations, so reject malformed or trailing input before sending it. */
+static json_object *read_move_input(void)
+{
+    struct json_tokener *tok = json_tokener_new();
+    if (!tok)
+        return NULL;
+    json_tokener_set_flags(tok, JSON_TOKENER_STRICT);
+    json_object *root = NULL;
+    char chunk[4096];
+    size_t n;
+    while ((n = fread(chunk, 1, sizeof(chunk), stdin)) > 0) {
+        size_t at = 0;
+        if (!root) {
+            root = json_tokener_parse_ex(tok, chunk, (int)n);
+            if (json_tokener_get_error(tok) == json_tokener_continue)
+                continue;
+            if (json_tokener_get_error(tok) != json_tokener_success ||
+                !json_object_is_type(root, json_type_object))
+                goto invalid;
+            at = json_tokener_get_parse_end(tok);
+        }
+        for (; at < n; ++at)
+            if (chunk[at] != ' ' && chunk[at] != '\t' && chunk[at] != '\r' && chunk[at] != '\n')
+                goto invalid;
+    }
+    if (ferror(stdin))
+        goto invalid;
+    json_tokener_free(tok);
+    return root;
+invalid:
+    json_object_put(root);
+    json_tokener_free(tok);
+    return NULL;
+}
+
+static int move_addresses(const char *route)
+{
+    struct position { int64_t sequence; int depot; };
+    json_object *root = read_move_input(), *items = NULL;
+    struct RouteAddressMove *moves = NULL;
+    struct position *positions = NULL;
+    int result = ERR_PARAM;
+    if (!root || json_object_object_length(root) != 1 || !json_object_object_get_ex(root, "addresses", &items) ||
+        !json_object_is_type(items, json_type_array))
+        goto done;
+    size_t count = json_object_array_length(items);
+    if (!count)
+        goto done;
+    moves = calloc(count, sizeof(*moves));
+    positions = calloc(count, sizeof(*positions));
+    if (!moves || !positions) {
+        result = ERR_CURL;
+        goto done;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        json_object *item = json_object_array_get_idx(items, i), *id = NULL, *sequence = NULL, *depot = NULL;
+        if (!json_object_is_type(item, json_type_object) || !json_object_object_get_ex(item, "route_destination_id", &id) ||
+            !json_object_is_type(id, json_type_int) || json_object_get_uint64(id) > INT64_MAX)
+            goto done;
+        moves[i].route_destination_id = json_object_get_int64(id);
+        if (json_object_object_get_ex(item, "sequence_no", &sequence)) {
+            if (!json_object_is_type(sequence, json_type_int) || json_object_get_uint64(sequence) > INT64_MAX)
+                goto done;
+            positions[i].sequence = json_object_get_int64(sequence);
+            moves[i].sequence_no = &positions[i].sequence;
+        }
+        if (json_object_object_get_ex(item, "is_depot", &depot)) {
+            if (!json_object_is_type(depot, json_type_boolean))
+                goto done;
+            positions[i].depot = json_object_get_boolean(depot);
+            moves[i].is_depot = &positions[i].depot;
+        }
+        if (json_object_object_length(item) != 1 + (moves[i].sequence_no != NULL) + (moves[i].is_depot != NULL))
+            goto done;
+    }
+    result = move_addresses_to_route_v4(route, moves, count);
+done:
+    free(positions);
+    free(moves);
+    json_object_put(root);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     char *key = getenv("ROUTE4ME_API_KEY");
@@ -74,9 +157,10 @@ int main(int argc, char **argv)
     int remove_from_route = argc == 4 && !strcmp(argv[1], "remove-from-route");
     int update_address = argc == 3 && !strcmp(argv[1], "update-address-v4");
     int move = (argc == 4 || argc == 5) && !strcmp(argv[1], "move");
+    int bulk_move = argc == 3 && !strcmp(argv[1], "move-addresses");
     int resequence = (argc == 4 || argc == 5) && !strcmp(argv[1], "resequence");
     if (!(remove || remove_from_route || update_address || move || resequence || v4_visited || v4_departed || member_departure || member_visit ||
-          go_visit || detected_visit || detected_departure ||
+          bulk_move || go_visit || detected_visit || detected_departure ||
           (argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")) ||
           ((set_visited || set_departed) && (argc == 5 || argc == 6)))) {
         fputs("Usage: RouteDestinationAddress get ROUTE_ID DESTINATION_ID\n"
@@ -86,6 +170,8 @@ int main(int argc, char **argv)
               "       RouteDestinationAddress remove-from-optimization OPTIMIZATION_ID DESTINATION_ID\n"
               "       RouteDestinationAddress remove-from-route ROUTE_ID DESTINATION_ID\n"
               "       RouteDestinationAddress move TO_ROUTE_ID DESTINATION_ID [AFTER_DESTINATION_ID]\n"
+              "       RouteDestinationAddress move-addresses TO_ROUTE_ID < addresses.json\n"
+              "         Input: {\"addresses\":[{\"route_destination_id\":7,\"sequence_no\":2}]}\n"
               "       RouteDestinationAddress resequence ROUTE_ID JSON [DESTINATION_ID]\n"
               "       RouteDestinationAddress visit-v4|depart-v4 ROUTE_ID DESTINATION_ID 0|1\n"
               "       RouteDestinationAddress mark-visited ROUTE_ID ADDRESS_ID 0|1 [MEMBER_ID]\n"
@@ -95,7 +181,7 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     int64_t id, member, after;
-    if ((!resequence && !remove_from_route && !update_address && !go_visit && !positive_id(argv[3], &id)) ||
+    if ((!resequence && !remove_from_route && !update_address && !go_visit && !bulk_move && !positive_id(argv[3], &id)) ||
         (resequence && argc == 5 && !positive_id(argv[4], &id)) ||
         (argc == 6 && !positive_id(argv[5], &member)) || (move && argc == 5 && !positive_id(argv[4], &after))) {
         fputs("Destination and member IDs must be positive 64-bit integers.\n", stderr);
@@ -126,6 +212,8 @@ int main(int argc, char **argv)
             json_tokener_free(tok);
         }
     }
+    else if (bulk_move)
+        result = move_addresses(argv[2]);
     else if (move)
         result = move_route_destination(argv[2], id, argc == 5 ? &after : NULL);
     else if (resequence)
@@ -152,7 +240,9 @@ int main(int argc, char **argv)
         result = get_route_destination_address(argv[2], id);
     else
         result = update_route_destination_address(argv[2], id, argv[4]);
-    if (result)
+    if (bulk_move && result == ERR_CURL_RESP && getJSONResponse())
+        fprintf(stderr, "%s\n", getRawResponse());
+    else if (result)
         fprintf(stderr, "Destination request failed (SDK error %d).\n", result);
     else if (go_visit)
         puts(marked ? "Visit acknowledged." : "Service returned a false visit status.");

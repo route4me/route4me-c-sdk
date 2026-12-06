@@ -548,6 +548,20 @@ int delete_route_destinations_v4(const char *const destination_ids[], size_t cou
  * Pass NULL for destination_id to scope the request only by route. */
 int resequence_route_v4(const char *route_id, const int64_t *destination_id, const char *json_body);
 
+/** A destination in the ordered address move. A depot may omit sequence_no.
+ * A NULL is_depot omits the flag; otherwise supply 0 or 1. */
+struct RouteAddressMove {
+    int64_t route_destination_id;
+    const int64_t *sequence_no;
+    const int *is_depot;
+};
+
+/** Move the ordered destinations into route_id at the given nonnegative positions.
+ * HTTP 200 through 399 returns the decoded JSON. Other HTTP replies return
+ * ERR_CURL_RESP and a JSON object containing a nonempty array of error strings.
+ * The response getters expose only that sanitized object on an HTTP error. */
+int move_addresses_to_route_v4(const char *route_id, const struct RouteAddressMove *addresses, size_t count);
+
 /** Move a destination to another route. Pass NULL to omit the insertion point,
  * or the positive ID of the destination after which it should be inserted.
  * Read the service's success and error fields with the response getters. */
