@@ -352,9 +352,11 @@ int get_route_query(const char* route_id, const char* query);
 */
 int add_route_destinations(const char*, json_object*);
 
-/** \brief Remove address from system
-* \return \c 0 if the response was successfully received, \c error code if an error occurred.
-*/
+/** Remove one destination from a route using its route and destination IDs.
+ * Both strings must be nonempty. The configured API key authenticates the
+ * request. On HTTP 200 the response getters expose the complete reply,
+ * including true, false, null or an absent deleted field. A JSON null reply
+ * also succeeds. Check for a true deleted field to confirm deletion. */
 int remove_address_from_route(const char* route_id, const char* destination_id);
 
 /** \brief Update route with JSON data
