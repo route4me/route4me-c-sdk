@@ -596,6 +596,13 @@ int update_route_address_visit(const char *route_id, int64_t address_id, int vis
 int update_route_address_visited_raw(const char *route_id, const char *address_id, int visited,
                                      int64_t member_id, size_t *response_size, long *http_status);
 
+/** Mark an address using the route mark-visited endpoint. Empty or NULL IDs,
+ * a zero member ID and a cleared visit flag are omitted from the query.
+ * On HTTP 200, status receives the returned boolean (zero when absent or null).
+ * The complete reply is available through the response getters. */
+int mark_route_address_visited(const char *route_id, const char *address_id, int visited,
+                               int64_t member_id, int *status);
+
 /** Update a V4 destination's detected visit or departure using a JSON boolean
  * body. Supply 0 or 1 and a positive destination ID. The SDK response getters
  * retain the complete updated address. */

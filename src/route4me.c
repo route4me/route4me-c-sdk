@@ -201,7 +201,9 @@ enum response_format { LEGACY_JSON, RAPID_STREET_JSON, STRICT_JSON, STRICT_2XX_J
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD,
-                       PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, STOP_STATUS_RESPONSE };
+                       PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, STOP_STATUS_RESPONSE, GO_MARK_VISIT_RESPONSE };
+
+static void set_mark_visit_http_error(const char *body, size_t size);
 
 static const char *response_status_error(enum response_format format)
 {
@@ -265,8 +267,9 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     if (raw_visit)
         format = STRICT_2XX_JSON;
     bool empty_ack = (format == BARCODE_RESPONSE && method == REQ_POST) || format == STRICT_2XX_JSON_OR_EMPTY;
-    bool require_http_200 = format == STRICT_200_JSON;
-    bool keep_error_body = format == STOP_STATUS_RESPONSE || format == ROUTE_RENAME_RESPONSE;
+    bool go_mark_visit = format == GO_MARK_VISIT_RESPONSE;
+    bool require_http_200 = format == STRICT_200_JSON || go_mark_visit;
+    bool keep_error_body = format == STOP_STATUS_RESPONSE || format == ROUTE_RENAME_RESPONSE || go_mark_visit;
     if (format == STRICT_2XX_JSON_OR_EMPTY || require_http_200 || format == STOP_STATUS_RESPONSE)
         format = STRICT_2XX_JSON;
     curl_easy_reset(curl);
@@ -391,7 +394,10 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
                 current_response.m_raw_resp = chunk.memory;
             else
                 free(chunk.memory);
-            setCurrentResponse(ERR_CURL_RESP, status_error, strlen(status_error));
+            if (go_mark_visit)
+                set_mark_visit_http_error(chunk.memory, chunk.size);
+            else
+                setCurrentResponse(ERR_CURL_RESP, status_error, strlen(status_error));
             return ERR_CURL_RESP;
         }
         if (http_code == 204 && (format == GROUP_SEARCH_RESPONSE ||
@@ -3514,6 +3520,81 @@ static bool append_urlencoded_field_length(struct byte_buffer *body, const char 
 static bool append_urlencoded_field(struct byte_buffer *body, const char *name, const char *value)
 {
     return append_urlencoded_field_length(body, name, value, 0);
+}
+
+static void set_mark_visit_http_error(const char *body, size_t size)
+{
+    const char *message = "Invalid status code";
+    struct byte_buffer joined = {0};
+    json_object *reply = NULL, *errors = NULL;
+    if (body && size == strlen(body) && parse_object_body(body, &reply) == 0) {
+        json_object_object_foreach(reply, name, field) {
+            if (curl_strequal(name, "errors"))
+                errors = field;
+        }
+        if (json_object_is_type(errors, json_type_array)) {
+            size_t count = json_object_array_length(errors);
+            for (size_t i = 0; i < count; ++i) {
+                json_object *item = json_object_array_get_idx(errors, i);
+                if ((item && !json_object_is_type(item, json_type_string)) ||
+                    (i && !append_text(&joined, ",")) ||
+                    (item && !append_text(&joined, json_object_get_string(item))))
+                    break;
+                if (i + 1 == count)
+                    message = joined.memory ? joined.memory : "";
+            }
+        }
+    }
+    setCurrentResponse(ERR_CURL_RESP, message, strlen(message));
+    json_object_put(reply);
+    free(joined.memory);
+}
+
+int mark_route_address_visited(const char *route_id, const char *address_id, int visited,
+                               int64_t member_id, int *status)
+{
+    if (!status)
+        return ERR_PARAM;
+    *status = 0;
+    if (!*m_key || (visited != 0 && visited != 1))
+        return ERR_PARAM;
+    struct byte_buffer query = {0};
+    char member[sizeof("-9223372036854775808")];
+    snprintf(member, sizeof(member), "%" PRId64, member_id);
+    int result = ERR_CURL;
+    if ((str_empty(address_id) || append_urlencoded_field(&query, "address_id", address_id)) &&
+        append_urlencoded_field(&query, "api_key", m_key) && append_text(&query, "&format=json") &&
+        (!visited || append_text(&query, "&is_visited=1")) &&
+        (!member_id || append_urlencoded_field(&query, "member_id", member)) &&
+        (str_empty(route_id) || append_urlencoded_field(&query, "route_id", route_id))) {
+        char *url = curl_maprintf("https://www.route4me.com/api/route/mark_address_visited.php?%s", query.memory);
+        result = request_json_url(REQ_PUT, url, "{}\n", GO_MARK_VISIT_RESPONSE, false);
+        curl_free(url);
+    }
+    free(query.memory);
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse();
+    if (!reply)
+        return 0;
+    if (json_object_is_type(reply, json_type_object)) {
+        int marked = 0;
+        json_object_object_foreach(reply, name, value) {
+            if (!curl_strequal(name, "status") || !value)
+                continue;
+            if (!json_object_is_type(value, json_type_boolean))
+                goto invalid_reply;
+            marked = json_object_get_boolean(value);
+        }
+        *status = marked;
+        return 0;
+    }
+invalid_reply:
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected a mark-visited reply with a boolean or null status";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
 }
 
 static int send_route_address_json(enum ReqType method, const char *endpoint, json_object *payload,

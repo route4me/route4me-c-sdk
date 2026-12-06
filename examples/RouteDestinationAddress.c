@@ -67,6 +67,7 @@ int main(int argc, char **argv)
     int v4_departed = argc == 5 && !strcmp(argv[1], "depart-v4");
     int member_departure = argc == 6 && !strcmp(argv[1], "depart-member");
     int member_visit = argc == 6 && !strcmp(argv[1], "visit-member");
+    int go_visit = (argc == 5 || argc == 6) && !strcmp(argv[1], "mark-visited");
     int detected_visit = argc == 5 && !strcmp(argv[1], "detect-visit");
     int detected_departure = argc == 5 && !strcmp(argv[1], "detect-departure");
     int remove = argc == 4 && !strcmp(argv[1], "remove-from-optimization");
@@ -75,7 +76,7 @@ int main(int argc, char **argv)
     int move = (argc == 4 || argc == 5) && !strcmp(argv[1], "move");
     int resequence = (argc == 4 || argc == 5) && !strcmp(argv[1], "resequence");
     if (!(remove || remove_from_route || update_address || move || resequence || v4_visited || v4_departed || member_departure || member_visit ||
-          detected_visit || detected_departure ||
+          go_visit || detected_visit || detected_departure ||
           (argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")) ||
           ((set_visited || set_departed) && (argc == 5 || argc == 6)))) {
         fputs("Usage: RouteDestinationAddress get ROUTE_ID DESTINATION_ID\n"
@@ -87,27 +88,28 @@ int main(int argc, char **argv)
               "       RouteDestinationAddress move TO_ROUTE_ID DESTINATION_ID [AFTER_DESTINATION_ID]\n"
               "       RouteDestinationAddress resequence ROUTE_ID JSON [DESTINATION_ID]\n"
               "       RouteDestinationAddress visit-v4|depart-v4 ROUTE_ID DESTINATION_ID 0|1\n"
+              "       RouteDestinationAddress mark-visited ROUTE_ID ADDRESS_ID 0|1 [MEMBER_ID]\n"
               "       RouteDestinationAddress visit-member|depart-member ROUTE_ID ADDRESS_ID 0|1 MEMBER_ID\n"
               "       RouteDestinationAddress detect-visit|detect-departure ROUTE_ID DESTINATION_ID 0|1\n"
               "       RouteDestinationAddress set-visited|set-departed ROUTE_ID DESTINATION_ID 0|1 [MEMBER_ID]\n", stderr);
         return EXIT_FAILURE;
     }
     int64_t id, member, after;
-    if ((!resequence && !remove_from_route && !update_address && !positive_id(argv[3], &id)) ||
+    if ((!resequence && !remove_from_route && !update_address && !go_visit && !positive_id(argv[3], &id)) ||
         (resequence && argc == 5 && !positive_id(argv[4], &id)) ||
         (argc == 6 && !positive_id(argv[5], &member)) || (move && argc == 5 && !positive_id(argv[4], &after))) {
         fputs("Destination and member IDs must be positive 64-bit integers.\n", stderr);
         return EXIT_FAILURE;
     }
     if ((set_visited || set_departed || v4_visited || v4_departed || member_departure || member_visit ||
-         detected_visit || detected_departure) &&
+         go_visit || detected_visit || detected_departure) &&
         strcmp(argv[4], "0") && strcmp(argv[4], "1")) {
         fputs("Supply 0 to clear the flag or 1 to set it.\n", stderr);
         return EXIT_FAILURE;
     }
     init(key, 0);
     const int64_t *member_id = argc == 6 ? &member : NULL;
-    int result;
+    int result, marked = 0;
     if (remove)
         result = remove_optimization_destination_v4(argv[2], id);
     else if (remove_from_route)
@@ -136,6 +138,8 @@ int main(int argc, char **argv)
         result = update_route_address_departure(argv[2], id, argv[4][0] == '1', member);
     else if (member_visit)
         result = update_route_address_visit(argv[2], id, argv[4][0] == '1', member);
+    else if (go_visit)
+        result = mark_route_address_visited(argv[2], argv[3], argv[4][0] == '1', member_id ? *member_id : 0, &marked);
     else if (detected_visit)
         result = mark_route_destination_detected_visited_v4(argv[2], id, argv[4][0] == '1');
     else if (detected_departure)
@@ -150,6 +154,8 @@ int main(int argc, char **argv)
         result = update_route_destination_address(argv[2], id, argv[4]);
     if (result)
         fprintf(stderr, "Destination request failed (SDK error %d).\n", result);
+    else if (go_visit)
+        puts(marked ? "Visit acknowledged." : "Service returned a false visit status.");
     else if (member_visit) {
         json_object *status = NULL;
         json_object_object_get_ex(getJSONResponse(), "status", &status);
