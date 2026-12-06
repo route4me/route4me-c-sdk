@@ -202,7 +202,7 @@ enum response_format { LEGACY_JSON, LEGACY_CONTAINER_JSON, STRICT_JSON, STRICT_2
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD,
                        PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, STOP_STATUS_RESPONSE, GO_MARK_VISIT_RESPONSE,
-                       BULK_ROUTE_MOVE_RESPONSE, ROUTE_DESTINATION_REMOVAL_RESPONSE };
+                       BULK_ROUTE_MOVE_RESPONSE, ROUTE_DESTINATION_REMOVAL_RESPONSE, ORDER_ROUTE_RESPONSE };
 
 static void set_mark_visit_http_error(const char *body, size_t size);
 static int set_bulk_move_http_error(const char *body, size_t size);
@@ -214,6 +214,7 @@ static const char *response_status_error(enum response_format format)
         case ROUTE_DESTINATION_REMOVAL_RESPONSE: return "Route destination removal returned an unsuccessful HTTP status";
         case ROUTE_RENAME_RESPONSE: return "Route rename returned an unsuccessful HTTP status";
         case BULK_ROUTE_MOVE_RESPONSE: return "Address move returned an unsuccessful HTTP status";
+        case ORDER_ROUTE_RESPONSE: return "Adding orders returned an unsuccessful HTTP status";
         case PHP_JSON_OR_204:
         case STRICT_2XX_JSON: return "Request returned an unsuccessful HTTP status";
         case CUSTOMER_RESPONSE: return "Customer request returned an unsuccessful HTTP status";
@@ -242,6 +243,7 @@ static bool accepts_http_status(enum response_format format, long code)
         case PHP_JSON_OR_204:
         case GROUP_SEARCH_RESPONSE: return code == 200 || code == 201 || code == 202 || code == 204;
         case STRICT_2XX_JSON:
+        case ORDER_ROUTE_RESPONSE:
         case CUSTOMER_RESPONSE:
         case OA_ANALYSIS_JSON:
         case OA_ANALYSIS_DOWNLOAD:
@@ -325,7 +327,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         free(chunk.memory);
         if (format == STRICT_2XX_JSON || format == STRICT_204_EMPTY || format == PHP_JSON_OR_204 ||
             format == ROUTE_RENAME_RESPONSE || format == ROUTE_DESTINATION_REMOVAL_RESPONSE ||
-            format == BULK_ROUTE_MOVE_RESPONSE || format == OA_ANALYSIS_JSON ||
+            format == BULK_ROUTE_MOVE_RESPONSE || format == ORDER_ROUTE_RESPONSE || format == OA_ANALYSIS_JSON ||
             format == OA_ANALYSIS_DOWNLOAD || format == ROUTE_EXPORT_DOWNLOAD ||
             format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE) {
             cleanCurrentResponse();
@@ -347,6 +349,12 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
             chunk.size = 0;
             curl_easy_setopt(curl, CURLOPT_URL, redirect_url);
             curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, NULL);
+            if (format == ORDER_ROUTE_RESPONSE &&
+                (curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L) != CURLE_OK ||
+                 curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL) != CURLE_OK)) {
+                free(chunk.memory);
+                return ERR_CURL;
+            }
             CURLcode res = curl_easy_perform(curl);
             if(res != CURLE_OK)
             {
@@ -388,7 +396,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     }
     const char *status_error = response_status_error(format);
     bool require_json = format == STRICT_2XX_JSON || format == ROUTE_RENAME_RESPONSE || format == BULK_ROUTE_MOVE_RESPONSE ||
-                        format == BARCODE_RESPONSE ||
+                        format == BARCODE_RESPONSE || format == ORDER_ROUTE_RESPONSE ||
                         format == GROUP_SEARCH_RESPONSE || format == PHP_JSON_OR_204 || format == WEBINAR_JSON_RESPONSE ||
                         format == OA_ANALYSIS_JSON || format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE;
     if (status_error) {
@@ -5673,11 +5681,18 @@ int add_order(json_object *data)
 
 int add_order_to_route(const char *id, json_object *data, int redirect)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "redirect", json_object_new_int(redirect));
-    json_object_object_add(props, "route_id", json_object_new_string(id));
-    return request(REQ_PUT, ROUTE_HOST, props, json_payload(data), NULL);
+    if (str_empty(id))
+        return ERR_PARAM;
+    char *key = curl_easy_escape(curl, m_key, 0), *route = curl_easy_escape(curl, id, 0);
+    char *url = key && route ? curl_maprintf("%s%s?api_key=%s&redirect=%d&route_id=%s",
+                                             ROUTE4ME_HOST, ROUTE_HOST, key, redirect, route) : NULL;
+    const char *payload = json_payload(data);
+    int result = url && (!data || payload) ?
+                 request_json_url(REQ_PUT, url, payload, ORDER_ROUTE_RESPONSE, false) : ERR_CURL;
+    curl_free(url);
+    curl_free(route);
+    curl_free(key);
+    return result;
 }
 
 #define ORDER_FILTER_URL "https://api.route4me.com/api.v4/order.php?"
