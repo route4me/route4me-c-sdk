@@ -2100,16 +2100,16 @@ int delete_custom_note_type_v4(int64_t id)
     return custom_note_type_v4_result(result, json_type_object);
 }
 
-static bool lookup_has_coordinate(const json_object *lookup, const char *name)
+static bool has_coordinate_number(const json_object *object, const char *name)
 {
     json_object *coordinate = NULL;
-    return json_object_object_get_ex(lookup, name, &coordinate) &&
+    return json_object_object_get_ex(object, name, &coordinate) &&
            (json_object_is_type(coordinate, json_type_int) || json_object_is_type(coordinate, json_type_double));
 }
 
 static bool valid_destination_lookup(const json_object *lookup, enum RouteLookupAuth auth)
 {
-    if (!lookup_has_coordinate(lookup, "lat") || !lookup_has_coordinate(lookup, "lng"))
+    if (!has_coordinate_number(lookup, "lat") || !has_coordinate_number(lookup, "lng"))
         return false;
     if (auth == ROUTE_LOOKUP_QUERY_KEY) {
         json_object *server = NULL;
@@ -2434,13 +2434,6 @@ int list_route_destinations_v5(const char *json_body)
     if (result)
         return result;
     return route_destination_v5_request(REQ_POST, ROUTE_DESTINATIONS_V5_URL "/list", json_body, DESTINATION_ITEMS);
-}
-
-static bool has_coordinate_number(json_object *coordinate, const char *name)
-{
-    json_object *value = NULL;
-    return json_object_object_get_ex(coordinate, name, &value) &&
-           (json_object_is_type(value, json_type_double) || json_object_is_type(value, json_type_int));
 }
 
 int get_route_destination_sequence_v5(const char *json_body)
