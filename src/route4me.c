@@ -3990,14 +3990,17 @@ done:
     return result;
 }
 
-static bool add_registration_field(curl_mime *form, struct byte_buffer *body,
-                                   const char *name, const char *value)
+static bool add_mime_text_field(curl_mime *form, const char *name, const char *value)
 {
-    if (!form)
-        return append_urlencoded_field(body, name, value);
     curl_mimepart *part = curl_mime_addpart(form);
     return part && curl_mime_name(part, name) == CURLE_OK &&
            curl_mime_data(part, value, CURL_ZERO_TERMINATED) == CURLE_OK;
+}
+
+static bool add_registration_field(curl_mime *form, struct byte_buffer *body,
+                                   const char *name, const char *value)
+{
+    return form ? add_mime_text_field(form, name, value) : append_urlencoded_field(body, name, value);
 }
 
 int register_account(enum AccountRegistrationEncoding encoding, const char *plan,
@@ -5465,6 +5468,146 @@ int get_oa_member_device_stop(const char *device_id, uint64_t timestamp)
     char suffix[sizeof("/stops/18446744073709551615?")];
     snprintf(suffix, sizeof(suffix), "/stops/%" PRIu64 "?", timestamp);
     return oa_device_request(OA_DEVICES_URL, device_id, suffix, OA_DEVICE_STOP);
+}
+
+enum oa_connection_reply { OA_CONNECTION_RECORD, OA_CONNECTION_REMOVAL, OA_CONNECTION_LIST, OA_CONNECTION_DRAW };
+
+static int oa_connection_result(int result, enum oa_connection_reply expected)
+{
+    if (result == ERR_CURL_RESP && getRawResponse()) {
+        json_object *error = NULL;
+        if (parse_object_body(getRawResponse(), &error) == 0)
+            current_response.m_json_resp = error;
+    }
+    if (result)
+        return result;
+
+    json_object *reply = getJSONResponse(), *data = NULL, *error = NULL;
+    if ((json_object_object_get_ex(reply, "error", &error) && error) ||
+        (json_object_object_get_ex(reply, "errors", &error) && error)) {
+        const char message[] = "Telematics directory request returned a service error";
+        setCurrentResponse(ERR_API, message, sizeof(message) - 1);
+        return ERR_API;
+    }
+    bool valid = json_object_object_get_ex(reply, "data", &data);
+    if (valid) {
+        switch (expected) {
+            case OA_CONNECTION_REMOVAL:
+                valid = data == NULL;
+                break;
+            case OA_CONNECTION_RECORD:
+                valid = json_object_is_type(data, json_type_object);
+                break;
+            case OA_CONNECTION_LIST:
+                valid = json_array_contains_only(data, json_type_object);
+                break;
+            case OA_CONNECTION_DRAW: {
+                json_object *total = NULL, *filtered = NULL, *draw = NULL;
+                valid = json_array_contains_only(data, json_type_object) &&
+                        json_object_object_get_ex(reply, "recordsTotal", &total) && json_object_is_type(total, json_type_int) &&
+                        json_object_object_get_ex(reply, "recordsFiltered", &filtered) && json_object_is_type(filtered, json_type_int) &&
+                        json_object_object_get_ex(reply, "draw", &draw) && json_object_is_type(draw, json_type_int);
+                break;
+            }
+        }
+    }
+    if (valid)
+        return 0;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Unexpected telematics directory response";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
+static int oa_participant_connection(enum ReqType method, const char *participant_id, const char *connection_id,
+                                     const char *json_body)
+{
+    if (!*m_key || !valid_oa_user_id(participant_id) || (method != REQ_POST && !valid_oa_user_id(connection_id)))
+        return ERR_PARAM;
+    if (method == REQ_POST || method == REQ_PUT) {
+        int result = validate_object_body(json_body, NULL);
+        if (result)
+            return result;
+    }
+    char *participant = curl_easy_escape(curl, participant_id, 0);
+    if (!participant)
+        return ERR_CURL;
+    char *prefix = curl_maprintf(OA_DIRECTORY_URL "participants/%s/telematics-connection%s", participant,
+                                 connection_id ? "/" : "");
+    curl_free(participant);
+    char *url = prefix ? url_with_api_key(prefix, connection_id, "?") : NULL;
+    curl_free(prefix);
+    if (!url)
+        return ERR_CURL;
+    int result = request_json_url_with_headers(method, url, json_body, V5_STATUS_RESPONSE, method != REQ_GET, true);
+    curl_free(url);
+    return oa_connection_result(result, method == REQ_DELETE ? OA_CONNECTION_REMOVAL : OA_CONNECTION_RECORD);
+}
+
+int create_oa_participant_connection(const char *participant_id, const char *json_body)
+{
+    return oa_participant_connection(REQ_POST, participant_id, NULL, json_body);
+}
+
+int get_oa_participant_connection(const char *participant_id, const char *connection_id)
+{
+    return oa_participant_connection(REQ_GET, participant_id, connection_id, NULL);
+}
+
+int update_oa_participant_connection(const char *participant_id, const char *connection_id, const char *json_body)
+{
+    return oa_participant_connection(REQ_PUT, participant_id, connection_id, json_body);
+}
+
+int delete_oa_participant_connection(const char *participant_id, const char *connection_id)
+{
+    return oa_participant_connection(REQ_DELETE, participant_id, connection_id, NULL);
+}
+
+int list_oa_telematics_connections(const uint32_t *offset, const uint32_t *limit)
+{
+    if (!*m_key)
+        return ERR_PARAM;
+    char *url = url_with_api_key(OA_DIRECTORY_URL "telematics-connections", NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    char skip[sizeof("4294967295")], take[sizeof("4294967295")];
+    if (offset)
+        snprintf(skip, sizeof(skip), "%" PRIu32, *offset);
+    if (limit)
+        snprintf(take, sizeof(take), "%" PRIu32, *limit);
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "offset", offset ? skip : NULL) && append_query_filter(&url, "limit", limit ? take : NULL))
+        result = request_json_url(REQ_GET, url, NULL, V5_STATUS_RESPONSE, true);
+    curl_free(url);
+    return oa_connection_result(result, OA_CONNECTION_LIST);
+}
+
+int draw_oa_user_directory(enum OaDirectoryDrawResource resource, int64_t start, int64_t length, int64_t draw)
+{
+    if (!*m_key || (resource != OA_DRAW_PLAIN_PARTICIPANTS && resource != OA_DRAW_TELEMATICS_CONNECTIONS))
+        return ERR_PARAM;
+    const char *endpoint = resource == OA_DRAW_PLAIN_PARTICIPANTS ? OA_DIRECTORY_URL "participants/plain" :
+                                                                   OA_DIRECTORY_URL "telematics-connections";
+    char *url = url_with_api_key(endpoint, NULL, "?");
+    curl_mime *form = curl_mime_init(curl);
+    struct curl_slist *headers = curl_slist_append(NULL, "Accept: application/json");
+    char values[3][32];
+    snprintf(values[0], sizeof(values[0]), "%" PRId64, start);
+    snprintf(values[1], sizeof(values[1]), "%" PRId64, length);
+    snprintf(values[2], sizeof(values[2]), "%" PRId64, draw);
+    int result = ERR_CURL;
+    if (url && form && headers && add_mime_text_field(form, "start", values[0]) &&
+        add_mime_text_field(form, "length", values[1]) && add_mime_text_field(form, "draw", values[2])) {
+        result = transfer_request(REQ_POST, url, NULL, form, headers, V5_STATUS_RESPONSE);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+        curl_easy_setopt(curl, CURLOPT_MIMEPOST, (curl_mime *)NULL);
+    }
+    curl_slist_free_all(headers);
+    curl_mime_free(form);
+    curl_free(url);
+    return oa_connection_result(result, OA_CONNECTION_DRAW);
 }
 
 int get_oa_directory_user(enum OaDirectoryGroup group, const char *user_id)
