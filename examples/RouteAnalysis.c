@@ -49,7 +49,16 @@ int main(int argc, char **argv)
     int result = ERR_PARAM;
 
     init(key, 0);
-    if (argc == 3 && !strcmp(argv[1], "report")) {
+    if (argc == 5 && !strcmp(argv[1], "statistics") && read_number(argv[3], &from) && read_number(argv[4], &to)) {
+        static const char *const resources[] = {"gps-tracks", "analysis-sessions", "depots", "routes",
+                                                "route-destinations", "stops", "telematics-connections"};
+        for (size_t i = 0; i < sizeof(resources) / sizeof(resources[0]); ++i) {
+            if (!strcmp(argv[2], resources[i])) {
+                result = get_oa_grouped_statistics((enum OaStatistic)i, from, to);
+                break;
+            }
+        }
+    } else if (argc == 3 && !strcmp(argv[1], "report")) {
         result = get_oa_analysis_report(argv[2], &sections);
     } else if (argc == 3 && !strcmp(argv[1], "original-route")) {
         result = get_oa_analysis_original_route_summary(argv[2], NULL);
@@ -75,6 +84,8 @@ int main(int argc, char **argv)
     if (result == ERR_PARAM) {
         fputs("Usage: RouteAnalysis report REPORT_ID | original-route ROUTE_ID | analyzed-route ANALYZED_ROUTE_ID\n"
               "       RouteAnalysis member MEMBER_ID FROM_TS TRIM_TS | monitor START LENGTH TS_FROM TS_TO\n"
+              "       RouteAnalysis statistics RESOURCE FROM_TS TRIM_TS\n"
+              "       Resources: gps-tracks, analysis-sessions, depots, routes, route-destinations, stops, telematics-connections\n"
               "       RouteAnalysis download MEMBER_ID FROM_TS TRIM_TS OUTPUT.xls\n"
               "       RouteAnalysis download-comparison ANALYZED_ROUTE_ID OUTPUT.xls\n", stderr);
     } else if (result) {

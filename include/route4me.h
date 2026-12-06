@@ -1647,6 +1647,16 @@ struct OaAnalysisSections {
     const int *show_detailed_routes_analysis;
 };
 
+enum OaStatistic {
+    OA_STATS_GPS_TRACKS, OA_STATS_ANALYSIS_SESSIONS, OA_STATS_DEPOTS, OA_STATS_ROUTES,
+    OA_STATS_ROUTE_DESTINATIONS, OA_STATS_STOPS, OA_STATS_TELEMATICS_CONNECTIONS
+};
+
+/** Read grouped counts for an OA resource between ordered, nonnegative Unix timestamps.
+ * The full JSON reply is available through the standard getters. Its data
+ * array contains time strings and integer counters in service order. */
+int get_oa_grouped_statistics(enum OaStatistic statistic, int64_t from_ts, int64_t trim_ts);
+
 /** Read OA analysis data as JSON. A NULL sections pointer uses the service defaults.
  * IDs must be nonempty path segments other than "." or "..". Timestamps are
  * ordered, nonnegative Unix seconds. member_id must be positive. */

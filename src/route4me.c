@@ -5191,6 +5191,41 @@ int get_depot_docs(void)
 
 #define OA_ANALYSIS_URL "https://oa.route4me.com/api/v1/analysis"
 
+int get_oa_grouped_statistics(enum OaStatistic statistic, int64_t from_ts, int64_t trim_ts)
+{
+    static const char *const paths[] = {
+        "gps-track/received", "analysis-session/created", "depot/detected", "route/created",
+        "route-destination/created", "stop/detected", "telematic-connection/created"
+    };
+    if (!*m_key || (unsigned)statistic >= sizeof(paths) / sizeof(paths[0]) || from_ts < 0 || from_ts > trim_ts)
+        return ERR_PARAM;
+    char *key = curl_easy_escape(curl, m_key, 0);
+    if (!key)
+        return ERR_CURL;
+    char *url = curl_maprintf("https://oa.route4me.com/api/v1/statistics/%s/count-grouped"
+                              "?api_key=%s&from_ts=%" PRId64 "&trim_ts=%" PRId64,
+                              paths[statistic], key, from_ts, trim_ts);
+    curl_free(key);
+    int result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    curl_free(url);
+    if (result)
+        return result;
+    json_object *rows = NULL;
+    bool valid = json_object_object_get_ex(getJSONResponse(), "data", &rows) && json_object_is_type(rows, json_type_array);
+    for (size_t i = 0; valid && i < json_object_array_length(rows); ++i) {
+        json_object *row = json_object_array_get_idx(rows, i), *time = NULL, *counter = NULL;
+        valid = json_object_object_get_ex(row, "time", &time) && json_object_is_type(time, json_type_string) &&
+                json_object_object_get_ex(row, "counter", &counter) && json_object_is_type(counter, json_type_int);
+    }
+    if (valid)
+        return 0;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected grouped statistics with time and counter fields";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
 /* Owns the URL allocated by url_with_api_key, including on validation errors. */
 static int oa_analysis_get(char *url, const struct OaAnalysisSections *sections, size_t *download_size)
 {
