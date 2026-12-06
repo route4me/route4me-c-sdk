@@ -3196,9 +3196,17 @@ int export_route_v5(const char *route_id, const struct RouteExportOptions *optio
     if ((all_fields != 0 && all_fields != 1) || (options && options->column_count && !options->columns))
         return ERR_PARAM;
     char *url = url_with_api_key("https://wh.route4me.com/modules/api/v5.0/route-export/", route_id, "/export?");
+    if (!url)
+        return ERR_CURL;
+    if ((!options || !options->column_count) && all_fields && !strcmp(format, "csv")) {
+        const char *form = "all_custom_fields=True&format=csv";
+        int result = transfer_request_with_size(REQ_POST, url, form, NULL, NULL, ROUTE_EXPORT_DOWNLOAD, length);
+        curl_free(url);
+        return result;
+    }
     struct byte_buffer body = {0};
     int result = ERR_CURL;
-    if (!url || !append_urlencoded_field(&body, "all_custom_fields", all_fields ? "True" : "False") ||
+    if (!append_urlencoded_field(&body, "all_custom_fields", all_fields ? "True" : "False") ||
         !append_urlencoded_field(&body, "format", format))
         goto done;
     if (options) {

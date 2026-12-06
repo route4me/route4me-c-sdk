@@ -398,6 +398,21 @@ static int check_route_export(void)
     expect_route_export(defaults, "", 0, 200);
     CHECK(export_route_v5(route, &empty, &length) == 0 && matched() && !length);
     CHECK(getRawResponse() && !*getRawResponse() && !getJSONResponse());
+    const int on = 1;
+    struct RouteExportOptions no_columns = {.format = "csv", .all_custom_fields = &on, .columns = columns};
+    expect_route_export(defaults, binary, sizeof(binary), 200);
+    CHECK(export_route_v5(route, &no_columns, &length) == 0 && matched() && length == sizeof(binary));
+    CHECK(!memcmp(getRawResponse(), binary, length));
+    no_columns.all_custom_fields = &off;
+    expect_route_export("all_custom_fields=False&format=csv", csv, sizeof(csv) - 1, 200);
+    CHECK(export_route_v5(route, &no_columns, &length) == 0 && matched());
+    no_columns.all_custom_fields = NULL;
+    no_columns.format = "CSV";
+    expect_route_export("all_custom_fields=True&format=CSV", csv, sizeof(csv) - 1, 200);
+    CHECK(export_route_v5(route, &no_columns, &length) == 0 && matched());
+    no_columns.format = "";
+    expect_route_export("all_custom_fields=True&format=", "", 0, 200);
+    CHECK(export_route_v5(route, &no_columns, &length) == 0 && matched() && length == 0);
 
     expect_route_export(defaults, "{\"code\":406}", sizeof("{\"code\":406}") - 1, 406);
     length = 42;
