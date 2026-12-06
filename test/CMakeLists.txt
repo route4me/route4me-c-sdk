@@ -95,6 +95,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(AccountRegistrationTest PRIVATE "LINKER:--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_easy_getinfo")
         target_link_options(AddressBookGroupRequests PRIVATE "LINKER:--wrap=curl_easy_getinfo")
         target_link_options(RouteDestinationAddressTest PRIVATE "LINKER:--wrap=curl_easy_getinfo")
+        target_link_options(BulkDeleteRoutesTest PRIVATE
+            "LINKER:--wrap=curl_easy_getinfo,--wrap=curl_mime_addpart,--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_mime_free,--wrap=curl_slist_free_all")
         target_link_options(RouteDestinationsV5Test PRIVATE "LINKER:--wrap=curl_easy_getinfo")
         target_link_options(RouteAnalysisTest PRIVATE "LINKER:--wrap=curl_easy_getinfo")
         target_link_options(RouteSchedulesTest PRIVATE "LINKER:--wrap=curl_easy_getinfo")

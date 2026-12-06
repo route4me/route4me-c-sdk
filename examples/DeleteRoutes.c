@@ -5,8 +5,9 @@
 
 int main(int argc, char **argv)
 {
-    if (argc < 3 || (strcmp(argv[1], "v4") && strcmp(argv[1], "v5"))) {
-        fputs("Usage: DeleteRoutes v4|v5 ROUTE_ID [ROUTE_ID ...]\n", stderr);
+    if (argc < 3 || (strcmp(argv[1], "v4") && strcmp(argv[1], "v5") && strcmp(argv[1], "destinations"))) {
+        fputs("Usage: DeleteRoutes v4|v5 ROUTE_ID [ROUTE_ID ...]\n"
+              "       DeleteRoutes destinations DESTINATION_ID [DESTINATION_ID ...]\n", stderr);
         return EXIT_FAILURE;
     }
     char *key = getenv("ROUTE4ME_API_KEY");
@@ -21,9 +22,15 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < count; ++i)
         ids[i] = argv[i + 2];
     init(key, 0);
-    int result = !strcmp(argv[1], "v4") ? delete_routes_v4(ids, count) : delete_routes_v5(ids, count);
+    int result;
+    if (!strcmp(argv[1], "destinations"))
+        result = delete_route_destinations_v4(ids, count);
+    else if (!strcmp(argv[1], "v4"))
+        result = delete_routes_v4(ids, count);
+    else
+        result = delete_routes_v5(ids, count);
     if (result)
-        fprintf(stderr, "Route deletion failed (SDK error %d).\n", result);
+        fprintf(stderr, "Deletion failed (SDK error %d).\n", result);
     else if (getRawResponse())
         puts(getRawResponse());
     cleanUp();
