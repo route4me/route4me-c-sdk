@@ -42,7 +42,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(DeserializeBufferingBenchmark PRIVATE "LINKER:--wrap=setvbuf")
         target_link_options(QueryArgumentTest PRIVATE "LINKER:--wrap=strdup,--wrap=free")
         target_link_options(RouteDataTableTest PRIVATE
-            "LINKER:--wrap=curl_maprintf,--wrap=curl_easy_escape,--wrap=realloc")
+            "LINKER:--wrap=curl_maprintf,--wrap=curl_easy_escape,--wrap=realloc,--wrap=curl_easy_getinfo")
         add_executable(DeviceLicenseRequestTest DeviceLicenseRequestTest.c)
         target_link_libraries(DeviceLicenseRequestTest PRIVATE route4me CURL::libcurl)
         target_link_options(DeviceLicenseRequestTest PRIVATE
