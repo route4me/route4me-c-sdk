@@ -16,7 +16,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(SdkRequestBenchmark PRIVATE
             "LINKER:--wrap=curl_easy_reset,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_mime_name,--wrap=curl_mime_data")
         foreach(name IN ITEMS AccountRegistrationTest AddressBookGroupRequests StreetRequestTest RequestBodyTest OptimizationRequestTest MimeRequestTest QueryArgumentTest TerritoryCoverageTest ActivityFeedReadsTest RouteSchedulesTest
-                              UserLocationsRequestTest OrderCustomFieldsTest OrderReadsTest RouteDataTableTest RouteDestinationAddressTest
+                              UserLocationsRequestTest OrderCustomFieldsTest OrderReadsTest OrderBearerOperationsTest RouteDataTableTest RouteDestinationAddressTest
                               BulkDeleteRoutesTest AddressBarcodesTest AddressBookJobsTest RouteAnalysisTest DriverReviewRequestsTest PodWorkflowsTest
                               RouteDestinationsV5Test)
             add_executable(${name} "${name}.c")
@@ -125,6 +125,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(RouteDestinationAddressTest PRIVATE "LINKER:--wrap=main,--wrap=curl_easy_getinfo")
         target_link_options(BulkDeleteRoutesTest PRIVATE
             "LINKER:--wrap=curl_easy_getinfo,--wrap=curl_mime_addpart,--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_mime_free,--wrap=curl_slist_free_all")
+        target_link_options(OrderBearerOperationsTest PRIVATE "LINKER:--wrap=curl_easy_getinfo")
         target_link_options(RouteDestinationsV5Test PRIVATE "LINKER:--wrap=curl_easy_getinfo")
         target_link_options(RouteAnalysisTest PRIVATE "LINKER:--wrap=curl_easy_getinfo")
         target_sources(UserLocationsRequestTest PRIVATE ../examples/RouteDeviceHistory.c)
