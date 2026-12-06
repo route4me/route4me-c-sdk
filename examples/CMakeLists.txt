@@ -229,6 +229,9 @@ TARGET_LINK_LIBRARIES(RouteAnalysis route4me)
 ADD_EXECUTABLE(OaDirectory OaDirectory.c)
 TARGET_LINK_LIBRARIES(OaDirectory route4me)
 
+ADD_EXECUTABLE(OaMemberDevices OaMemberDevices.c)
+TARGET_LINK_LIBRARIES(OaMemberDevices route4me)
+
 ADD_EXECUTABLE(DetectStops DetectStops.c)
 TARGET_LINK_LIBRARIES(DetectStops route4me)
 

@@ -1642,6 +1642,20 @@ int list_oa_directory_users(enum OaDirectoryGroup group, enum OaDirectoryView vi
  * group. The response getters expose the full envelope and its data object. */
 int get_oa_directory_user(enum OaDirectoryGroup group, const char *user_id);
 
+/** List all OA member devices, or pass a member ID for a single member's
+ * devices. The full JSON reply contains a data array and can include metadata. */
+int list_oa_member_devices(const char *member_id);
+
+/** Look up a device by its opaque ID. The service returns a data array. */
+int get_oa_member_device(const char *device_id);
+
+/** Read the track as an ordered array of position records, including custom_data. */
+int get_oa_member_device_track(const char *device_id);
+
+/** Read a device stop by Unix timestamp in seconds. The full response contains
+ * a data object with stop information. A service error returns ERR_CURL_RESP. */
+int get_oa_member_device_stop(const char *device_id, uint64_t timestamp);
+
 /** Create an OA admin, participant, or vendor from the supplied JSON object. */
 int create_oa_directory_user(enum OaDirectoryGroup group, const char *json_body);
 
