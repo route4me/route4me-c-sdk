@@ -44,6 +44,9 @@ TARGET_LINK_LIBRARIES(GetRouteByPath route4me)
 ADD_EXECUTABLE(RouteGeometryV4 RouteGeometryV4.c)
 TARGET_LINK_LIBRARIES(RouteGeometryV4 route4me)
 
+ADD_EXECUTABLE(RenameRoute RenameRoute.c)
+TARGET_LINK_LIBRARIES(RenameRoute route4me)
+
 ADD_EXECUTABLE(GetRouteDirections GetRouteDirections.c)
 TARGET_LINK_LIBRARIES(GetRouteDirections route4me)
 
