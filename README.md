@@ -163,6 +163,15 @@ With `ROUTE4ME_API_KEY` set in the environment, pass a JSON trace file to the Op
 ./build/examples/DetectStops examples/stop-detection.json
 ```
 
+### Read a vehicle job with bearer authentication
+
+Set `ROUTE4ME_API_KEY` in the environment and pass the ID returned by the vehicle bulk operation. These commands report the HTTP status and print the original JSON response.
+
+```sh
+./build/examples/VehicleReads status-bearer "$JOB_ID"
+./build/examples/VehicleReads result-bearer "$JOB_ID"
+```
+
 ### V4 avoidance zones
 
 With `ROUTE4ME_BUILD_EXAMPLES=ON` and `ROUTE4ME_API_KEY` set in your environment, run an operation from the repository root. Creation prints the zone object, including its assigned `territory_id`. Use that value for `ZONE_ID` when updating or deleting the zone. Edit the payload file to change the name, color or geometry.

@@ -28,11 +28,16 @@ int main(int argc, char **argv)
 
     init(key, 0);
     int result = ERR_PARAM;
+    long job_http_status = 0;
     struct VehiclePageQuery query = {0};
     if (argc == 3 && !strcmp(argv[1], "status"))
         result = get_vehicle_job_status(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "result"))
         result = get_vehicle_job_result(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "status-bearer"))
+        result = get_vehicle_job_status_bearer_v5(argv[2], &job_http_status);
+    else if (argc == 3 && !strcmp(argv[1], "result-bearer"))
+        result = get_vehicle_job_result_bearer_v5(argv[2], &job_http_status);
     else if (argc == 3 && !strcmp(argv[1], "state"))
         result = get_vehicles_by_state(argv[2]);
     else if (argc >= 3 && argc <= 5 && !strcmp(argv[1], "track"))
@@ -50,8 +55,11 @@ int main(int argc, char **argv)
              positive(argv[2], &query.page) && positive(argv[3], &query.per_page))
         result = get_paginated_vehicles(&query);
 
+    if (job_http_status)
+        fprintf(stderr, "Vehicle job request returned HTTP %ld.\n", job_http_status);
     if (result == ERR_PARAM)
         fputs("Usage: VehicleReads status JOB_ID | result JOB_ID | state STATE | page [PAGE PER_PAGE]\n"
+              "       VehicleReads status-bearer JOB_ID | result-bearer JOB_ID\n"
               "       VehicleReads locations '[\"VEHICLE_ID_1\",\"VEHICLE_ID_2\"]'\n"
               "       VehicleReads track VEHICLE_ID [START [END]] | profile-by-plate LICENSE_PLATE\n", stderr);
     else if (result)
