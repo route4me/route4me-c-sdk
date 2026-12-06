@@ -1162,6 +1162,13 @@ enum SessionValidationProfile {
  * valid reply, including the member ID returned by the service. */
 int validate_session_json(enum SessionValidationProfile profile, const char *session_id, int64_t member_id);
 
+/** Request expiry of one explicit legacy member session. Supply a nonblank
+ * session GUID, a positive user ID and a response length pointer. On HTTP 200,
+ * read exactly *response_size bytes from getRawResponse() before the next
+ * SDK request or cleanUp(). The acknowledgment can be empty or binary.
+ * The return value reports request success. The caller interprets the reply. */
+int expire_member_session(const char *session_guid, int64_t user_id, size_t *response_size);
+
 /** \brief Get subusers
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
