@@ -271,6 +271,9 @@ TARGET_LINK_LIBRARIES(GetOrder route4me)
 ADD_EXECUTABLE(OrderCustomFields OrderCustomFields.c)
 TARGET_LINK_LIBRARIES(OrderCustomFields route4me)
 
+ADD_EXECUTABLE(OrderBearerOperations OrderBearerOperations.c)
+TARGET_LINK_LIBRARIES(OrderBearerOperations route4me)
+
 ADD_EXECUTABLE(OrderReads OrderReads.c)
 TARGET_LINK_LIBRARIES(OrderReads route4me)
 
