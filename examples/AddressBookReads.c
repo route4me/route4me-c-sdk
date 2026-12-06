@@ -1,6 +1,7 @@
 #include <route4me.h>
 #include <errno.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +42,17 @@ done:
     return result;
 }
 
+static int page_value(const char *text, int *out)
+{
+    char *end;
+    errno = 0;
+    long value = strtol(text, &end, 10);
+    if (end == text || *end || errno == ERANGE || value < 0 || value > INT_MAX)
+        return 0;
+    *out = (int)value;
+    return 1;
+}
+
 static int submit_job(const char *operation, const char *authentication, const char *body)
 {
     static const struct { const char *name; enum AddressBookJobOperation value; } operations[] = {
@@ -77,6 +89,25 @@ int main(int argc, char **argv)
     int64_t id;
     if (argc == 2 && !strcmp(argv[1], "fields"))
         result = get_address_custom_fields_v5();
+    else if (argc == 3 && !strcmp(argv[1], "create-v4") && *argv[2])
+        result = add_address_book_contact(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "get-v4") && *argv[2])
+        result = get_address_book_contacts(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "get-v5") && positive_id(argv[2], &id))
+        result = get_address_book_contact_v5(id);
+    else if (argc == 3 && !strcmp(argv[1], "delete-v4") && *argv[2])
+        result = remove_address_book_contact(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "update-v4"))
+        result = update_address_book_contact(NULL, argv[2]);
+    else if (argc == 4 && !strcmp(argv[1], "update-v4") && *argv[2] && *argv[3])
+        result = update_address_book_contact(argv[2], argv[3]);
+    else if (argc == 3 && !strcmp(argv[1], "search-v4"))
+        result = get_address_book_by_text(argv[2], NULL);
+    else if (argc == 5 && !strcmp(argv[1], "search-v4")) {
+        struct Limit page;
+        if (page_value(argv[3], &page.offset) && page_value(argv[4], &page.limit))
+            result = get_address_book_by_text(argv[2], &page);
+    }
     else if (argc == 3 && !strcmp(argv[1], "customers"))
         result = list_customers_v5(argv[2]);
     else if ((argc == 2 || argc == 3) && !strcmp(argv[1], "customer-contacts-v4")) {
@@ -155,6 +186,10 @@ int main(int argc, char **argv)
 
     if (result == ERR_PARAM)
         fputs("Usage: AddressBookReads locations-v4 [COMMA_SEPARATED_IDS] (first 25 locations)\n"
+              "       AddressBookReads create-v4 CONTACT_JSON | get-v4 ID | get-v5 ID | delete-v4 ID\n"
+              "       AddressBookReads update-v4 [ID] CONTACT_JSON (include address_id in JSON when omitting ID)\n"
+              "       AddressBookReads search-v4 QUERY [OFFSET LIMIT]\n"
+              "       V4 IDs and search terms accept existing URL escapes (use %2B for a literal plus).\n"
               "       AddressBookReads customers '{\"page\":1,\"per_page\":20}' | customer-contacts-v4 [SEARCH]\n"
               "       AddressBookReads fields | job JOB_ID | clusters [DISPLAY [QUERY]] | clusters-json JSON\n"
               "       AddressBookReads job-status|job-result key|bearer JOB_ID\n"
