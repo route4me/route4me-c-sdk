@@ -18,12 +18,14 @@ int main(int argc, char **argv)
     int territories = argc == 4 && !strcmp(argv[1], "territories");
     int job_update = argc == 7 && !strcmp(argv[1], "update-job");
     int depot_update = argc == 9 && !strcmp(argv[1], "update-depot");
-    if (!view && !download && !channel && !territories && !job_update && !depot_update) {
+    int simulate = argc == 6 && !strcmp(argv[1], "simulate");
+    if (!view && !download && !channel && !territories && !job_update && !depot_update && !simulate) {
         fputs("Usage: DepotFiles view|download JOB_ID OUTPUT_FILE\n"
               "       DepotFiles channel OUTPUT_FILE\n"
               "       DepotFiles territories PAGE OUTPUT_FILE\n"
               "       DepotFiles update-job JOB_ID FUEL|- INFLATION|- MPG|- OUTPUT_FILE\n"
-              "       DepotFiles update-depot DEPOT_ID NAME DRIVER|- VEHICLE|- ONETIME|- RECURRING|- OUTPUT_FILE\n", stderr);
+              "       DepotFiles update-depot DEPOT_ID NAME DRIVER|- VEHICLE|- ONETIME|- RECURRING|- OUTPUT_FILE\n"
+              "       DepotFiles simulate DEPOTS_CSV LOCATIONS_CSV SETTINGS_JSON OUTPUT_FILE\n", stderr);
         return EXIT_FAILURE;
     }
 
@@ -39,7 +41,7 @@ int main(int argc, char **argv)
         }
         page = (uint64_t)value;
     }
-    if (territories || job_update || depot_update) {
+    if (territories || job_update || depot_update || simulate) {
         key = getenv("ROUTE4ME_API_KEY");
         if (!key || !*key || strlen(key) >= 100) {
             fputs("Set ROUTE4ME_API_KEY to a nonempty key shorter than 100 bytes.\n", stderr);
@@ -48,9 +50,17 @@ int main(int argc, char **argv)
     }
 
     struct DepotHttpResponse response = {0};
+    json_object *settings = simulate ? json_object_from_file(argv[4]) : NULL;
+    if (simulate && !json_object_is_type(settings, json_type_object)) {
+        fputs("Supply a JSON object containing the simulation text fields.\n", stderr);
+        json_object_put(settings);
+        return EXIT_FAILURE;
+    }
     init(key, 0);
     int result;
-    if (view)
+    if (simulate)
+        result = create_depot_simulation(argv[2], argv[3], settings, &response);
+    else if (view)
         result = view_depot_job(argv[2], &response);
     else if (download)
         result = download_depot_job(argv[2], &response);
@@ -82,6 +92,7 @@ int main(int argc, char **argv)
             fputs("Could not write the depot response file.\n", stderr);
     }
     free_depot_http_response(&response);
+    json_object_put(settings);
     cleanUp();
     return result ? EXIT_FAILURE : EXIT_SUCCESS;
 }
