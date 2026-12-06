@@ -1128,6 +1128,14 @@ int find_asset_route(const char *query);
 /** List user locations. Read the result with the SDK's response getters. */
 int get_user_locations(void);
 
+/** Read account locations once and select positions with an exact route ID.
+ * On success, *matches owns an array of member records with matching tracking
+ * arrays. Array order is retained; keyed member records use lexical key order.
+ * Release the independent result with json_object_put(). A JSON null or no
+ * matches produces an empty array. On error *matches is NULL. The ordinary
+ * response getters expose the unfiltered service reply. */
+int get_user_locations_for_route(const char *route_id, json_object **matches);
+
 /** Submit device_id, device_type and format to the mobile device license service.
  * The service may create a device record. All three arguments must be nonempty.
  * A successful request exposes the service reply through getRawResponse() and,
@@ -1603,6 +1611,24 @@ int get_telematics_vendors(const struct VendorQuery *query);
 
 /** Read the OA vendor list. The response is available through the SDK getters. */
 int get_oa_vendors(void);
+
+/** Resources in the Optimization Analytics account directory. */
+enum OaDirectoryGroup {
+    OA_DIRECTORY_ADMINS, OA_DIRECTORY_AFFILIATES, OA_DIRECTORY_PARTICIPANTS, OA_DIRECTORY_VENDORS
+};
+enum OaDirectoryView {
+    OA_DIRECTORY_ALL, OA_DIRECTORY_ACTIVE, OA_DIRECTORY_PLAIN, OA_DIRECTORY_INACTIVE
+};
+
+/** Read a directory collection. Admins, affiliates, and vendors support all and
+ * active views. Participants support plain and inactive views. Only the all
+ * affiliates view accepts an optional limit. The full JSON envelope, including
+ * the data array and any metadata, is available through the response getters. */
+int list_oa_directory_users(enum OaDirectoryGroup group, enum OaDirectoryView view, const uint32_t *limit);
+
+/** Read one directory user. Pass the account's user ID within the selected
+ * group. The response getters expose the full envelope and its data object. */
+int get_oa_directory_user(enum OaDirectoryGroup group, const char *user_id);
 
 /** Read the OA system algorithm catalog. The JSON response contains a data array. */
 int get_oa_algorithms(void);

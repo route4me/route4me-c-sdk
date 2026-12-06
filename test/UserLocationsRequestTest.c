@@ -10,6 +10,7 @@
 #define ASSET "https://api.route4me.com/api/asset/find_route.php"
 #define LEGACY "https://www.route4me.com/api.v4/status.php"
 #define KEY "api_key=off%26line"
+#define FILTER_URL "https://www.route4me.com/api/track/view_user_locations.php?" KEY "&format=json"
 #define MEMBER_EXPORT "https://wh.route4me.com/modules/api/v5.0/tracking-history/export?" KEY "&format=json&member_id="
 #define QUERY "query=A%26B%20%23%2F"
 #define DEVICE_ARGS "?route_id=r%2F7%20%26%23&" KEY
@@ -100,6 +101,68 @@ static int matched(void)
 } } while (0)
 
 int __real_main(int argc, char **argv);
+int location_lookup_example_main(int argc, char **argv);
+
+static int check_route_locations(void)
+{
+    const char route[] = "route/? +&";
+    const char page[] = "{\"b\":{\"member_data\":{\"member_id\":4294967301},\"tracking\":["
+                        "{\"route_id\":\"other\"},{\"route_id\":\"route/? +&\",\"n\":2},"
+                        "{\"route_id\":\"Route/? +&\"},{\"route_id\":\"route/? +&\\u0000tail\"},"
+                        "{\"route_id\":\"route/? +&\",\"n\":3}]},\"z\":{\"tracking\":null},"
+                        "\"c\":{\"tracking\":[]},\"a\":{\"extra\":null,\"tracking\":{\"route_id\":\"route/? +&\",\"n\":1}}}";
+    const char want[] = "[{\"extra\":null,\"tracking\":[{\"route_id\":\"route/? +&\",\"n\":1}]},"
+                        "{\"member_data\":{\"member_id\":4294967301},\"tracking\":[{\"route_id\":\"route/? +&\","
+                        "\"n\":2},{\"route_id\":\"route/? +&\",\"n\":3}]}]";
+    int result = 0;
+    json_object *matches = NULL, *next = NULL, *expected = json_tokener_parse(want);
+    json_object *record = NULL, *position = NULL, *borrowed = NULL;
+    expect(FILTER_URL, NULL, page);
+    CHECK(expected && get_user_locations_for_route(route, &matches) == 0 && matched() &&
+          json_object_equal(matches, expected) && json_object_object_get_ex(getJSONResponse(), "a", &record));
+    CHECK(json_object_object_get_ex(record, "tracking", &position) && json_object_object_get_ex(position, "route_id", &borrowed));
+    json_object_object_add(position, "n", json_object_new_int(99));
+    CHECK(json_object_equal(matches, expected));
+    const char ordered[] = "[{\"tracking\":{\"route_id\":\"route/? +&\",\"n\":5}},null,"
+                           "{\"tracking\":[null,{\"route_id\":\"route/? +&\",\"n\":4}]}]";
+    expect(FILTER_URL, NULL, ordered);
+    CHECK(get_user_locations_for_route(json_object_get_string(borrowed), &next) == 0 && matched() &&
+          json_object_array_length(next) == 2 && json_object_equal(matches, expected));
+    for (int i = 0; i < 2; ++i) {
+        json_object *positions = json_object_object_get(json_object_array_get_idx(next, i), "tracking");
+        CHECK(json_object_get_int(json_object_object_get(json_object_array_get_idx(positions, 0), "n")) == 5 - i);
+    }
+    json_object_put(next);
+    next = NULL;
+    const char *empty[] = {"null", "{}", "[]", "[{}, {\"tracking\":[{\"route_id\":null},{},null]}]"};
+    for (size_t i = 0; i < sizeof(empty) / sizeof(empty[0]); ++i) {
+        expect(FILTER_URL, NULL, empty[i]);
+        CHECK(get_user_locations_for_route(route, &next) == 0 && matched() && next && !json_object_array_length(next));
+        json_object_put(next);
+        next = NULL;
+    }
+    const char *invalid[] = {"", "{", "1", "[true]", "{\"a\":1}", "[{\"tracking\":1}]", "[{\"tracking\":[false]}]",
+                             "[{\"tracking\":{\"route_id\":\"route/? +&\"}},{\"tracking\":{\"route_id\":42}}]"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        expect(FILTER_URL, NULL, invalid[i]);
+        CHECK(get_user_locations_for_route(route, &next) == ERR_JSON && matched() && !next);
+    }
+    expect(FILTER_URL, NULL, "[]");
+    status_code = 503;
+    CHECK(get_user_locations_for_route(route, &next) == ERR_CURL_RESP && transfers == 1 && !mismatch && !next);
+    expect(FILTER_URL, NULL, "[]");
+    CHECK(get_user_locations_for_route(route, &next) == 0 && matched() && !getErrorCode());
+    json_object_put(next);
+    next = NULL;
+    expect(NULL, NULL, NULL);
+    CHECK(get_user_locations_for_route("", &next) == ERR_PARAM && get_user_locations_for_route(NULL, &next) == ERR_PARAM &&
+          get_user_locations_for_route(route, NULL) == ERR_PARAM && !transfers && !next);
+done:
+    json_object_put(expected);
+    json_object_put(next);
+    json_object_put(matches);
+    return result;
+}
 
 static int check_member_export(void)
 {
@@ -143,10 +206,15 @@ int __wrap_main(void)
     CHECK(setenv("ROUTE4ME_API_KEY", key, 1) == 0);
     expect(MEMBER_EXPORT "4294967301", NULL, "{\"data\":[]}");
     CHECK(__real_main(3, args) == EXIT_SUCCESS && transfers == 1 && !mismatch);
+    char *route_args[] = {"LocationLookup", "route-users", "north", NULL};
+    expect(FILTER_URL, NULL, "[{\"tracking\":[{\"route_id\":\"north\"},{\"route_id\":\"south\"}]}]");
+    CHECK(location_lookup_example_main(3, route_args) == EXIT_SUCCESS && transfers == 1 && !mismatch);
     char empty_key[] = "";
     init(empty_key, 0);
     expect(NULL, NULL, NULL);
     CHECK(export_member_tracking_history_v5(1) == ERR_PARAM && !transfers);
+    json_object *none = NULL;
+    CHECK(get_user_locations_for_route("r", &none) == ERR_PARAM && !none && !transfers);
     cleanUp();
     init(legacy_key, 0);
     expect(LEGACY "?api_key=offline&tracking=sample-id", NULL, "{\"status\":true}");
@@ -155,6 +223,7 @@ int __wrap_main(void)
 
     init(key, 0);
     CHECK(check_member_export() == 0);
+    CHECK(check_route_locations() == 0);
 
     expect(ENDPOINT "?" KEY "&" QUERY, ENDPOINT "?" QUERY "&" KEY, locations);
     CHECK(search_user_locations("A&B #/") == 0 && matched());
