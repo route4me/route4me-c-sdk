@@ -1946,6 +1946,11 @@ int list_telematics_connections_v5(int page, int per_page, const char *connectio
 /** Register a V4 telematics member by positive ID with the configured API key. */
 int register_telematics_member(int64_t member_id);
 
+/** Register a vendor account on the telematics gateway using the configured
+ * SDK key. member_id must be positive; is_virtual is explicitly 0 or 1.
+ * The complete response carries the new gateway credential. */
+int register_telematics_vendor_account(int64_t member_id, int is_virtual);
+
 /** Create a V4 gateway connection with its API token and caller-supplied JSON body. */
 int create_telematics_connection(const char *api_token, const char *json_body);
 

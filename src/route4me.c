@@ -6843,6 +6843,29 @@ static int gateway_detail_error(int result, const char *message)
     return result;
 }
 
+int register_telematics_vendor_account(int64_t member_id, int is_virtual)
+{
+    cleanCurrentResponse();
+    if (!*m_key || member_id <= 0 || (is_virtual != 0 && is_virtual != 1))
+        return ERR_PARAM;
+    char id[sizeof(member_id) * CHAR_BIT + 1];
+    snprintf(id, sizeof(id), "%" PRId64, member_id);
+    char *url = url_with_api_key(TELEMATICS_GATEWAY_URL, NULL, "?");
+    if (!url || !append_query_filter(&url, "member_id", id) ||
+        !append_query_filter(&url, "is_virtual", is_virtual ? "true" : "false")) {
+        curl_free(url);
+        return ERR_CURL;
+    }
+    int result = gateway_get_url(url, "Accept: text/html", PRIVATE_JSON);
+    if (result)
+        return result;
+    json_object *token = NULL;
+    if (!json_object_object_get_ex(getJSONResponse(), "api_token", &token) ||
+        !json_object_is_type(token, json_type_string))
+        return gateway_detail_error(ERR_JSON, "Expected a gateway account response");
+    return 0;
+}
+
 int get_gateway_connection(const char *api_token, const char *connection_token)
 {
     cleanCurrentResponse();
