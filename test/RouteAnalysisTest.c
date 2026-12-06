@@ -204,6 +204,81 @@ done:
 
 #define DIRECTORY "https://oa.route4me.com/api/v1/user/"
 
+static void expect_member_device(const char *endpoint, const char *response, long status)
+{
+    expect(endpoint, KEY, JSON_ACCEPT, response, strlen(response), status);
+}
+
+static int check_member_devices(void)
+{
+    int result = 0;
+    const char devices[] = DIRECTORY "members/devices";
+    const char member_devices[] = DIRECTORY "members/m%20%26%2F%3F/devices";
+    const char device[] = DIRECTORY "members/devices/d%20%26%2F%3F";
+    const char track[] = DIRECTORY "members/devices/d%20%26%2F%3F/track";
+    const char stop[] = DIRECTORY "members/devices/d%20%26%2F%3F/stops/4294967301";
+    const char id[] = "d &/?";
+    const char rows[] = "{ \"data\":[{\"external_id\":\"first\",\"vehicle_model\":null},{\"external_id\":\"second\"}],"
+                        "\"metadata\":{\"total\":2},\"future_field\":true }\n";
+    const char positions[] = "[{\"timestamp\":4294967301,\"latitude\":1.5,\"longitude\":-2.0,"
+                             "\"custom_data\":{\"extra\":false}},{\"timestamp\":4294967302}]";
+    const char record[] = "{\"data\":{\"stop_timestamp\":4294967301,\"stop_duration\":12,\"extra\":null}}";
+    const char failure[] = "{\"code\":\"argument.required\",\"error\":\"Stop missing\",\"message\":\"Missing stop\","
+                           "\"method\":\"GET\",\"details\":{\"device_id\":\"sample\",\"stop_timestamp\":\"0\"}}";
+    json_object *data = NULL, *field = NULL, *value = NULL;
+
+    expect_member_device(devices, rows, 200);
+    CHECK(list_oa_member_devices(NULL) == 0 && matched() && !strcmp(getRawResponse(), rows));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "metadata", &field) &&
+          json_object_object_get_ex(field, "total", &value) && json_object_get_int(value) == 2);
+    expect_member_device(member_devices, "{\"data\":[],\"metadata\":{\"total\":0}}", 200);
+    CHECK(list_oa_member_devices("m &/?") == 0 && matched() && json_object_object_get_ex(getJSONResponse(), "data", &data) &&
+          json_object_array_length(data) == 0);
+    expect_member_device(device, rows, 200);
+    CHECK(get_oa_member_device(id) == 0 && matched() && json_object_object_get_ex(getJSONResponse(), "future_field", &field));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data) && json_object_array_length(data) == 2 &&
+          json_object_object_get_ex(json_object_array_get_idx(data, 0), "vehicle_model", &field) && !field &&
+          json_object_object_get_ex(json_object_array_get_idx(data, 1), "external_id", &field) &&
+          !strcmp(json_object_get_string(field), "second"));
+    expect_member_device(track, positions, 200);
+    CHECK(get_oa_member_device_track(id) == 0 && matched() && !strcmp(getRawResponse(), positions) &&
+          json_object_array_length(getJSONResponse()) == 2);
+    CHECK(json_object_object_get_ex(json_object_array_get_idx(getJSONResponse(), 0), "custom_data", &field) &&
+          json_object_object_get_ex(field, "extra", &value) && !json_object_get_boolean(value));
+    expect_member_device(stop, record, 200);
+    CHECK(get_oa_member_device_stop(id, UINT64_C(4294967301)) == 0 && matched() &&
+          json_object_object_get_ex(getJSONResponse(), "data", &data) && json_object_object_get_ex(data, "stop_timestamp", &field) &&
+          json_object_get_uint64(field) == UINT64_C(4294967301));
+    expect_member_device(DIRECTORY "members/devices/id/stops/18446744073709551615", record, 200);
+    CHECK(get_oa_member_device_stop("id", UINT64_MAX) == 0 && matched());
+
+    expect_member_device(device, "{\"data\":{}}", 200);
+    CHECK(get_oa_member_device(id) == ERR_JSON && matched() && !getJSONResponse());
+    expect_member_device(devices, "{\"data\":[null]}", 200);
+    CHECK(list_oa_member_devices(NULL) == ERR_JSON && matched() && !getJSONResponse());
+    expect_member_device(track, "{\"data\":[]}", 200);
+    CHECK(get_oa_member_device_track(id) == ERR_JSON && matched() && !getJSONResponse());
+    expect_member_device(track, "[42]", 200);
+    CHECK(get_oa_member_device_track(id) == ERR_JSON && matched() && !getJSONResponse());
+    expect_member_device(stop, "{\"data\":[]}", 200);
+    CHECK(get_oa_member_device_stop(id, UINT64_C(4294967301)) == ERR_JSON && matched() && !getJSONResponse());
+    expect_member_device(stop, failure, 200);
+    CHECK(get_oa_member_device_stop(id, UINT64_C(4294967301)) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_member_device(DIRECTORY "members/devices/id/stops/0", failure, 404);
+    CHECK(get_oa_member_device_stop("id", 0) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_member_device(devices, rows, 302);
+    CHECK(list_oa_member_devices(NULL) == ERR_CURL_RESP && matched());
+    expect_member_device(track, "[] trailing", 200);
+    CHECK(get_oa_member_device_track(id) == ERR_JSON && matched());
+    expect_member_device(track, "[]", 200);
+    CHECK(get_oa_member_device_track(id) == 0 && matched() && !getErrorCode());
+    expect(NULL, NULL, NULL, NULL, 0, 0);
+    CHECK(list_oa_member_devices("") == ERR_PARAM && get_oa_member_device(NULL) == ERR_PARAM &&
+          get_oa_member_device_track("..") == ERR_PARAM && get_oa_member_device_stop(" \t", 0) == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 static int check_directory_reads(void)
 {
     const struct { enum OaDirectoryGroup group; enum OaDirectoryView view; const char *path; } lists[] = {
@@ -675,6 +750,8 @@ int main(void)
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL, 0, 0);
     CHECK(get_oa_grouped_statistics(OA_STATS_ROUTES, 0, 1) == ERR_PARAM && !transfers);
+    CHECK(list_oa_member_devices(NULL) == ERR_PARAM && get_oa_member_device("id") == ERR_PARAM &&
+          get_oa_member_device_track("id") == ERR_PARAM && get_oa_member_device_stop("id", 0) == ERR_PARAM && !transfers);
     CHECK(create_oa_directory_user(OA_DIRECTORY_ADMINS, "{}") == ERR_PARAM &&
           update_oa_directory_user(OA_DIRECTORY_VENDORS, "id", "{}") == ERR_PARAM &&
           set_oa_directory_user_active(OA_DIRECTORY_VENDORS, "id", 0) == ERR_PARAM && !transfers);
@@ -694,6 +771,7 @@ int main(void)
     init(key, 0);
     CHECK(check_route_data_proxy() == 0);
     CHECK(check_directory_reads() == 0);
+    CHECK(check_member_devices() == 0);
     CHECK(check_directory_writes() == 0);
     CHECK(check_grouped_statistics() == 0);
     CHECK(check_oa_vehicle_info() == 0);

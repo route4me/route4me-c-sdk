@@ -163,6 +163,23 @@ With `ROUTE4ME_API_KEY` set in the environment, pass a JSON trace file to the Op
 ./build/examples/DetectStops examples/stop-detection.json
 ```
 
+### Read OA member devices, tracks and stops
+
+With `ROUTE4ME_API_KEY` set, run these commands from the build directory.
+
+```sh
+examples/OaMemberDevices list
+examples/OaMemberDevices list MEMBER_ID
+examples/OaMemberDevices device DEVICE_ID
+examples/OaMemberDevices track DEVICE_ID
+examples/OaMemberDevices stop DEVICE_ID UNIX_SECONDS
+```
+
+The device lists and device lookup return an envelope with a `data` array.
+Track points arrive in an ordered array. A stop lookup returns a `data` object
+for the supplied timestamp. The SDK response getters expose the full successful
+reply. [Published request and response examples](https://github.com/route4me/route4me-curl/tree/c96af7da7f3fbd11b71b84e172c10e32401d619c/Linux/Route4Me%20OA/Devices)
+
 ### Read device location history
 
 Set `ROUTE4ME_API_KEY` in the environment. The history commands read the tracking endpoint for a route with a named period or Unix timestamp bounds. The nonempty command prints `null` for an empty `data` array and the complete response for a populated one.

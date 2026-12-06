@@ -5309,6 +5309,68 @@ static bool valid_oa_user_id(const char *id)
     return valid_path_id(id) && id[strspn(id, " \t\r\n\v\f")];
 }
 
+enum oa_device_result { OA_DEVICE_ROWS, OA_DEVICE_TRACK, OA_DEVICE_STOP };
+
+#define OA_MEMBERS_URL OA_DIRECTORY_URL "members/"
+#define OA_DEVICES_URL OA_MEMBERS_URL "devices/"
+
+static int oa_device_request(const char *prefix, const char *id, const char *suffix, enum oa_device_result shape)
+{
+    if (!*m_key || !valid_oa_user_id(id))
+        return ERR_PARAM;
+    char *url = url_with_api_key(prefix, id, suffix);
+    int result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    curl_free(url);
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse(), *data = NULL;
+    if (shape == OA_DEVICE_TRACK && json_array_contains_only(reply, json_type_object))
+        return 0;
+    if (json_object_is_type(reply, json_type_object)) {
+        if (json_object_object_get_ex(reply, "data", &data) &&
+            ((shape == OA_DEVICE_ROWS && json_array_contains_only(data, json_type_object)) ||
+             (shape == OA_DEVICE_STOP && json_object_is_type(data, json_type_object))))
+            return 0;
+        json_object *code = NULL, *error = NULL;
+        if (json_object_object_get_ex(reply, "code", &code) && json_object_is_type(code, json_type_string) &&
+            json_object_object_get_ex(reply, "error", &error) && json_object_is_type(error, json_type_string)) {
+            cleanCurrentResponse();
+            const char message[] = "Member device request returned a service error";
+            setCurrentResponse(ERR_CURL_RESP, message, sizeof(message) - 1);
+            return ERR_CURL_RESP;
+        }
+    }
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Unexpected member device response shape";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
+int list_oa_member_devices(const char *member_id)
+{
+    if (member_id)
+        return oa_device_request(OA_MEMBERS_URL, member_id, "/devices?", OA_DEVICE_ROWS);
+    return oa_device_request(OA_MEMBERS_URL, "devices", "?", OA_DEVICE_ROWS);
+}
+
+int get_oa_member_device(const char *device_id)
+{
+    return oa_device_request(OA_DEVICES_URL, device_id, "?", OA_DEVICE_ROWS);
+}
+
+int get_oa_member_device_track(const char *device_id)
+{
+    return oa_device_request(OA_DEVICES_URL, device_id, "/track?", OA_DEVICE_TRACK);
+}
+
+int get_oa_member_device_stop(const char *device_id, uint64_t timestamp)
+{
+    char suffix[sizeof("/stops/18446744073709551615?")];
+    snprintf(suffix, sizeof(suffix), "/stops/%" PRIu64 "?", timestamp);
+    return oa_device_request(OA_DEVICES_URL, device_id, suffix, OA_DEVICE_STOP);
+}
+
 int get_oa_directory_user(enum OaDirectoryGroup group, const char *user_id)
 {
     if (!valid_oa_user_id(user_id))
