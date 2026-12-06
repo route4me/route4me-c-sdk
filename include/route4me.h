@@ -1605,6 +1605,11 @@ int create_oa_report_settings(const char *json_body);
  * ID. The JSON response contains a data array. */
 int list_oa_depots(const char *algo_id, int64_t member_id);
 
+/** List up to limit telematics vehicle records from Optimization Analytics.
+ * Use a positive limit. The response getters retain the complete JSON page,
+ * including metadata and the ordered data array. */
+int list_oa_vehicle_info(int64_t limit);
+
 /** Read one detected OA depot. Its ID is encoded as a single path segment
  * and must be nonempty and different from "." and "..". The JSON response
  * contains data and metadata objects. */

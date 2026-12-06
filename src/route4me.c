@@ -5039,6 +5039,32 @@ int create_oa_report_settings(const char *json_body)
 
 #define OA_DEPOTS_URL "https://oa.route4me.com/api/v1/depot/"
 
+int list_oa_vehicle_info(int64_t limit)
+{
+    if (!*m_key || limit <= 0)
+        return ERR_PARAM;
+    char *url = url_with_api_key("https://oa.route4me.com/api/v1/vehicles_info/all", NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    char count[32];
+    snprintf(count, sizeof(count), "%" PRId64, limit);
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "limit", count))
+        result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    curl_free(url);
+    if (result)
+        return result;
+    json_object *rows = NULL;
+    if (json_object_object_get_ex(getJSONResponse(), "data", &rows) &&
+        json_array_contains_only(rows, json_type_object))
+        return 0;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected a vehicle information page with a data array of records";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
 int list_oa_depots(const char *algo_id, int64_t member_id)
 {
     if (str_empty(algo_id) || member_id <= 0)

@@ -49,7 +49,9 @@ int main(int argc, char **argv)
     int result = ERR_PARAM;
 
     init(key, 0);
-    if (argc == 5 && !strcmp(argv[1], "statistics") && read_number(argv[3], &from) && read_number(argv[4], &to)) {
+    if (argc == 3 && !strcmp(argv[1], "vehicles") && read_number(argv[2], &length)) {
+        result = list_oa_vehicle_info(length);
+    } else if (argc == 5 && !strcmp(argv[1], "statistics") && read_number(argv[3], &from) && read_number(argv[4], &to)) {
         static const char *const resources[] = {"gps-tracks", "analysis-sessions", "depots", "routes",
                                                 "route-destinations", "stops", "telematics-connections"};
         for (size_t i = 0; i < sizeof(resources) / sizeof(resources[0]); ++i) {
@@ -85,6 +87,7 @@ int main(int argc, char **argv)
         fputs("Usage: RouteAnalysis report REPORT_ID | original-route ROUTE_ID | analyzed-route ANALYZED_ROUTE_ID\n"
               "       RouteAnalysis member MEMBER_ID FROM_TS TRIM_TS | monitor START LENGTH TS_FROM TS_TO\n"
               "       RouteAnalysis statistics RESOURCE FROM_TS TRIM_TS\n"
+              "       RouteAnalysis vehicles LIMIT\n"
               "       Resources: gps-tracks, analysis-sessions, depots, routes, route-destinations, stops, telematics-connections\n"
               "       RouteAnalysis download MEMBER_ID FROM_TS TRIM_TS OUTPUT.xls\n"
               "       RouteAnalysis download-comparison ANALYZED_ROUTE_ID OUTPUT.xls\n", stderr);
