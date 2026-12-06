@@ -1500,7 +1500,8 @@ int search_vehicles_v5(const char *json_body);
 
 /** Submit asynchronous vehicle updates. The JSON body contains a vehicles
  * array of objects with vehicle_id and the fields to update. Read the
- * acceptance reply using the response getters.
+ * acceptance reply using the response getters. An empty HTTP 202 succeeds
+ * with an empty raw response and NULL JSON.
  */
 int bulk_update_vehicles_v5(const char *json_body);
 
