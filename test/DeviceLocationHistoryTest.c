@@ -17,13 +17,13 @@ static const char *expected_url, *url, *reply;
 static curl_write_callback writer;
 static void *writer_data;
 static struct curl_slist *headers;
-static int accept, calls, mismatch;
+static int expect_accept, calls, mismatch;
 static long status;
 
 static void expect(const char *endpoint, int accept_json, long code, const char *response)
 {
     expected_url = endpoint;
-    accept = accept_json;
+    expect_accept = accept_json;
     status = code;
     reply = response;
     url = NULL;
@@ -62,7 +62,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     (void)handle;
     ++calls;
     if (!expected_url || !url || strcmp(expected_url, url) || !writer || !reply ||
-        (accept ? !headers || strcmp(headers->data, "Accept: application/json") || headers->next : headers != NULL)) {
+        (expect_accept ? !headers || strcmp(headers->data, "Accept: application/json") || headers->next : headers != NULL)) {
         mismatch = 1;
         return CURLE_OK;
     }
