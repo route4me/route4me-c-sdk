@@ -200,13 +200,13 @@ enum response_format { LEGACY_JSON, RAPID_STREET_JSON, STRICT_JSON, STRICT_2XX_J
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD,
-                       FALLBACK_TABLE_RESPONSE };
+                       PHP_JSON_OR_204 };
 
 static const char *response_status_error(enum response_format format)
 {
     switch (format) {
         case STRICT_204_EMPTY: return "Request requires HTTP 204";
-        case FALLBACK_TABLE_RESPONSE:
+        case PHP_JSON_OR_204:
         case STRICT_2XX_JSON: return "Request returned an unsuccessful HTTP status";
         case CUSTOMER_RESPONSE: return "Customer request returned an unsuccessful HTTP status";
         case OA_ANALYSIS_JSON:
@@ -229,7 +229,7 @@ static bool accepts_http_status(enum response_format format, long code)
     switch (format) {
         case STRICT_204_EMPTY: return code == 204;
         case WEBINAR_JSON_RESPONSE: return code == 200;
-        case FALLBACK_TABLE_RESPONSE:
+        case PHP_JSON_OR_204:
         case GROUP_SEARCH_RESPONSE: return code == 200 || code == 201 || code == 202 || code == 204;
         case STRICT_2XX_JSON:
         case CUSTOMER_RESPONSE:
@@ -307,7 +307,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     if(res != CURLE_OK)
     {
         free(chunk.memory);
-        if (format == STRICT_2XX_JSON || format == STRICT_204_EMPTY || format == FALLBACK_TABLE_RESPONSE || format == OA_ANALYSIS_JSON ||
+        if (format == STRICT_2XX_JSON || format == STRICT_204_EMPTY || format == PHP_JSON_OR_204 || format == OA_ANALYSIS_JSON ||
             format == OA_ANALYSIS_DOWNLOAD || format == ROUTE_EXPORT_DOWNLOAD ||
             format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE) {
             cleanCurrentResponse();
@@ -370,7 +370,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     }
     const char *status_error = response_status_error(format);
     bool require_json = format == STRICT_2XX_JSON || format == BARCODE_RESPONSE ||
-                        format == GROUP_SEARCH_RESPONSE || format == FALLBACK_TABLE_RESPONSE || format == WEBINAR_JSON_RESPONSE ||
+                        format == GROUP_SEARCH_RESPONSE || format == PHP_JSON_OR_204 || format == WEBINAR_JSON_RESPONSE ||
                         format == OA_ANALYSIS_JSON || format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE;
     if (status_error) {
         long http_code = 0L;
@@ -384,7 +384,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         if (http_code == 204 && (format == GROUP_SEARCH_RESPONSE ||
                                  (format == CUSTOMER_RESPONSE && method == REQ_DELETE)))
             empty_ack = true;
-        if (http_code == 204 && format == FALLBACK_TABLE_RESPONSE)
+        if (http_code == 204 && format == PHP_JSON_OR_204)
             format = STRICT_204_EMPTY;
         if (format == OA_ANALYSIS_DOWNLOAD || format == ROUTE_EXPORT_DOWNLOAD) {
             cleanCurrentResponse();
@@ -882,6 +882,16 @@ int get_route_data_table(enum RouteDataTableSource source, const char *filters_j
     return route_table_request(REQ_POST, url, filters_json);
 }
 
+static int php_response_result(int result, const char *error_message)
+{
+    json_object *errors = NULL;
+    if (!result && json_object_object_get_ex(getJSONResponse(), "errors", &errors) && errors) {
+        setCurrentResponse(ERR_API, error_message, strlen(error_message));
+        return ERR_API;
+    }
+    return result;
+}
+
 int get_fallback_route_data_table_query_key_v5(const char *filters_json)
 {
     if (!*m_key)
@@ -892,15 +902,9 @@ int get_fallback_route_data_table_query_key_v5(const char *filters_json)
         return result;
     json_object_put(filters);
     char *url = url_with_api_key(ROUTES_V5_URL "/fallback/datatable", NULL, "?");
-    result = request_json_url_with_headers(REQ_POST, url, filters_json, FALLBACK_TABLE_RESPONSE, false, false);
+    result = request_json_url_with_headers(REQ_POST, url, filters_json, PHP_JSON_OR_204, false, false);
     curl_free(url);
-    json_object *errors = NULL;
-    if (!result && json_object_object_get_ex(getJSONResponse(), "errors", &errors) && errors) {
-        const char message[] = "Fallback route table returned errors";
-        setCurrentResponse(ERR_API, message, sizeof(message) - 1);
-        return ERR_API;
-    }
-    return result;
+    return php_response_result(result, "Fallback route table returned errors");
 }
 
 int get_schedule_calendar(const struct ScheduleCalendarQuery *query)
@@ -1466,27 +1470,31 @@ int remove_optimization_destination_v4(const char *optimization_id, int64_t dest
 
 #define V4_ROUTE_BY_ID_URL "https://api.route4me.com/api.v4/route.php?route_id="
 
+static int join_ids(struct byte_buffer *joined, const char *const ids[], size_t count)
+{
+    if (!ids || !count)
+        return ERR_PARAM;
+    for (size_t i = 0; i < count; ++i) {
+        const char *id = ids[i];
+        if (!id || !id[strspn(id, " \t\r\n\v\f")] || strchr(id, ','))
+            return ERR_PARAM;
+        if ((i && !append_text(joined, ",")) || !append_text(joined, id))
+            return ERR_CURL;
+    }
+    return 0;
+}
+
 static int delete_selected_routes(const char *const route_ids[], size_t count, bool v5)
 {
-    if (!route_ids || !count)
-        return ERR_PARAM;
     struct byte_buffer ids = {0};
-    int result = ERR_CURL;
-    for (size_t i = 0; i < count; ++i) {
-        const char *id = route_ids[i];
-        if (!id || !id[strspn(id, " \t\r\n\v\f")] || strchr(id, ',')) {
-            result = ERR_PARAM;
-            goto done;
-        }
-        if ((i && !append_text(&ids, ",")) || !append_text(&ids, id))
-            goto done;
-    }
+    int result = join_ids(&ids, route_ids, count);
+    if (result)
+        goto done;
     if (v5) {
         char *escaped = curl_easy_escape(curl, ids.memory, 0);
         char *url = escaped ? curl_maprintf(ROUTES_V5_URL "/delete?route_id=%s", escaped) : NULL;
         curl_free(escaped);
-        if (url)
-            result = route_bearer_request(REQ_DELETE, url, "{}", true);
+        result = url ? route_bearer_request(REQ_DELETE, url, "{}", true) : ERR_CURL;
         curl_free(url);
     } else {
         result = request_with_api_key(REQ_DELETE, V4_ROUTE_BY_ID_URL, ids.memory, "&", NULL);
@@ -1504,6 +1512,35 @@ int delete_routes_v4(const char *const route_ids[], size_t count)
 int delete_routes_v5(const char *const route_ids[], size_t count)
 {
     return delete_selected_routes(route_ids, count, true);
+}
+
+int delete_route_destinations_v4(const char *const destination_ids[], size_t count)
+{
+    if (!*m_key)
+        return ERR_PARAM;
+    struct byte_buffer ids = {0};
+    int result = join_ids(&ids, destination_ids, count);
+    if (result) {
+        free(ids.memory);
+        return result;
+    }
+    char *url = url_with_api_key("https://api.route4me.com/actions/route/delete_route_destination.php?format=json",
+                                 NULL, "&");
+    curl_mime *form = curl_mime_init(curl);
+    curl_mimepart *part = form ? curl_mime_addpart(form) : NULL;
+    struct curl_slist *headers = curl_slist_append(NULL, "Accept: application/json");
+    result = ERR_CURL;
+    if (url && headers && part && curl_mime_name(part, "route_destination_ids") == CURLE_OK &&
+        curl_mime_data(part, ids.memory, ids.size) == CURLE_OK) {
+        result = transfer_request(REQ_POST, url, NULL, form, headers, PHP_JSON_OR_204);
+        curl_easy_setopt(curl, CURLOPT_MIMEPOST, (curl_mime *)NULL);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+    }
+    curl_mime_free(form);
+    curl_slist_free_all(headers);
+    curl_free(url);
+    free(ids.memory);
+    return php_response_result(result, "Route destination deletion returned errors");
 }
 
 int resequence_route_v4(const char *route_id, const int64_t *destination_id, const char *json_body)

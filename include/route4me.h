@@ -494,6 +494,12 @@ int update_route_destination_address(const char *route_id, int64_t destination_i
 /** Remove one destination from an optimization using the V4 API host. */
 int remove_optimization_destination_v4(const char *optimization_id, int64_t destination_id);
 
+/** Delete one or more destinations by ID using the multipart V4 action.
+ * Supply nonblank IDs without commas. Their order and duplicates are preserved.
+ * The response getters expose the full JSON reply. An empty HTTP 204 is a
+ * successful acknowledgment. A non-null top-level errors field returns ERR_API. */
+int delete_route_destinations_v4(const char *const destination_ids[], size_t count);
+
 /** Set route destination sequence numbers from an addresses JSON array inside an object.
  * Pass NULL for destination_id to scope the request only by route. */
 int resequence_route_v4(const char *route_id, const int64_t *destination_id, const char *json_body);
