@@ -1376,32 +1376,75 @@ int get_route_tracking_history(const char *route_id)
         route_id, "&", NULL);
 }
 
+static char *device_history_url(const char *endpoint, const char *route_id, const char *period,
+                                int64_t member_id, bool json, const int64_t *from, const int64_t *to)
+{
+    char *url = url_with_api_key(endpoint, route_id, "&");
+    if (!url)
+        return NULL;
+    char member[32], start[32], end[32];
+    if (member_id)
+        snprintf(member, sizeof(member), "%" PRId64, member_id);
+    if (from)
+        snprintf(start, sizeof(start), "%" PRId64, *from);
+    if (to)
+        snprintf(end, sizeof(end), "%" PRId64, *to);
+    if (append_query_filter(&url, "time_period", period) &&
+        append_query_filter(&url, "member_id", member_id ? member : NULL) &&
+        append_query_filter(&url, "format", json ? "json" : NULL) &&
+        append_query_filter(&url, "start_date", from ? start : NULL) &&
+        append_query_filter(&url, "end_date", to ? end : NULL))
+        return url;
+    curl_free(url);
+    return NULL;
+}
+
 static int route_device_history_request(const char *endpoint, const char *route_id, const char *period,
                                         const struct DeviceHistoryDateRange *range, int64_t member_id)
 {
     if (str_empty(route_id) || str_empty(period) || (strcmp(period, "custom") == 0) != (range != NULL) ||
         (range && range->start_date > range->end_date))
         return ERR_PARAM;
-
-    char *url = url_with_api_key(endpoint, route_id, "&");
+    char *url = device_history_url(endpoint, route_id, period, member_id, member_id != 0,
+                                   range ? &range->start_date : NULL, range ? &range->end_date : NULL);
     if (!url)
         return ERR_CURL;
-    char member[32], start[32], end[32];
-    if (member_id)
-        snprintf(member, sizeof(member), "%" PRId64, member_id);
-    if (range) {
-        snprintf(start, sizeof(start), "%" PRId64, range->start_date);
-        snprintf(end, sizeof(end), "%" PRId64, range->end_date);
-    }
-    int result = ERR_CURL;
-    if (append_query_filter(&url, "time_period", period) &&
-        append_query_filter(&url, "member_id", member_id ? member : NULL) &&
-        append_query_filter(&url, "format", member_id ? "json" : NULL) &&
-        append_query_filter(&url, "start_date", range ? start : NULL) &&
-        append_query_filter(&url, "end_date", range ? end : NULL))
-        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
+    int result = transfer_request(REQ_GET, url, NULL, NULL, NULL, STRICT_JSON);
     curl_free(url);
     return result;
+}
+
+#define DEVICE_HISTORY_ENDPOINT "https://api.route4me.com/api/track/get_device_location.php?route_id="
+
+int get_device_location_history_v4(const char *route_id, const char *period, const int64_t *start_date,
+                                   const int64_t *end_date, enum DeviceLocationHistoryResult view)
+{
+    if (!*m_key || str_empty(route_id) || str_empty(period) ||
+        (view != DEVICE_HISTORY_FULL_RESPONSE && view != DEVICE_HISTORY_NONEMPTY_DATA) ||
+        (strcmp(period, "custom") == 0) != (start_date != NULL || end_date != NULL) ||
+        (start_date && end_date && *start_date > *end_date))
+        return ERR_PARAM;
+    bool nonempty = view == DEVICE_HISTORY_NONEMPTY_DATA;
+    char *url = device_history_url(DEVICE_HISTORY_ENDPOINT, route_id, period, 0, true, start_date, end_date);
+    if (!url)
+        return ERR_CURL;
+    int result = request_json_url_with_headers(REQ_GET, url, NULL, V5_STATUS_RESPONSE, false, nonempty);
+    curl_free(url);
+    if (result || !nonempty)
+        return result;
+    json_object *locations = NULL;
+    if (!json_object_object_get_ex(getJSONResponse(), "data", &locations) ||
+        !json_object_is_type(locations, json_type_array)) {
+        json_object_put(current_response.m_json_resp);
+        current_response.m_json_resp = NULL;
+        setCurrentResponse(ERR_JSON, "Expected a device history data array", sizeof("Expected a device history data array") - 1);
+        return ERR_JSON;
+    }
+    if (!json_object_array_length(locations)) {
+        json_object_put(current_response.m_json_resp);
+        current_response.m_json_resp = NULL;
+    }
+    return 0;
 }
 
 int get_route_device_history(const char *route_id, const char *time_period,
@@ -1416,7 +1459,7 @@ int get_member_route_device_history(int64_t member_id, const char *route_id, con
 {
     if (member_id <= 0)
         return ERR_PARAM;
-    return route_device_history_request("https://api.route4me.com/api/track/get_device_location.php?route_id=",
+    return route_device_history_request(DEVICE_HISTORY_ENDPOINT,
                                         route_id, time_period, range, member_id);
 }
 
@@ -4363,15 +4406,46 @@ int find_asset_route(const char *query)
 int get_device_location(const char *route_id, int start_date, int end_date, const char *period,
                         int last_position, const char *format)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "route_id", json_object_new_string(route_id));
-    json_object_object_add(props, "format", json_object_new_string(format));
-    json_object_object_add(props, "last_position", json_object_new_int(last_position));
-    json_object_object_add(props, "time_period", json_object_new_string(period));
-    json_object_object_add(props, "start_date", json_object_new_int(start_date));
-    json_object_object_add(props, "end_date", json_object_new_int(end_date));
-    return request(REQ_GET, LOCATION_HOST, props, NULL, NULL);
+    if (!route_id || !period || !format)
+        return ERR_PARAM;
+    json_object *props = json_object_new_object();
+    if (!props)
+        return ERR_CURL;
+    if (!add_json_member(props, "api_key", json_object_new_string(m_key)) ||
+        !add_json_member(props, "route_id", json_object_new_string(route_id)) ||
+        !add_json_member(props, "format", json_object_new_string(format)) ||
+        !add_json_member(props, "last_position", json_object_new_int(last_position)) ||
+        !add_json_member(props, "time_period", json_object_new_string(period)) ||
+        !add_json_member(props, "start_date", json_object_new_int(start_date)) ||
+        !add_json_member(props, "end_date", json_object_new_int(end_date))) {
+        json_object_put(props);
+        return ERR_CURL;
+    }
+    /* Size the legacy URL from the serialized values so this entry point keeps its query
+     * spelling, including the requested format and numeric last_position, for existing callers. */
+    size_t capacity = strlen(ROUTE4ME_HOST) + strlen(LOCATION_HOST) + 1;
+    int result = ERR_CURL;
+    json_object_object_foreach(props, name, value) {
+        const char *json = json_object_to_json_string(value);
+        if (!json)
+            goto done;
+        size_t field = strlen(name) + 2;
+        size_t length = strlen(json);
+        if (field > SIZE_MAX - capacity || length > SIZE_MAX - capacity - field)
+            goto done;
+        capacity += field + length;
+    }
+    char *url = malloc(capacity);
+    if (url) {
+        strcpy(url, ROUTE4ME_HOST);
+        strcat(url, LOCATION_HOST);
+        make_arg(url, props);
+        result = transfer_request(REQ_GET, url, NULL, NULL, NULL, LEGACY_CONTAINER_JSON);
+        free(url);
+    }
+done:
+    json_object_put(props);
+    return result;
 }
 
 int geocode_address(const char *address, const int *detailed)
@@ -5532,6 +5606,148 @@ int get_oa_route_data_proxy(enum OaRouteDataView view, const char *id)
 
 #define DEPOT_APP_URL "https://apps.route4me.com/depots"
 #define DEPOT_API_URL DEPOT_APP_URL "/api/v0.1"
+
+void free_depot_http_response(struct DepotHttpResponse *response)
+{
+    if (response) {
+        free(response->headers);
+        free(response->body);
+        *response = (struct DepotHttpResponse){0};
+    }
+}
+
+static int receive_depot_response(const char *url, curl_mime *form, struct DepotHttpResponse *response)
+{
+    struct byte_buffer headers = {0}, body = {0};
+    int result = ERR_CURL;
+    curl_easy_reset(curl);
+    if (curl_easy_setopt(curl, CURLOPT_URL, url) == CURLE_OK &&
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, read_http_resp) == CURLE_OK &&
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body) == CURLE_OK &&
+        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, read_http_resp) == CURLE_OK &&
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &headers) == CURLE_OK &&
+        (!form || (curl_easy_setopt(curl, CURLOPT_MIMEPOST, form) == CURLE_OK &&
+                   curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT") == CURLE_OK))) {
+        CURLcode transfer = curl_easy_perform(curl);
+        CURLcode info = curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response->status);
+        result = transfer == CURLE_OK && info == CURLE_OK &&
+                 response->status >= 200 && response->status < 300 ? 0 : ERR_CURL_RESP;
+    }
+    curl_easy_reset(curl);
+    response->headers = headers.memory;
+    response->headers_size = headers.size;
+    response->body = body.memory;
+    response->body_size = body.size;
+    return result;
+}
+
+static int read_depot_job_bytes(const char *prefix, const char *id, struct DepotHttpResponse *response)
+{
+    if (!response || !valid_path_id(id)) {
+        free_depot_http_response(response);
+        return ERR_PARAM;
+    }
+    char *escaped = curl_easy_escape(curl, id, 0);
+    char *url = escaped ? curl_maprintf("%s%s", prefix, escaped) : NULL;
+    free_depot_http_response(response);
+    int result = url ? receive_depot_response(url, NULL, response) : ERR_CURL;
+    curl_free(url);
+    curl_free(escaped);
+    return result;
+}
+
+int view_depot_job(const char *id, struct DepotHttpResponse *response)
+{
+    return read_depot_job_bytes(DEPOT_API_URL "/job/view/", id, response);
+}
+
+int download_depot_job(const char *id, struct DepotHttpResponse *response)
+{
+    return read_depot_job_bytes(DEPOT_API_URL "/job/download/", id, response);
+}
+
+int get_depot_channel(struct DepotHttpResponse *response)
+{
+    free_depot_http_response(response);
+    if (!response)
+        return ERR_PARAM;
+    return receive_depot_response(DEPOT_API_URL "/channel/", NULL, response);
+}
+
+int list_depot_territories(uint64_t page, struct DepotHttpResponse *response)
+{
+    free_depot_http_response(response);
+    if (!response || !*m_key)
+        return ERR_PARAM;
+    char number[32];
+    snprintf(number, sizeof(number), "%" PRIu64, page);
+    char *url = url_with_api_key(DEPOT_APP_URL "/territory/api/v1.0/territory/", NULL, "?");
+    int result = ERR_CURL;
+    if (url && append_query_filter(&url, "page", number))
+        result = receive_depot_response(url, NULL, response);
+    curl_free(url);
+    return result;
+}
+
+static int write_depot_fields(const char *prefix, const char *id, const struct form_field *fields,
+                              size_t count, struct DepotHttpResponse *response)
+{
+    if (!response || !valid_path_id(id) || !*m_key) {
+        free_depot_http_response(response);
+        return ERR_PARAM;
+    }
+    char *escaped = curl_easy_escape(curl, id, 0);
+    char *url = escaped ? curl_maprintf("%s%s", prefix, escaped) : NULL;
+    curl_mime *form = curl_mime_init(curl);
+    int result = ERR_CURL;
+    if (url && form) {
+        for (size_t i = 0; i < count; ++i) {
+            if (!fields[i].value)
+                continue;
+            curl_mimepart *part = curl_mime_addpart(form);
+            if (!part || curl_mime_name(part, fields[i].name) != CURLE_OK ||
+                curl_mime_data(part, fields[i].value, CURL_ZERO_TERMINATED) != CURLE_OK)
+                goto done;
+        }
+        result = 0;
+    }
+done:
+    free_depot_http_response(response);
+    if (!result)
+        result = receive_depot_response(url, form, response);
+    curl_mime_free(form);
+    curl_free(url);
+    curl_free(escaped);
+    return result;
+}
+
+int update_depot_job(const char *id, const struct DepotJobUpdate *update, struct DepotHttpResponse *response)
+{
+    const struct form_field fields[] = {
+        {"api_key", m_key, false},
+        {"fuel_cost_per_gallon", update ? update->fuel_cost_per_gallon : NULL, false},
+        {"annual_inflation", update ? update->annual_inflation : NULL, false},
+        {"miles_per_gallon", update ? update->miles_per_gallon : NULL, false}
+    };
+    return write_depot_fields(DEPOT_API_URL "/job/", id, fields, sizeof(fields) / sizeof(fields[0]), response);
+}
+
+int update_depot(const char *id, const struct DepotUpdate *update, struct DepotHttpResponse *response)
+{
+    if (!update || str_empty(update->name)) {
+        free_depot_http_response(response);
+        return ERR_PARAM;
+    }
+    const struct form_field fields[] = {
+        {"api_key", m_key, false},
+        {"name", update->name, false},
+        {"cost_per_driver_per_hour", update->cost_per_driver_per_hour, false},
+        {"cost_per_vehicle_per_hour", update->cost_per_vehicle_per_hour, false},
+        {"onetime_fee", update->onetime_fee, false},
+        {"recurring_fee", update->recurring_fee, false}
+    };
+    return write_depot_fields(DEPOT_API_URL "/depot/", id, fields, sizeof(fields) / sizeof(fields[0]), response);
+}
 
 enum depot_reply { DEPOT_JOBS, DEPOT_ROUTES, DEPOT_DOCS };
 
