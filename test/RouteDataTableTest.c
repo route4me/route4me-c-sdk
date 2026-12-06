@@ -13,8 +13,9 @@ static const char *expected_url, *expected_body, *url, *body;
 static curl_write_callback writer;
 static void *writer_data;
 static struct curl_slist *headers;
-static int transfers, mismatch, post;
-static char reply[] = "{\"data\":[{\"route_id\":\"a\"}]}";
+static int transfers, mismatch, post, query_key;
+static const char *reply;
+static long reply_status;
 static int building_page;
 static size_t full_formats, formatted_bytes, growths, escapes, fail_growth, fail_escape;
 
@@ -55,6 +56,17 @@ static void expect(const char *endpoint, const char *payload)
     writer = NULL;
     writer_data = NULL;
     transfers = mismatch = post = 0;
+    query_key = 0;
+    reply_status = 200;
+    reply = "{\"data\":[{\"route_id\":\"a\"}]}";
+}
+
+static void expect_query_key(const char *payload, long status, const char *response)
+{
+    expect(ROUTES "/fallback/datatable?api_key=off%2B%26line", payload);
+    query_key = 1;
+    reply_status = status;
+    reply = response;
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -80,13 +92,28 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
     return CURLE_OK;
 }
 
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    if (info != CURLINFO_RESPONSE_CODE)
+        return CURLE_UNKNOWN_OPTION;
+    va_list args;
+    va_start(args, info);
+    *va_arg(args, long *) = reply_status;
+    va_end(args);
+    return CURLE_OK;
+}
+
 CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
     ++transfers;
     if (!expected_url || !url || strcmp(url, expected_url) || post != (expected_body != NULL))
         mismatch = 1;
-    if (!headers || !headers->data || strcmp(headers->data, "Authorization: Bearer offline")) {
+    if (query_key) {
+        if (headers || !post || !body || !expected_body || strcmp(body, expected_body))
+            mismatch = 1;
+    } else if (!headers || !headers->data || strcmp(headers->data, "Authorization: Bearer offline")) {
         mismatch = 1;
     } else if (expected_body) {
         struct curl_slist *content_type = headers->next;
@@ -96,7 +123,8 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     } else if (headers->next || body) {
         mismatch = 1;
     }
-    if (!writer || writer(reply, 1, sizeof(reply) - 1, writer_data) != sizeof(reply) - 1)
+    size_t size = strlen(reply);
+    if (!writer || writer((char *)reply, 1, size, writer_data) != size)
         mismatch = 1;
     return CURLE_OK;
 }
@@ -182,6 +210,74 @@ static int measure_pages(enum RouteDataTableSource source, json_object *query)
     return measured_page(NULL, source, query, 0, 0) == ERR_PARAM && !transfers;
 }
 
+static int check_fallback_query_key(void)
+{
+    int result = 0;
+    const char request[] = "{ \"query\":\"north & west\", \"filters\":{\"route_ids\":[\"r/2\",\"r1\"]},"
+                           "\"directions\":false,\"notes\":true,\"page\":2,\"per_page\":10,"
+                           "\"order_by\":[[\"route_name\",\"asc\"]],\"timezone\":\"UTC\" }\n";
+    const char response[] = "{\"data\":[{\"route_id\":\"r/2\",\"route_name\":\"North loop\"}],\"total\":9}";
+    json_object *field = NULL, *value = NULL;
+
+    expect_query_key(request, 200, response);
+    CHECK(get_fallback_route_data_table_query_key_v5(request) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &field) &&
+          json_object_object_get_ex(json_object_array_get_idx(field, 0), "route_id", &value) &&
+          !strcmp(json_object_get_string(value), "r/2"));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "total", &field) && json_object_get_int(field) == 9);
+    expect_query_key("[]", 201, response);
+    CHECK(get_fallback_route_data_table_query_key_v5("[]") == 0 && matched());
+    expect_query_key(request, 200, "{\"errors\":[\"Unknown column\"]}");
+    CHECK(get_fallback_route_data_table_query_key_v5(request) == ERR_API &&
+          transfers == 1 && !mismatch && !headers && getErrorCode() == ERR_API && getErrorMessage());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), reply) &&
+          json_object_object_get_ex(getJSONResponse(), "errors", &field) &&
+          json_object_is_type(field, json_type_array) && json_object_array_length(field) == 1);
+    value = json_object_array_get_idx(field, 0);
+    CHECK(json_object_is_type(value, json_type_string) && !strcmp(json_object_get_string(value), "Unknown column"));
+    expect_query_key(request, 200, "{\"errors\":null,\"data\":[]}");
+    CHECK(get_fallback_route_data_table_query_key_v5(request) == 0 &&
+          transfers == 1 && !mismatch && !headers && !getErrorCode());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), reply) &&
+          json_object_object_get_ex(getJSONResponse(), "errors", &field) && !field);
+    expect_query_key(request, 206, response);
+    CHECK(get_fallback_route_data_table_query_key_v5(request) == ERR_CURL_RESP &&
+          transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    expect_query_key(request, 403, response);
+    CHECK(get_fallback_route_data_table_query_key_v5(request) == ERR_CURL_RESP &&
+          transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    expect_query_key(request, 200, "{} trailing");
+    CHECK(get_fallback_route_data_table_query_key_v5(request) == ERR_JSON &&
+          transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), reply));
+    expect_query_key(request, 200, "");
+    CHECK(get_fallback_route_data_table_query_key_v5(request) == ERR_JSON &&
+          transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    expect_query_key(request, 204, "");
+    CHECK(get_fallback_route_data_table_query_key_v5(request) == 0 &&
+          transfers == 1 && !mismatch && !headers && !getErrorCode());
+    CHECK(getRawResponse() && getRawResponse()[0] == '\0' && !getJSONResponse());
+    expect_query_key(request, 202, "[{\"label\":\"North\"}]");
+    CHECK(get_fallback_route_data_table_query_key_v5(request) == 0 &&
+          transfers == 1 && !mismatch && !headers && !getErrorCode());
+    CHECK(getRawResponse() && !strcmp(getRawResponse(), reply) &&
+          json_object_is_type(getJSONResponse(), json_type_array) &&
+          json_object_array_length(getJSONResponse()) == 1 &&
+          json_object_object_get_ex(json_object_array_get_idx(getJSONResponse(), 0), "label", &value) &&
+          !strcmp(json_object_get_string(value), "North"));
+    expect_query_key("{}", 200, "{\"data\":[]}");
+    CHECK(get_fallback_route_data_table_query_key_v5("{}") == 0 &&
+          transfers == 1 && !mismatch && !headers && !getErrorCode());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "data", &field) &&
+          json_object_is_type(field, json_type_array) && !json_object_array_length(field));
+    expect(NULL, NULL);
+    const char *invalid[] = {NULL, "", "1", "[{}]", "{} trailing"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i)
+        CHECK(get_fallback_route_data_table_query_key_v5(invalid[i]) == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 int main(void)
 {
     char key[] = "offline";
@@ -191,6 +287,14 @@ int main(void)
     json_object *invalid = NULL;
     json_object *many = NULL;
     int result = 0;
+    char empty_key[] = "", query_key_value[] = "off+&line";
+    init(empty_key, 0);
+    expect(NULL, NULL);
+    CHECK(get_fallback_route_data_table_query_key_v5("{}") == ERR_PARAM && !transfers);
+    cleanUp();
+    init(query_key_value, 0);
+    CHECK(check_fallback_query_key() == 0);
+    cleanUp();
     init(key, 0);
     CHECK(query);
     many = json_object_new_object();

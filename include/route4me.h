@@ -295,6 +295,15 @@ int get_route_data_table_config(enum RouteDataTableSource source);
  * underscores. The SDK sends the configured API key as a bearer token. */
 int get_route_data_table_page(enum RouteDataTableSource source, const json_object *query);
 
+/** Query the fallback V5 route table using the configured API key in the URL.
+ * Supply a JSON object with optional query, filters, directions, notes, page,
+ * per_page, order_by and timezone fields, or [] for an empty PHP filter set.
+ * The request sends the original JSON bytes. The response getters expose
+ * the complete JSON reply for HTTP 200, 201 or 202. A non-null top-level
+ * errors field returns ERR_API and keeps the reply available. An empty
+ * HTTP 204 succeeds with an empty raw response and NULL JSON. */
+int get_fallback_route_data_table_query_key_v5(const char *filters_json);
+
 /** Read the route data table with a JSON filter document. Fields may include
  * filters, search_query, page, per_page, order_by and timezone. */
 int get_route_data_table(enum RouteDataTableSource source, const char *filters_json);
