@@ -1,0 +1,6 @@
+{
+  "filters": {
+    "scheduled_for_range": ["2026-04-01", "2026-04-07"],
+    "statuses": []
+  }
+}

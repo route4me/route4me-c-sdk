@@ -1341,6 +1341,18 @@ int get_grouped_orders_v5(const char *json_filters);
 /** Read V5 order history. Pass NULL to omit either the positive order ID or the tracking number. */
 int get_order_history_v5(const int64_t *order_id, const char *tracking_number);
 
+/* Bearer-authenticated reads retain the full page, including next_page_cursor.
+ * Pass NULL for an unfiltered archive query or either optional history filter. */
+int list_archived_orders_bearer_v5(const char *json_query);
+int get_order_history_bearer_v5(const int64_t *order_id, const char *tracking_number);
+/* Removes one Orders Platform custom field definition by UUID and retains its response object. */
+int remove_orders_platform_custom_field_bearer_v5(const char *field_uuid);
+/* Takes {"filters":{"scheduled_for_range":[...],"statuses":[...]}}. getJSONResponse() returns
+ * data.items (an empty array if absent), or a non-object top-level JSON value. getRawResponse()
+ * retains the original successful HTTP reply, including non-JSON bytes. raw_size optionally
+ * receives the byte count of that reply. */
+int get_grouped_order_items_bearer_v5(const char *json_filters, size_t *raw_size);
+
 /** List V4 order custom user field definitions. */
 int list_order_custom_user_fields(void);
 
@@ -1617,6 +1629,17 @@ int list_oa_directory_users(enum OaDirectoryGroup group, enum OaDirectoryView vi
 /** Read one directory user. Pass the account's user ID within the selected
  * group. The response getters expose the full envelope and its data object. */
 int get_oa_directory_user(enum OaDirectoryGroup group, const char *user_id);
+
+/** Create an OA admin, participant, or vendor from the supplied JSON object. */
+int create_oa_directory_user(enum OaDirectoryGroup group, const char *json_body);
+
+/** Update a directory user by ID, sending the supplied JSON object verbatim.
+ * Both create and update return the service's full envelope through the response getters. */
+int update_oa_directory_user(enum OaDirectoryGroup group, const char *user_id, const char *json_body);
+
+/** Request an active (1) or inactive (0) account. The response getters expose
+ * the returned user object inside data; the service may omit the activity flag. */
+int set_oa_directory_user_active(enum OaDirectoryGroup group, const char *user_id, int active);
 
 /** Read the OA system algorithm catalog. The JSON response contains a data array. */
 int get_oa_algorithms(void);

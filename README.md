@@ -163,6 +163,19 @@ With `ROUTE4ME_API_KEY` set in the environment, pass a JSON trace file to the Op
 ./build/examples/DetectStops examples/stop-detection.json
 ```
 
+### Read orders and manage a custom field with bearer authentication
+
+Set `ROUTE4ME_API_KEY` in the environment. Archive and history reads print the full page, including the next cursor. Pass a JSON file with `cursor`, `per_page`, or `filters.day_added` to select an archive page. Group reads print the returned items when available. The delete command removes one Orders Platform custom field definition by UUID.
+
+```sh
+./build/examples/OrderBearerOperations archived
+./build/examples/OrderBearerOperations archived archive-query.json
+./build/examples/OrderBearerOperations history "$ORDER_ID"
+./build/examples/OrderBearerOperations tracking-history "$TRACKING_NUMBER"
+./build/examples/OrderBearerOperations groups examples/order_group_filters.json
+./build/examples/OrderBearerOperations delete-field "$FIELD_UUID"
+```
+
 ### Read a vehicle job with bearer authentication
 
 Set `ROUTE4ME_API_KEY` in the environment and pass the ID returned by the vehicle bulk operation. These commands report the HTTP status and print the original JSON response.
@@ -171,6 +184,18 @@ Set `ROUTE4ME_API_KEY` in the environment and pass the ID returned by the vehicl
 ./build/examples/VehicleReads status-bearer "$JOB_ID"
 ./build/examples/VehicleReads result-bearer "$JOB_ID"
 ```
+
+### Create, update and delete V4 orders
+
+Build the examples with `ROUTE4ME_BUILD_EXAMPLES=ON` and set `ROUTE4ME_API_KEY` in your environment. Each command reads a JSON object from the named file. Create an order with its address fields, then use the printed numeric order ID for later changes. Update accepts an `order_id` plus the fields to change. Delete accepts one or more existing IDs in an `order_ids` array.
+
+```sh
+./build/examples/OrderWritesV4 create order.json
+./build/examples/OrderWritesV4 update updated-order.json
+./build/examples/OrderWritesV4 delete order-ids.json
+```
+
+A create file can contain `{"address_1":"10 Example Street","address_alias":"Receiving"}`. An update file can contain `{"order_id":123,"address_alias":"Receiving"}`. A deletion file for that order contains `{"order_ids":[123]}`. Use the ID from your own order.
 
 ### V4 avoidance zones
 

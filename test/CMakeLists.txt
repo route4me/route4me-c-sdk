@@ -16,7 +16,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(SdkRequestBenchmark PRIVATE
             "LINKER:--wrap=curl_easy_reset,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_mime_name,--wrap=curl_mime_data")
         foreach(name IN ITEMS AccountRegistrationTest AddressBookGroupRequests StreetRequestTest RequestBodyTest OptimizationRequestTest MimeRequestTest QueryArgumentTest TerritoryCoverageTest ActivityFeedReadsTest RouteSchedulesTest
-                              UserLocationsRequestTest OrderCustomFieldsTest OrderReadsTest RouteDataTableTest RouteDestinationAddressTest
+                              UserLocationsRequestTest OrderCustomFieldsTest OrderReadsTest OrderBearerOperationsTest RouteDataTableTest RouteDestinationAddressTest
                               BulkDeleteRoutesTest AddressBarcodesTest AddressBookJobsTest RouteAnalysisTest DriverReviewRequestsTest PodWorkflowsTest
                               RouteDestinationsV5Test)
             add_executable(${name} "${name}.c")
@@ -82,6 +82,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set_tests_properties(VehicleProfilesRequestTest PROPERTIES LABELS offline)
         target_link_options(TerritoryCoverageTest PRIVATE "LINKER:--wrap=curl_slist_free_all,--wrap=curl_easy_getinfo")
         target_link_options(OrderCustomFieldsTest PRIVATE "LINKER:--wrap=curl_slist_free_all")
+        add_executable(OrderWritesV4ExampleTest ../examples/OrderWritesV4.c OrderWritesV4ExampleTest.c)
+        target_link_libraries(OrderWritesV4ExampleTest PRIVATE route4me CURL::libcurl)
+        target_link_options(OrderWritesV4ExampleTest PRIVATE
+            "LINKER:--wrap=main,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo")
+        add_test(NAME OrderWritesV4ExampleTest COMMAND OrderWritesV4ExampleTest)
+        set_tests_properties(OrderWritesV4ExampleTest PROPERTIES LABELS offline)
         add_executable(AddOrdersExampleTest ../examples/OrderBatch.c AddOrdersExampleTest.c)
         target_link_libraries(AddOrdersExampleTest PRIVATE route4me CURL::libcurl)
         target_link_options(AddOrdersExampleTest PRIVATE
@@ -126,6 +132,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(RouteDestinationAddressTest PRIVATE "LINKER:--wrap=main,--wrap=curl_easy_getinfo")
         target_link_options(BulkDeleteRoutesTest PRIVATE
             "LINKER:--wrap=curl_easy_getinfo,--wrap=curl_mime_addpart,--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_mime_free,--wrap=curl_slist_free_all")
+        target_link_options(OrderBearerOperationsTest PRIVATE "LINKER:--wrap=curl_easy_getinfo")
         target_link_options(RouteDestinationsV5Test PRIVATE "LINKER:--wrap=curl_easy_getinfo")
         target_link_options(RouteAnalysisTest PRIVATE "LINKER:--wrap=curl_easy_getinfo")
         target_sources(UserLocationsRequestTest PRIVATE ../examples/RouteDeviceHistory.c)

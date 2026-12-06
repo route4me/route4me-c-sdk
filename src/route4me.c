@@ -203,10 +203,10 @@ enum response_format { LEGACY_JSON, LEGACY_CONTAINER_JSON, STRICT_JSON, STRICT_2
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD,
                        PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, V5_STATUS_RESPONSE, GO_MARK_VISIT_RESPONSE,
-                       BULK_ROUTE_MOVE_RESPONSE, ROUTE_DESTINATION_REMOVAL_RESPONSE, ORDER_ROUTE_RESPONSE };
+                       BULK_ROUTE_MOVE_RESPONSE, ROUTE_DESTINATION_REMOVAL_RESPONSE, ORDER_ROUTE_RESPONSE, PYTHON_GROUPED_ORDERS };
 
 static void set_mark_visit_http_error(const char *body, size_t size);
-static int set_bulk_move_http_error(const char *body, size_t size);
+static int set_python_http_error(const char *body, size_t size, const char *message);
 
 static const char *response_status_error(enum response_format format)
 {
@@ -214,6 +214,7 @@ static const char *response_status_error(enum response_format format)
         case STRICT_204_EMPTY: return "Request requires HTTP 204";
         case ROUTE_DESTINATION_REMOVAL_RESPONSE: return "Route destination removal returned an unsuccessful HTTP status";
         case ROUTE_RENAME_RESPONSE: return "Route rename returned an unsuccessful HTTP status";
+        case PYTHON_GROUPED_ORDERS: return "Grouped orders request returned an unsuccessful HTTP status";
         case BULK_ROUTE_MOVE_RESPONSE: return "Address move returned an unsuccessful HTTP status";
         case ORDER_ROUTE_RESPONSE: return "Adding orders returned an unsuccessful HTTP status";
         case PHP_JSON_OR_204:
@@ -271,6 +272,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
                                       size_t *download_size)
 {
     struct byte_buffer chunk = {0};
+    bool python_response = format == BULK_ROUTE_MOVE_RESPONSE || format == PYTHON_GROUPED_ORDERS;
     bool raw_visit = format == ADDRESS_VISIT_BYTES;
     if (raw_visit)
         format = STRICT_2XX_JSON;
@@ -288,7 +290,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, read_http_resp);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&chunk);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "libcurl-agent/1.0");
-    if (verbose && format != BULK_ROUTE_MOVE_RESPONSE)
+    if (verbose && !python_response)
         curl_easy_setopt(curl, CURLOPT_VERBOSE, 1L);
 
     switch(method)
@@ -328,7 +330,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         free(chunk.memory);
         if (format == STRICT_2XX_JSON || format == STRICT_204_EMPTY || format == PHP_JSON_OR_204 ||
             format == ROUTE_RENAME_RESPONSE || format == ROUTE_DESTINATION_REMOVAL_RESPONSE ||
-            format == BULK_ROUTE_MOVE_RESPONSE || format == ORDER_ROUTE_RESPONSE || format == OA_ANALYSIS_JSON ||
+            python_response || format == ORDER_ROUTE_RESPONSE || format == OA_ANALYSIS_JSON ||
             format == OA_ANALYSIS_DOWNLOAD || format == ROUTE_EXPORT_DOWNLOAD ||
             format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE) {
             cleanCurrentResponse();
@@ -406,8 +408,9 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         if (info != CURLE_OK ||
             (require_http_200 && http_code != 200) || !accepts_http_status(format, http_code)) {
             cleanCurrentResponse();
-            if (format == BULK_ROUTE_MOVE_RESPONSE && info == CURLE_OK) {
-                int result = set_bulk_move_http_error(chunk.memory, chunk.size);
+            if (python_response && info == CURLE_OK) {
+                const char *message = format == PYTHON_GROUPED_ORDERS ? "Order grouping failed" : "Address move failed";
+                int result = set_python_http_error(chunk.memory, chunk.size, message);
                 free(chunk.memory);
                 return result;
             }
@@ -449,6 +452,8 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
             if (!chunk.memory)
                 return ERR_CURL;
         }
+        if (format == PYTHON_GROUPED_ORDERS)
+            *download_size = chunk.size;
         free(current_response.m_err_msg);
         current_response.m_err_msg = NULL;
         current_response.m_err_code = 0;
@@ -787,8 +792,8 @@ static int validate_object_body(const char *body, const char *required_string)
     return result;
 }
 
-static int bearer_request_format(enum ReqType method, const char *url, const char *body, bool accept_json,
-                                 enum response_format format)
+static int bearer_request_with_accept(enum ReqType method, const char *url, const char *body,
+                                      const char *accept_header, enum response_format format, size_t *size)
 {
     if (!*m_key || strpbrk(m_key, "\r\n"))
         return ERR_PARAM;
@@ -807,18 +812,24 @@ static int bearer_request_format(enum ReqType method, const char *url, const cha
         }
         headers = with_json;
     }
-    if (accept_json) {
-        struct curl_slist *with_accept = curl_slist_append(headers, "Accept: application/json");
+    if (accept_header) {
+        struct curl_slist *with_accept = curl_slist_append(headers, accept_header);
         if (!with_accept) {
             curl_slist_free_all(headers);
             return ERR_CURL;
         }
         headers = with_accept;
     }
-    int result = transfer_request(method, url, body, NULL, headers, format);
+    int result = transfer_request_with_size(method, url, body, NULL, headers, format, size);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
     curl_slist_free_all(headers);
     return result;
+}
+
+static int bearer_request_format(enum ReqType method, const char *url, const char *body, bool accept_json,
+                                 enum response_format format)
+{
+    return bearer_request_with_accept(method, url, body, accept_json ? "Accept: application/json" : NULL, format, NULL);
 }
 
 static int route_bearer_request(enum ReqType method, const char *url, const char *body, bool accept_json)
@@ -2418,7 +2429,7 @@ static bool flatten_move_messages(json_object *messages, json_object *field,
     }
 }
 
-static int set_bulk_move_http_error(const char *body, size_t size)
+static int set_python_http_error(const char *body, size_t size, const char *message)
 {
     static const char *const fields[] = {"errors", "messages", "message", "error"};
     json_object *reply = NULL, *normalized = json_object_new_object(), *messages = json_object_new_array();
@@ -2451,7 +2462,7 @@ static int set_bulk_move_http_error(const char *body, size_t size)
     current_response.m_json_resp = json_object_get(normalized);
     result = ERR_CURL_RESP;
 done:
-    setCurrentResponse(result, "Address move failed", sizeof("Address move failed") - 1);
+    setCurrentResponse(result, message, strlen(message));
     json_object_put(reply);
     json_object_put(messages);
     json_object_put(normalized);
@@ -5158,8 +5169,8 @@ int get_oa_vendors(void)
 
 #define OA_DIRECTORY_URL "https://oa.route4me.com/api/v1/user/"
 
-static int read_oa_directory(enum OaDirectoryGroup group, const char *suffix, const char *id,
-                             const uint32_t *limit)
+static int oa_directory_request(enum ReqType method, enum OaDirectoryGroup group, const char *suffix,
+                                const char *id, const uint32_t *limit, const char *body)
 {
     static const char *const groups[] = {"admins", "affiliates", "participants", "vendors"};
     if (!*m_key || (unsigned)group >= sizeof(groups) / sizeof(groups[0]))
@@ -5177,14 +5188,15 @@ static int read_oa_directory(enum OaDirectoryGroup group, const char *suffix, co
             return ERR_CURL;
         }
     }
-    int result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    int result = request_json_url(method, url, body, STRICT_2XX_JSON, true);
     curl_free(url);
     if (result)
         return result;
     json_object *data = NULL;
+    bool list = method == REQ_GET && !id;
     if (json_object_is_type(current_response.m_json_resp, json_type_object) &&
         json_object_object_get_ex(current_response.m_json_resp, "data", &data) &&
-        (id ? json_object_is_type(data, json_type_object) : json_array_contains_only(data, json_type_object)))
+        (list ? json_array_contains_only(data, json_type_object) : json_object_is_type(data, json_type_object)))
         return 0;
     json_object_put(current_response.m_json_resp);
     current_response.m_json_resp = NULL;
@@ -5200,14 +5212,43 @@ int list_oa_directory_users(enum OaDirectoryGroup group, enum OaDirectoryView vi
         ((group == OA_DIRECTORY_PARTICIPANTS) != (view == OA_DIRECTORY_PLAIN || view == OA_DIRECTORY_INACTIVE)) ||
         (limit && (group != OA_DIRECTORY_AFFILIATES || view != OA_DIRECTORY_ALL)))
         return ERR_PARAM;
-    return read_oa_directory(group, views[view], NULL, limit);
+    return oa_directory_request(REQ_GET, group, views[view], NULL, limit, NULL);
+}
+
+static bool valid_oa_user_id(const char *id)
+{
+    return valid_path_id(id) && id[strspn(id, " \t\r\n\v\f")];
 }
 
 int get_oa_directory_user(enum OaDirectoryGroup group, const char *user_id)
 {
-    if (!valid_path_id(user_id) || !user_id[strspn(user_id, " \t\r\n\v\f")])
+    if (!valid_oa_user_id(user_id))
         return ERR_PARAM;
-    return read_oa_directory(group, "/", user_id, NULL);
+    return oa_directory_request(REQ_GET, group, "/", user_id, NULL, NULL);
+}
+
+int create_oa_directory_user(enum OaDirectoryGroup group, const char *json_body)
+{
+    if (group == OA_DIRECTORY_AFFILIATES)
+        return ERR_PARAM;
+    int result = validate_object_body(json_body, NULL);
+    return result ? result : oa_directory_request(REQ_POST, group, "", NULL, NULL, json_body);
+}
+
+int update_oa_directory_user(enum OaDirectoryGroup group, const char *user_id, const char *json_body)
+{
+    if (!valid_oa_user_id(user_id))
+        return ERR_PARAM;
+    int result = validate_object_body(json_body, NULL);
+    return result ? result : oa_directory_request(REQ_PUT, group, "/", user_id, NULL, json_body);
+}
+
+int set_oa_directory_user_active(enum OaDirectoryGroup group, const char *user_id, int active)
+{
+    if (!valid_oa_user_id(user_id) || (active != 0 && active != 1))
+        return ERR_PARAM;
+    return oa_directory_request(REQ_PATCH, group, "/", user_id, NULL,
+                                active ? "{\"is_active\":true}" : "{\"is_active\":false}");
 }
 
 int get_oa_algorithms(void)
@@ -5954,11 +5995,21 @@ int list_order_custom_fields_catalog(void)
                                 NULL, "?", NULL);
 }
 
+static int write_order_v4(enum ReqType method, json_object *data, int redirect)
+{
+    char *url = url_with_api_key("https://www.route4me.com/api.v4/order.php", NULL, "?");
+    char redirect_value[32];
+    snprintf(redirect_value, sizeof(redirect_value), "%d", redirect);
+    int result = ERR_CURL;
+    if (url && (method == REQ_POST || append_query_filter(&url, "redirect", redirect_value)))
+        result = transfer_request(method, url, json_payload(data), NULL, NULL, LEGACY_CONTAINER_JSON);
+    curl_free(url);
+    return result;
+}
+
 int add_order(json_object *data)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(REQ_POST, ORDER_HOST, props, json_payload(data), NULL);
+    return write_order_v4(REQ_POST, data, 0);
 }
 
 int add_order_to_route(const char *id, json_object *data, int redirect)
@@ -6007,6 +6058,144 @@ int get_orders_updates(const int64_t *last_known_ts)
 }
 
 #define V5_ORDERS_BASE "https://wh.route4me.com/modules/api/v5.0"
+
+static int reject_order_reply(const char *message)
+{
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    setCurrentResponse(ERR_JSON, message, strlen(message));
+    return ERR_JSON;
+}
+
+static int order_page_result(int result, const char *items_name)
+{
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse(), *items = NULL, *cursor = NULL;
+    if (json_object_is_type(reply, json_type_object) &&
+        (!json_object_object_get_ex(reply, items_name, &items) || !items || json_object_is_type(items, json_type_array)) &&
+        (!json_object_object_get_ex(reply, "next_page_cursor", &cursor) || !cursor ||
+         json_object_is_type(cursor, json_type_string)))
+        return 0;
+    return reject_order_reply("Expected an order page with an optional array and string cursor");
+}
+
+int list_archived_orders_bearer_v5(const char *json_query)
+{
+    const char *query = json_query ? json_query : "{}";
+    json_object *params = NULL;
+    int result = parse_object_body(query, &params);
+    if (result)
+        return result;
+    json_object_put(params);
+    result = bearer_request_format(REQ_POST, V5_ORDERS_BASE "/orders/archive", query, true, V5_STATUS_RESPONSE);
+    return order_page_result(result, "items");
+}
+
+int get_order_history_bearer_v5(const int64_t *order_id, const char *tracking_number)
+{
+    if ((order_id && *order_id <= 0) || (tracking_number && !*tracking_number))
+        return ERR_PARAM;
+    char *url = curl_maprintf("%s", V5_ORDERS_BASE "/orders/history");
+    if (!url)
+        return ERR_CURL;
+    char number[32];
+    if (order_id)
+        snprintf(number, sizeof(number), "%" PRId64, *order_id);
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "order_id", order_id ? number : NULL) &&
+        append_query_filter(&url, "tracking_number", tracking_number))
+        result = bearer_request_format(REQ_GET, url, NULL, true, V5_STATUS_RESPONSE);
+    curl_free(url);
+    return order_page_result(result, "results");
+}
+
+int remove_orders_platform_custom_field_bearer_v5(const char *field_uuid)
+{
+    if (!valid_path_id(field_uuid))
+        return ERR_PARAM;
+    char *id = curl_easy_escape(curl, field_uuid, 0);
+    char *url = id ? curl_maprintf(ORDERS_PLATFORM_FIELDS_URL "/%s", id) : NULL;
+    curl_free(id);
+    if (!url)
+        return ERR_CURL;
+    int result = bearer_request_format(REQ_DELETE, url, "{}", true, V5_STATUS_RESPONSE);
+    curl_free(url);
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse();
+    if (!json_object_is_type(reply, json_type_object))
+        return reject_order_reply("Expected an order custom field response object");
+    json_object_object_foreach(reply, name, field) {
+        if (curl_strequal(name, "data") && field && !json_object_is_type(field, json_type_object))
+            return reject_order_reply("Expected an order custom field record or null");
+    }
+    return 0;
+}
+
+static bool order_group_date(json_object *value)
+{
+    if (!json_object_is_type(value, json_type_string))
+        return false;
+    const char *date = json_object_get_string(value);
+    size_t length = (size_t)json_object_get_string_len(value);
+    if (length < 8 || length > 10 || date[4] != '-' || strspn(date, "0123456789") != 4)
+        return false;
+    const char *month = date + 5;
+    size_t digits = strspn(month, "0123456789");
+    if (!digits || digits > 2 || month[digits] != '-')
+        return false;
+    const char *day = month + digits + 1;
+    digits = strspn(day, "0123456789");
+    if (!digits || digits > 2 || (size_t)(day + digits - date) != length)
+        return false;
+    int y = atoi(date), m = atoi(month), d = atoi(day);
+    static const int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (!y || m < 1 || m > 12 || d < 1)
+        return false;
+    bool leap = m == 2 && y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    return d <= days[m - 1] + leap;
+}
+
+int get_grouped_order_items_bearer_v5(const char *json_filters, size_t *raw_size)
+{
+    size_t size = 0;
+    if (raw_size)
+        *raw_size = 0;
+    json_object *params = NULL, *filters = NULL, *dates = NULL, *statuses = NULL;
+    int result = parse_object_body(json_filters, &params);
+    if (result)
+        return result;
+    bool valid = json_object_object_get_ex(params, "filters", &filters) &&
+                 json_object_object_get_ex(filters, "scheduled_for_range", &dates) && json_object_is_type(dates, json_type_array) &&
+                 json_object_object_get_ex(filters, "statuses", &statuses) && json_object_is_type(statuses, json_type_array);
+    if (valid) {
+        size_t count = json_object_array_length(dates);
+        for (size_t i = 0; i < count && valid; ++i)
+            valid = order_group_date(json_object_array_get_idx(dates, i));
+    }
+    json_object_put(params);
+    if (!valid)
+        return ERR_PARAM;
+    result = bearer_request_with_accept(REQ_POST, V5_ORDERS_BASE "/orders/aggregation/combined", json_filters,
+                                        "Accept: application/json, */*;q=0.8", PYTHON_GROUPED_ORDERS, &size);
+    if (raw_size)
+        *raw_size = size;
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse(), *data = NULL, *items = NULL;
+    if (!json_object_is_type(reply, json_type_object))
+        return 0;
+    if (json_object_object_get_ex(reply, "data", &data) && !json_object_is_type(data, json_type_object))
+        return reject_order_reply("Expected an order group data object");
+    if (json_object_object_get_ex(data, "items", &items))
+        json_object_get(items);
+    else if (!(items = json_object_new_array()))
+        return ERR_CURL;
+    current_response.m_json_resp = items;
+    json_object_put(reply);
+    return 0;
+}
 
 int list_archived_orders_v5(const char *json_query)
 {
@@ -6141,18 +6330,12 @@ int get_custom_orders(const char *fields, const struct Limit *pLimit)
 
 int update_order(json_object *data, int redirect)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "redirect", json_object_new_int(redirect));
-    return request(REQ_PUT, ORDER_HOST, props, json_payload(data), NULL);
+    return write_order_v4(REQ_PUT, data, redirect);
 }
 
 int remove_order(json_object *data, int redirect)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "redirect", json_object_new_int(redirect));
-    return request(REQ_DELETE, ORDER_HOST, props, json_payload(data), NULL);
+    return write_order_v4(REQ_DELETE, data, redirect);
 }
 
 /* CONFIGURATION */
