@@ -166,6 +166,9 @@ TARGET_LINK_LIBRARIES(GetActivityByType route4me)
 ADD_EXECUTABLE(GetAllUsers GetAllUsers.c)
 TARGET_LINK_LIBRARIES(GetAllUsers route4me)
 
+ADD_EXECUTABLE(AccountForms AccountForms.c)
+TARGET_LINK_LIBRARIES(AccountForms route4me)
+
 ADD_EXECUTABLE(AccountTeamReads AccountTeamReads.c)
 TARGET_LINK_LIBRARIES(AccountTeamReads route4me)
 

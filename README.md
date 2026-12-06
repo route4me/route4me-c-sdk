@@ -192,6 +192,15 @@ Track points arrive in an ordered array. A stop lookup returns a `data` object
 for the supplied timestamp. The SDK response getters expose the full successful
 reply. [Published request and response examples](https://github.com/route4me/route4me-curl/tree/c96af7da7f3fbd11b71b84e172c10e32401d619c/Linux/Route4Me%20OA/Devices)
 
+### Upload a team file or update account geofence settings
+
+Set `ROUTE4ME_API_KEY` in the environment. The upload streams a local file and sends its basename, with an optional tags field. The geofence command sends the type, size and time on site exactly as supplied. Both commands print the status and response size. C callers can inspect the original response headers and bytes using `struct AccountHttpResponse`.
+
+```sh
+./build/examples/AccountForms upload routes.xlsx "xlsx file"
+./build/examples/AccountForms geofence circle 30 21
+```
+
 ### Read device location history
 
 Set `ROUTE4ME_API_KEY` in the environment. The history commands read the tracking endpoint for a route with a named period or Unix timestamp bounds. The nonempty command prints `null` for an empty `data` array and the complete response for a populated one.
