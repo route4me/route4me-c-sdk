@@ -30,6 +30,7 @@ static void *writer_data;
 static int mismatch, transfers, expect_accept, expect_urlencoded, expect_bearer;
 static int expect_go_json, expect_utf8_form, expect_default_put;
 static long reply_status;
+static size_t reply_size;
 
 static void expect(const char *endpoint, const char *verb, const char *payload, const char *response)
 {
@@ -37,6 +38,7 @@ static void expect(const char *endpoint, const char *verb, const char *payload, 
     expected_method = verb;
     expected_body = payload;
     reply = response;
+    reply_size = response ? strlen(response) : 0;
     url = body = NULL;
     method = "GET";
     writer = NULL;
@@ -159,8 +161,9 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     } else if (headers) {
         mismatch = 1;
     }
-    size_t length = strlen(reply);
-    if (writer((char *)reply, 1, length, writer_data) != length)
+    if (!reply_status)
+        return CURLE_COULDNT_CONNECT;
+    if (writer((char *)reply, 1, reply_size, writer_data) != reply_size)
         mismatch = 1;
     return CURLE_OK;
 }
@@ -181,6 +184,54 @@ static void expect_rename(long status, const char *response)
            "route_name=Caf%C3%A9+*%7E%26%3D%2B&route_id=r%2F2+%2B", response);
     reply_status = status;
     expect_utf8_form = 1;
+}
+
+static int check_visit_bytes(void)
+{
+    const char *route = "zone/4 &?", *address = "stop +&/%";
+    const char endpoint[] = "https://api.route4me.com/api/address/update_address_visited.php"
+                            "?api_key=off%26line&route_id=zone%2F4%20%26%3F&address_id=stop%20%2B%26%2F%25";
+    char set_url[256], clear_url[256];
+    snprintf(set_url, sizeof(set_url), "%s&is_visited=1&member_id=-9223372036854775808", endpoint);
+    snprintf(clear_url, sizeof(clear_url), "%s&is_visited=0&member_id=0", endpoint);
+    const char bytes[] = {'A', '\0', (char)0xff, '\n', '\0'};
+    int result = 0;
+    long code = -1;
+    size_t size = 99;
+
+    expect(set_url, "PUT", NULL, bytes);
+    reply_size = sizeof(bytes) - 1;
+    reply_status = 206;
+    CHECK(update_route_address_visited_raw(route, address, 1, INT64_MIN, &size, &code) == 0 &&
+          matched() && code == 206 && size == reply_size && !memcmp(getRawResponse(), bytes, size) &&
+          !getJSONResponse());
+    expect(clear_url, "PUT", NULL, "");
+    reply_status = 204;
+    CHECK(update_route_address_visited_raw(route, address, 0, 0, &size, NULL) == 0 && matched() && !size);
+
+    const long errors[] = {303, 403};
+    for (size_t i = 0; i < sizeof(errors) / sizeof(errors[0]); ++i) {
+        expect(set_url, "PUT", NULL, bytes);
+        reply_size = sizeof(bytes) - 1;
+        reply_status = errors[i];
+        CHECK(update_route_address_visited_raw(route, address, 1, INT64_MIN, &size, &code) == ERR_CURL_RESP &&
+              matched() && code == errors[i] && size == reply_size && !memcmp(getRawResponse(), bytes, size) &&
+              !getJSONResponse() && getErrorCode() == ERR_CURL_RESP);
+    }
+    expect(set_url, "PUT", NULL, "");
+    reply_status = 0;
+    CHECK(update_route_address_visited_raw(route, address, 1, INT64_MIN, &size, &code) == ERR_CURL_RESP &&
+          transfers == 1 && !mismatch && !size && !code && !getRawResponse() && !getJSONResponse());
+    expect(clear_url, "PUT", NULL, "{\"status\":false}");
+    CHECK(update_route_address_visited_raw(route, address, 0, 0, &size, &code) == 0 && matched() &&
+          code == 200 && size == strlen(reply) && !getJSONResponse() && !getErrorCode());
+    expect(NULL, NULL, NULL, NULL);
+    CHECK(update_route_address_visited_raw("", address, 0, 0, &size, &code) == ERR_PARAM && !code && !size);
+    CHECK(update_route_address_visited_raw(route, NULL, 0, 0, &size, NULL) == ERR_PARAM);
+    CHECK(update_route_address_visited_raw(route, address, 2, 0, &size, NULL) == ERR_PARAM);
+    CHECK(update_route_address_visited_raw(route, address, 1, 0, NULL, NULL) == ERR_PARAM && !transfers);
+done:
+    return result;
 }
 
 static int check_rename(void)
@@ -800,6 +851,8 @@ int main(void)
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL);
     CHECK(rename_route_v4("r", "new") == ERR_PARAM && !transfers);
+    size_t visit_bytes = 1;
+    CHECK(update_route_address_visited_raw("r", "a", 1, 0, &visit_bytes, NULL) == ERR_PARAM && !visit_bytes && !transfers);
     CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_POINTS, "route", "{}") == ERR_PARAM && !transfers);
     options = json_object_new_object();
     CHECK(options && update_route_address_v4(options) == ERR_PARAM && !transfers);
@@ -833,6 +886,7 @@ int main(void)
     init(key, 0);
     CHECK(check_route_geometry() == 0);
     CHECK(check_rename() == 0);
+    CHECK(check_visit_bytes() == 0);
     CHECK(check_destination_update_profiles() == 0);
     CHECK(check_bearer_stop_status() == 0);
     CHECK(check_remove_address() == 0);
