@@ -201,7 +201,7 @@ enum response_format { LEGACY_JSON, RAPID_STREET_JSON, STRICT_JSON, STRICT_2XX_J
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD,
-                       PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE };
+                       PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, STOP_STATUS_RESPONSE };
 
 static const char *response_status_error(enum response_format format)
 {
@@ -263,7 +263,8 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     struct byte_buffer chunk = {0};
     bool empty_ack = (format == BARCODE_RESPONSE && method == REQ_POST) || format == STRICT_2XX_JSON_OR_EMPTY;
     bool require_http_200 = format == STRICT_200_JSON;
-    if (format == STRICT_2XX_JSON_OR_EMPTY || require_http_200)
+    bool keep_error_body = format == STOP_STATUS_RESPONSE || format == ROUTE_RENAME_RESPONSE;
+    if (format == STRICT_2XX_JSON_OR_EMPTY || require_http_200 || format == STOP_STATUS_RESPONSE)
         format = STRICT_2XX_JSON;
     curl_easy_reset(curl);
     if (headers && curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers) != CURLE_OK)
@@ -381,7 +382,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code) != CURLE_OK ||
             (require_http_200 && http_code != 200) || !accepts_http_status(format, http_code)) {
             cleanCurrentResponse();
-            if (format == ROUTE_RENAME_RESPONSE)
+            if (keep_error_body)
                 current_response.m_raw_resp = chunk.memory;
             else
                 free(chunk.memory);
@@ -1190,6 +1191,7 @@ int get_route_by_id(const char *route_id)
 }
 
 #define ROUTE_STATUS_URL "https://wh.route4me.com/modules/api/v5.0/route-status/"
+#define ROUTE_STOP_STATUS_URL "https://wh.route4me.com/modules/api/v5.0/route-stop-status"
 
 int get_route_status_v5(const char *route_id)
 {
@@ -1248,10 +1250,51 @@ int update_route_stop_status_v5(const char *json_body)
 {
     if (str_empty(json_body))
         return ERR_PARAM;
-    char *url = url_with_api_key("https://wh.route4me.com/modules/api/v5.0/route-stop-status", NULL, "?");
+    char *url = url_with_api_key(ROUTE_STOP_STATUS_URL, NULL, "?");
     int result = request_json_url(REQ_POST, url, json_body, STRICT_JSON, true);
     curl_free(url);
     return result;
+}
+
+int update_route_stop_status_bearer_v5(const char *json_body, long *http_status)
+{
+    if (http_status)
+        *http_status = 0;
+    json_object *payload, *ids = NULL;
+    int result = parse_object_body(json_body, &payload);
+    if (result)
+        return result;
+    bool valid = has_nonblank_string(payload, "status") &&
+                 json_object_object_get_ex(payload, "destination_ids", &ids) &&
+                 json_object_is_type(ids, json_type_array) && json_object_array_length(ids) > 0;
+    for (size_t i = 0; valid && i < json_object_array_length(ids); ++i) {
+        json_object *id = json_object_array_get_idx(ids, i);
+        valid = json_object_is_type(id, json_type_int) && json_object_get_int64(id) > 0 &&
+                json_object_get_uint64(id) <= INT64_MAX;
+    }
+    json_object_put(payload);
+    if (!valid)
+        return ERR_PARAM;
+
+    result = bearer_request_format(REQ_POST, ROUTE_STOP_STATUS_URL, json_body, true, STOP_STATUS_RESPONSE);
+    if (http_status && (result == 0 || result == ERR_CURL_RESP || result == ERR_JSON))
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, http_status);
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse();
+    json_object *status = NULL, *code = NULL, *success = NULL;
+    if (json_object_is_type(reply, json_type_object) &&
+        (!json_object_object_get_ex(reply, "status", &status) || json_object_is_type(status, json_type_boolean)) &&
+        (!json_object_object_get_ex(reply, "status_code", &code) || !code ||
+         (json_object_is_type(code, json_type_int) && json_object_get_int64(code) >= INT32_MIN &&
+          json_object_get_uint64(code) <= INT32_MAX)) &&
+        (!json_object_object_get_ex(reply, "is_success_status_code", &success) || json_object_is_type(success, json_type_boolean)))
+        return 0;
+    json_object_put(reply);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected a route stop status response object";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
 }
 
 int get_route_tracking_history(const char *route_id)

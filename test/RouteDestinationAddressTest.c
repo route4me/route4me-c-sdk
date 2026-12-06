@@ -20,6 +20,7 @@
 #define STATUS_BASE "https://wh.route4me.com/modules/api/v5.0/route-status/"
 #define STATUS_ITEM STATUS_BASE "zone%2F4%20%26%3F"
 #define STATUS_AUTH "?api_key=off%26line"
+#define STOP_STATUS "https://wh.route4me.com/modules/api/v5.0/route-stop-status"
 #define MERGE_ACTION "https://api.route4me.com/actions/merge_routes.php" STATUS_AUTH
 
 static const char *url, *method, *body, *expected_url, *expected_method, *expected_body, *reply;
@@ -462,6 +463,51 @@ done:
     return result;
 }
 
+static int check_bearer_stop_status(void)
+{
+    int result = 0;
+    const char body[] = "{ \"destination_ids\":[9223372036854775807,17,17], \"status\":\"Empty\" }\n";
+    const char response[] = "{\"status\":false,\"status_code\":207,\"is_success_status_code\":false,\"details\":[17]}";
+    long status = 0;
+    expect(STOP_STATUS, "POST", body, response);
+    expect_bearer = expect_accept = 1;
+    reply_status = 202;
+    CHECK(update_route_stop_status_bearer_v5(body, &status) == 0 && status == 202 && matched());
+    json_object *value = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &value) && !json_object_get_boolean(value));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status_code", &value) && json_object_get_int(value) == 207);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "details", &value) && json_object_array_length(value) == 1);
+    expect(STOP_STATUS, "POST", body, "{\"status_code\":null}");
+    expect_bearer = expect_accept = 1;
+    CHECK(update_route_stop_status_bearer_v5(body, NULL) == 0 && matched());
+    expect(STOP_STATUS, "POST", body, "{}");
+    expect_bearer = expect_accept = 1;
+    CHECK(update_route_stop_status_bearer_v5(body, &status) == 0 && status == 200 && matched());
+    const char *invalid_replies[] = {"bad", "null", "[]", "{\"status\":1}", "{\"status_code\":2147483648}",
+                                     "{\"is_success_status_code\":\"false\"}"};
+    for (size_t i = 0; i < sizeof(invalid_replies) / sizeof(invalid_replies[0]); ++i) {
+        expect(STOP_STATUS, "POST", body, invalid_replies[i]);
+        expect_bearer = expect_accept = 1;
+        CHECK(update_route_stop_status_bearer_v5(body, &status) == ERR_JSON && status == 200 && matched() && !getJSONResponse());
+    }
+    expect(STOP_STATUS, "POST", body, "");
+    expect_bearer = expect_accept = 1;
+    reply_status = 204;
+    CHECK(update_route_stop_status_bearer_v5(body, &status) == ERR_JSON && status == 204 && matched());
+    expect(STOP_STATUS, "POST", body, "{\"status\":true}");
+    expect_bearer = expect_accept = 1;
+    reply_status = 403;
+    CHECK(update_route_stop_status_bearer_v5(body, &status) == ERR_CURL_RESP && status == 403 && matched() && !getJSONResponse());
+    const char *invalid[] = {NULL, "", "[]", "{}", "{\"status\":\"Completed\",\"destination_ids\":[]}",
+        "{\"status\":\"Completed\",\"destination_ids\":[\"8\"]}", "{\"status\":\"Failed\",\"destination_ids\":[0]}",
+        "{\"status\":\"Skipped\",\"destination_ids\":[9223372036854775808]}", "{\"status\":\" \",\"destination_ids\":[3]}"};
+    expect(NULL, NULL, NULL, NULL);
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i)
+        CHECK(update_route_stop_status_bearer_v5(invalid[i], &status) == ERR_PARAM && !status && !transfers);
+done:
+    return result;
+}
+
 static int check_visit_updates(void)
 {
     int result = 0;
@@ -737,6 +783,7 @@ int main(void)
     CHECK(check_route_geometry() == 0);
     CHECK(check_rename() == 0);
     CHECK(check_destination_update_profiles() == 0);
+    CHECK(check_bearer_stop_status() == 0);
     CHECK(check_remove_address() == 0);
     CHECK(check_address_update() == 0);
     CHECK(check_route_lookup() == 0);
@@ -839,7 +886,7 @@ int main(void)
     expect(STATUS_BASE "planned" STATUS_AUTH, "POST", planned, history);
     CHECK(set_planned_route_status_v5(planned) == 0 && matched());
 
-    const char stop_status_url[] = "https://wh.route4me.com/modules/api/v5.0/route-stop-status" STATUS_AUTH;
+    const char stop_status_url[] = STOP_STATUS STATUS_AUTH;
     const char completed[] = "{ \"destination_ids\" : [4294967301,17,4294967301], \"status\" : \"Completed\" }\n";
     expect(stop_status_url, "POST", completed, "{ \"status\" : true, \"message\" : \"updated\" }\n");
     expect_accept = 1;
