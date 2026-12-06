@@ -2228,8 +2228,9 @@ int get_locations_territories_v5(const char *json_body);
 /** Read the array of available location export column descriptors. */
 int get_locations_export_columns_v5(const char *json_body);
 
-/** Submit a location export. After a successful request, inspect the boolean
- * status in the JSON response for the service's outcome. */
+/** Submit a location export. A boolean status in the JSON acknowledgment gives
+ * the service's outcome. An empty successful response, or a missing or null
+ * status, acknowledges submission without specifying an outcome. */
 int export_locations_v5(const char *json_body);
 
 /** Create a V4 address book contact for a member using its positive member ID

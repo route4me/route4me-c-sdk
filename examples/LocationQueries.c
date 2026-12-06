@@ -46,9 +46,11 @@ int main(int argc, char **argv)
     if (result) {
         fprintf(stderr, "Location request failed (SDK error %d).\n", result);
     } else if (request == export_locations_v5) {
+        json_object *reply = getJSONResponse();
         json_object *status = NULL;
-        if (!json_object_object_get_ex(getJSONResponse(), "status", &status) ||
-            !json_object_is_type(status, json_type_boolean) || !json_object_get_boolean(status)) {
+        if (!reply || !json_object_object_get_ex(reply, "status", &status) || !status) {
+            puts("Export submitted. The service did not provide an outcome.");
+        } else if (!json_object_get_boolean(status)) {
             fputs("The service did not accept the export.\n", stderr);
             result = 1;
         } else {
