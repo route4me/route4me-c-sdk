@@ -1727,6 +1727,49 @@ int get_depot_routes(const char *id);
 /** Read the depot service's public Swagger JSON document without a credential. */
 int get_depot_docs(void);
 
+/** Raw HTTP response from the depot applications service. Initialize to {0}.
+ * Each call releases the previous contents. Body and headers contain the exact
+ * bytes received, including partial replies on transfer failure. On HTTP errors
+ * the status and reply remain available. Release both buffers with
+ * free_depot_http_response(), including after a failed call. */
+struct DepotHttpResponse {
+    long status;
+    char *headers;
+    size_t headers_size;
+    char *body;
+    size_t body_size;
+};
+void free_depot_http_response(struct DepotHttpResponse *response);
+
+/** Read a job view, download or channel on the apps host. These GETs send
+ * only the path and do not follow redirects. A job ID is one path segment. */
+int view_depot_job(const char *id, struct DepotHttpResponse *response);
+int download_depot_job(const char *id, struct DepotHttpResponse *response);
+int get_depot_channel(struct DepotHttpResponse *response);
+
+/** Read one page of the depot territory collection with the configured API key.
+ * Pass the service page number, including zero for an explicit page=0. */
+int list_depot_territories(uint64_t page, struct DepotHttpResponse *response);
+
+/** Multipart update fields are borrowed strings. NULL omits an optional
+ * field and an empty string sends an explicit empty value. */
+struct DepotJobUpdate {
+    const char *fuel_cost_per_gallon;
+    const char *annual_inflation;
+    const char *miles_per_gallon;
+};
+struct DepotUpdate {
+    const char *name;
+    const char *cost_per_driver_per_hour;
+    const char *cost_per_vehicle_per_hour;
+    const char *onetime_fee;
+    const char *recurring_fee;
+};
+/** Submit a multipart PUT to the singular job or depot resource. The key
+ * is a form field. Job settings may be NULL. A depot requires a name. */
+int update_depot_job(const char *id, const struct DepotJobUpdate *update, struct DepotHttpResponse *response);
+int update_depot(const char *id, const struct DepotUpdate *update, struct DepotHttpResponse *response);
+
 /** Optional sections of OA analysis reports and summaries. NULL omits a flag.
  * Point a field to 0 or 1 to explicitly exclude or include that section. */
 struct OaAnalysisSections {

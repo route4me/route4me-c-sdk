@@ -218,6 +218,8 @@ ADD_EXECUTABLE(OaRouteDataProxy OaRouteDataProxy.c)
 TARGET_LINK_LIBRARIES(OaRouteDataProxy route4me)
 
 ADD_EXECUTABLE(DepotReads DepotReads.c)
+ADD_EXECUTABLE(DepotFiles DepotFiles.c)
+TARGET_LINK_LIBRARIES(DepotFiles route4me)
 TARGET_LINK_LIBRARIES(DepotReads route4me)
 
 ADD_EXECUTABLE(DeleteDepotJob DeleteDepotJob.c)
