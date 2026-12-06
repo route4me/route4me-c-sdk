@@ -1017,6 +1017,20 @@ int modify_user(const char* data, enum ReqType);
 */
 int validate_session(const char *session_id, const char *member_id, const char *format);
 
+enum SessionValidationProfile {
+    SESSION_VALIDATION_MEMBER_RESPONSE,
+    SESSION_VALIDATION_AUTHENTICATED_MEMBER
+};
+
+/** Validate a nonempty session ID for a positive member ID using the configured API key.
+ * MEMBER_RESPONSE exposes the flat member reply, including its optional status and
+ * member_id fields. A JSON null or status false is a successful retrieval in this
+ * profile. Inspect the fields to determine the service result.
+ * AUTHENTICATED_MEMBER expects a boolean authenticated field and a numeric member_id.
+ * A false flag returns ERR_API. The raw and parsed response getters expose the full
+ * valid reply, including the member ID returned by the service. */
+int validate_session_json(enum SessionValidationProfile profile, const char *session_id, int64_t member_id);
+
 /** \brief Get subusers
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */

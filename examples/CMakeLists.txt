@@ -290,6 +290,9 @@ TARGET_LINK_LIBRARIES(GeocodeUploads route4me)
 ADD_EXECUTABLE(ValidateSession ValidateSession.c)
 TARGET_LINK_LIBRARIES(ValidateSession route4me)
 
+ADD_EXECUTABLE(ValidateSessionJson ValidateSessionJson.c)
+TARGET_LINK_LIBRARIES(ValidateSessionJson route4me)
+
 ADD_EXECUTABLE(SingleDriverRoundTrip SingleDriverRoundTrip.c)
 TARGET_LINK_LIBRARIES(SingleDriverRoundTrip route4me)
 
