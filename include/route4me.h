@@ -198,6 +198,11 @@ int get_route_by_id(const char *route_id);
 /** Retrieve the full V4 route response, including its device tracking history. */
 int get_route_tracking_history(const char *route_id);
 
+/** Export the V5 JSON tracking history for a positive member ID. The response
+ * getters expose the complete object and its ordered data array, including
+ * any additional fields supplied by the service. */
+int export_member_tracking_history_v5(int64_t member_id);
+
 /** Unix timestamps in seconds for a custom device history period. */
 struct DeviceHistoryDateRange {
     int64_t start_date;
