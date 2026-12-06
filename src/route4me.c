@@ -3690,6 +3690,73 @@ int get_member_driver_review_settings_v5(void)
                                        NULL, "?", NULL, STRICT_2XX_JSON);
 }
 
+static bool valid_driver_settings_ack(json_object *reply)
+{
+    json_object *field = NULL;
+    if (!json_object_is_type(reply, json_type_object) ||
+        (json_object_object_get_ex(reply, "status", &field) && field && !json_object_is_type(field, json_type_boolean)))
+        return false;
+    const char *const codes[] = {"code", "exit_code"};
+    for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); ++i) {
+        if (json_object_object_get_ex(reply, codes[i], &field) && field &&
+            !json_object_is_type(field, json_type_int) && !json_object_is_type(field, json_type_double))
+            return false;
+    }
+    if (!json_object_object_get_ex(reply, "messages", &field) || !field)
+        return true;
+    if (!json_object_is_type(field, json_type_object))
+        return false;
+    json_object_object_foreach(field, name, notes) {
+        (void)name;
+        if (notes && !json_array_contains_only(notes, json_type_string))
+            return false;
+    }
+    return true;
+}
+
+int upload_driver_review_settings_v5(const char *json_body, long *http_status)
+{
+    if (http_status)
+        *http_status = 0;
+    if (!*m_key)
+        return ERR_PARAM;
+    json_object *settings = NULL;
+    int result = parse_object_body(json_body, &settings);
+    if (result)
+        return result;
+    json_object *value = NULL;
+    bool valid = (!json_object_object_get_ex(settings, "question", &value) ||
+                  json_object_is_type(value, json_type_string)) &&
+                 (!json_object_object_get_ex(settings, "logo_background_color", &value) ||
+                  json_object_is_type(value, json_type_string));
+    json_object_put(settings);
+    if (!valid)
+        return ERR_PARAM;
+    char *url = url_with_api_key(DRIVER_REVIEWS_URL "/settings/upload", NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    result = request_json_url(REQ_POST, url, json_body, V5_STATUS_RESPONSE, true);
+    curl_free(url);
+    if (http_status && (result == 0 || result == ERR_CURL_RESP || result == ERR_JSON))
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, http_status);
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse();
+    if (!valid_driver_settings_ack(reply)) {
+        json_object_put(reply);
+        current_response.m_json_resp = NULL;
+        const char message[] = "Invalid driver review settings acknowledgment";
+        setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+        return ERR_JSON;
+    }
+    if (json_object_object_get_ex(reply, "status", &value) && value && !json_object_get_boolean(value)) {
+        const char message[] = "Driver review settings were declined";
+        setCurrentResponse(ERR_API, message, sizeof(message) - 1);
+        return ERR_API;
+    }
+    return 0;
+}
+
 static int team_user_request(enum ReqType method, int64_t member_id, const char *body)
 {
     if (member_id <= 0 || (method == REQ_PATCH && str_empty(body)))

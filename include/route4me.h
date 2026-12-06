@@ -1022,6 +1022,14 @@ int update_driver_review_v5(enum DriverReviewAuth auth, const char *rating_id,
 int get_driver_review_settings_v5(const char *tracking_number);
 int get_member_driver_review_settings_v5(void);
 
+/** POST JSON driver-review settings with the configured query key. The object
+ * may contain question and logo_background_color strings. A 2xx reply with
+ * status false returns ERR_API and keeps the full parsed acknowledgment,
+ * including code, exit_code and messages. HTTP failures return ERR_CURL_RESP
+ * with the raw response. http_status is optional and zero before a response.
+ */
+int upload_driver_review_settings_v5(const char *json_body, long *http_status);
+
 /** Read the V5 team user collection, available through the response getters. */
 int list_team_users(void);
 
