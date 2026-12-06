@@ -5953,11 +5953,21 @@ int list_order_custom_fields_catalog(void)
                                 NULL, "?", NULL);
 }
 
+static int write_order_v4(enum ReqType method, json_object *data, int redirect)
+{
+    char *url = url_with_api_key("https://www.route4me.com/api.v4/order.php", NULL, "?");
+    char redirect_value[32];
+    snprintf(redirect_value, sizeof(redirect_value), "%d", redirect);
+    int result = ERR_CURL;
+    if (url && (method == REQ_POST || append_query_filter(&url, "redirect", redirect_value)))
+        result = transfer_request(method, url, json_payload(data), NULL, NULL, LEGACY_CONTAINER_JSON);
+    curl_free(url);
+    return result;
+}
+
 int add_order(json_object *data)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(REQ_POST, ORDER_HOST, props, json_payload(data), NULL);
+    return write_order_v4(REQ_POST, data, 0);
 }
 
 int add_order_to_route(const char *id, json_object *data, int redirect)
@@ -6140,18 +6150,12 @@ int get_custom_orders(const char *fields, const struct Limit *pLimit)
 
 int update_order(json_object *data, int redirect)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "redirect", json_object_new_int(redirect));
-    return request(REQ_PUT, ORDER_HOST, props, json_payload(data), NULL);
+    return write_order_v4(REQ_PUT, data, redirect);
 }
 
 int remove_order(json_object *data, int redirect)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    json_object_object_add(props, "redirect", json_object_new_int(redirect));
-    return request(REQ_DELETE, ORDER_HOST, props, json_payload(data), NULL);
+    return write_order_v4(REQ_DELETE, data, redirect);
 }
 
 /* CONFIGURATION */
