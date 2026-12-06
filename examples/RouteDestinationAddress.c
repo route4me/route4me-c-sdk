@@ -53,7 +53,7 @@ static int visit_raw(char *key, char **argv)
 }
 
 /* This batch changes destinations, so reject malformed or trailing input before sending it. */
-static json_object *read_move_input(void)
+static json_object *read_object_input(FILE *input)
 {
     struct json_tokener *tok = json_tokener_new();
     if (!tok)
@@ -62,7 +62,7 @@ static json_object *read_move_input(void)
     json_object *root = NULL;
     char chunk[4096];
     size_t n;
-    while ((n = fread(chunk, 1, sizeof(chunk), stdin)) > 0) {
+    while ((n = fread(chunk, 1, sizeof(chunk), input)) > 0) {
         size_t at = 0;
         if (!root) {
             root = json_tokener_parse_ex(tok, chunk, (int)n);
@@ -77,7 +77,7 @@ static json_object *read_move_input(void)
             if (chunk[at] != ' ' && chunk[at] != '\t' && chunk[at] != '\r' && chunk[at] != '\n')
                 goto invalid;
     }
-    if (ferror(stdin))
+    if (ferror(input))
         goto invalid;
     json_tokener_free(tok);
     return root;
@@ -90,7 +90,7 @@ invalid:
 static int move_addresses(const char *route)
 {
     struct position { int64_t sequence; int depot; };
-    json_object *root = read_move_input(), *items = NULL;
+    json_object *root = read_object_input(stdin), *items = NULL;
     struct RouteAddressMove *moves = NULL;
     struct position *positions = NULL;
     int result = ERR_PARAM;
@@ -158,15 +158,17 @@ int main(int argc, char **argv)
     int update_address = argc == 3 && !strcmp(argv[1], "update-address-v4");
     int move = (argc == 4 || argc == 5) && !strcmp(argv[1], "move");
     int bulk_move = argc == 3 && !strcmp(argv[1], "move-addresses");
+    int add_addresses = argc == 4 && !strcmp(argv[1], "add-addresses");
     int resequence = (argc == 4 || argc == 5) && !strcmp(argv[1], "resequence");
     if (!(remove || remove_from_route || update_address || move || resequence || v4_visited || v4_departed || member_departure || member_visit ||
-          bulk_move || go_visit || detected_visit || detected_departure ||
+          add_addresses || bulk_move || go_visit || detected_visit || detected_departure ||
           (argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")) ||
           ((set_visited || set_departed) && (argc == 5 || argc == 6)))) {
         fputs("Usage: RouteDestinationAddress get ROUTE_ID DESTINATION_ID\n"
               "       RouteDestinationAddress visit-raw ROUTE_ID ADDRESS_ID 0|1 MEMBER_ID RESPONSE_FILE\n"
               "       RouteDestinationAddress update ROUTE_ID DESTINATION_ID JSON\n"
               "       RouteDestinationAddress update-address-v4 ADDRESS_JSON\n"
+              "       RouteDestinationAddress add-addresses ROUTE_ID examples/add_address_to_route.json\n"
               "       RouteDestinationAddress remove-from-optimization OPTIMIZATION_ID DESTINATION_ID\n"
               "       RouteDestinationAddress remove-from-route ROUTE_ID DESTINATION_ID\n"
               "       RouteDestinationAddress move TO_ROUTE_ID DESTINATION_ID [AFTER_DESTINATION_ID]\n"
@@ -181,7 +183,8 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     int64_t id, member, after;
-    if ((!resequence && !remove_from_route && !update_address && !go_visit && !bulk_move && !positive_id(argv[3], &id)) ||
+    if ((!resequence && !remove_from_route && !update_address && !go_visit && !bulk_move && !add_addresses &&
+         !positive_id(argv[3], &id)) ||
         (resequence && argc == 5 && !positive_id(argv[4], &id)) ||
         (argc == 6 && !positive_id(argv[5], &member)) || (move && argc == 5 && !positive_id(argv[4], &after))) {
         fputs("Destination and member IDs must be positive 64-bit integers.\n", stderr);
@@ -200,6 +203,16 @@ int main(int argc, char **argv)
         result = remove_optimization_destination_v4(argv[2], id);
     else if (remove_from_route)
         result = remove_address_from_route(argv[2], argv[3]);
+    else if (add_addresses) {
+        FILE *input = fopen(argv[3], "rb");
+        json_object *envelope = input ? read_object_input(input) : NULL;
+        if (input)
+            fclose(input);
+        if (!envelope)
+            fputs("Supply a readable JSON file containing an addresses envelope.\n", stderr);
+        result = add_route_destinations(argv[2], envelope);
+        json_object_put(envelope);
+    }
     else if (update_address) {
         struct json_tokener *tok = json_tokener_new();
         result = ERR_CURL;

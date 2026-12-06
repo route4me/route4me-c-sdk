@@ -101,6 +101,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(AccountRegistrationTest PRIVATE "LINKER:--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_easy_getinfo")
         target_link_options(AddressBookGroupRequests PRIVATE "LINKER:--wrap=curl_easy_getinfo")
         target_sources(RouteDestinationAddressTest PRIVATE ../examples/RouteDestinationAddress.c)
+        target_compile_definitions(RouteDestinationAddressTest PRIVATE
+            ADD_ADDRESSES_EXAMPLE="${PROJECT_SOURCE_DIR}/examples/add_address_to_route.json")
         target_link_options(RouteDestinationAddressTest PRIVATE "LINKER:--wrap=main,--wrap=curl_easy_getinfo")
         target_link_options(BulkDeleteRoutesTest PRIVATE
             "LINKER:--wrap=curl_easy_getinfo,--wrap=curl_mime_addpart,--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_mime_free,--wrap=curl_slist_free_all")
