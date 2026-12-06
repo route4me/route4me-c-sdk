@@ -180,6 +180,20 @@ The formatted command calls `get_device_location` on the WWW host. Supply intege
 ./build/examples/DeviceLocationHistory formatted "$ROUTE_ID" custom "$START" "$END" 1 json
 ```
 
+### Manage OA participant telematics connections
+
+Set `ROUTE4ME_API_KEY` in the environment. Create and update read a private JSON request file. For an update to a connection name, the file can contain `{"name":"Fleet connection"}`. The example prints operation results and row counts. The two draw commands read a page from the participants or connections table using the start, length and draw form fields.
+
+```sh
+./build/examples/OaTelematicsConnections create "$PARTICIPANT_ID" connection.json
+./build/examples/OaTelematicsConnections update "$PARTICIPANT_ID" "$CONNECTION_ID" connection-update.json
+./build/examples/OaTelematicsConnections get "$PARTICIPANT_ID" "$CONNECTION_ID"
+./build/examples/OaTelematicsConnections list 0 100
+./build/examples/OaTelematicsConnections draw-participants 0 30 1
+./build/examples/OaTelematicsConnections draw-connections 0 30 1
+./build/examples/OaTelematicsConnections delete "$PARTICIPANT_ID" "$CONNECTION_ID"
+```
+
 ### Read orders and manage a custom field with bearer authentication
 
 Set `ROUTE4ME_API_KEY` in the environment. Archive and history reads print the full page, including the next cursor. Pass a JSON file with `cursor`, `per_page`, or `filters.day_added` to select an archive page. Group reads print the returned items when available. The delete command removes one Orders Platform custom field definition by UUID.

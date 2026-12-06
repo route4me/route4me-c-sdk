@@ -1653,6 +1653,21 @@ int update_oa_directory_user(enum OaDirectoryGroup group, const char *user_id, c
  * the returned user object inside data; the service may omit the activity flag. */
 int set_oa_directory_user_active(enum OaDirectoryGroup group, const char *user_id, int active);
 
+enum OaDirectoryDrawResource {
+    OA_DRAW_PLAIN_PARTICIPANTS,
+    OA_DRAW_TELEMATICS_CONNECTIONS
+};
+
+/* The JSON getters expose the complete service envelope. Non-success HTTP replies retain
+ * their raw body and, for a JSON object, the parsed validation details. */
+int create_oa_participant_connection(const char *participant_id, const char *json_body);
+int get_oa_participant_connection(const char *participant_id, const char *connection_id);
+int update_oa_participant_connection(const char *participant_id, const char *connection_id, const char *json_body);
+int delete_oa_participant_connection(const char *participant_id, const char *connection_id);
+int list_oa_telematics_connections(const uint32_t *offset, const uint32_t *limit);
+/* Read a table page using multipart start, length and draw fields. */
+int draw_oa_user_directory(enum OaDirectoryDrawResource resource, int64_t start, int64_t length, int64_t draw);
+
 /** Read the OA system algorithm catalog. The JSON response contains a data array. */
 int get_oa_algorithms(void);
 
