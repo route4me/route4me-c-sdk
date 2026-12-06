@@ -220,6 +220,48 @@ done:
     return result;
 }
 
+static int check_grouped_statistics(void)
+{
+    static const struct { enum OaStatistic statistic; const char *path; } cases[] = {
+        {OA_STATS_GPS_TRACKS, "gps-track/received"}, {OA_STATS_ANALYSIS_SESSIONS, "analysis-session/created"},
+        {OA_STATS_DEPOTS, "depot/detected"}, {OA_STATS_ROUTES, "route/created"},
+        {OA_STATS_ROUTE_DESTINATIONS, "route-destination/created"}, {OA_STATS_STOPS, "stop/detected"},
+        {OA_STATS_TELEMATICS_CONNECTIONS, "telematic-connection/created"}
+    };
+    const char query[] = KEY "&from_ts=0&trim_ts=4294967400";
+    const char full[] = "{\"data\":[{\"time\":\"2025-01-01T00:00:00Z\",\"counter\":4294967401},"
+                        "{\"time\":\"2025-01-02T00:00:00Z\",\"counter\":0}],\"units\":\"groups\"}";
+    int result = 0;
+    char endpoint[128];
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        snprintf(endpoint, sizeof(endpoint), "https://oa.route4me.com/api/v1/statistics/%s/count-grouped", cases[i].path);
+        expect(endpoint, query, JSON_ACCEPT, full, sizeof(full) - 1, 200);
+        CHECK(get_oa_grouped_statistics(cases[i].statistic, 0, INT64_C(4294967400)) == 0 && matched());
+        json_object *data = NULL, *counter = NULL;
+        CHECK(getRawResponse() && !strcmp(getRawResponse(), full) && json_object_object_get_ex(getJSONResponse(), "data", &data));
+        CHECK(json_object_array_length(data) == 2 && json_object_object_get_ex(json_object_array_get_idx(data, 0), "counter", &counter));
+        CHECK(json_object_get_int64(counter) == INT64_C(4294967401));
+    }
+    const char *invalid[] = {"broken", "null", "[]", "{}", "{\"data\":{}}", "{\"data\":[null]}", "{\"data\":[{\"counter\":1}]}",
+                             "{\"data\":[{\"time\":\"t\",\"counter\":\"1\"}]}"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        expect(endpoint, query, JSON_ACCEPT, invalid[i], strlen(invalid[i]), 200);
+        CHECK(get_oa_grouped_statistics(OA_STATS_TELEMATICS_CONNECTIONS, 0, INT64_C(4294967400)) == ERR_JSON &&
+              matched() && !getJSONResponse());
+    }
+    const char empty[] = "{\"data\":[]}";
+    expect(endpoint, query, JSON_ACCEPT, empty, sizeof(empty) - 1, 403);
+    CHECK(get_oa_grouped_statistics(OA_STATS_TELEMATICS_CONNECTIONS, 0, INT64_C(4294967400)) == ERR_CURL_RESP && matched());
+    expect(endpoint, query, JSON_ACCEPT, empty, sizeof(empty) - 1, 200);
+    CHECK(get_oa_grouped_statistics(OA_STATS_TELEMATICS_CONNECTIONS, 0, INT64_C(4294967400)) == 0 && matched() && !getErrorCode());
+    expect(NULL, NULL, NULL, NULL, 0, 0);
+    CHECK(get_oa_grouped_statistics((enum OaStatistic)-1, 0, 1) == ERR_PARAM && !transfers);
+    CHECK(get_oa_grouped_statistics(OA_STATS_ROUTES, -1, 1) == ERR_PARAM && !transfers);
+    CHECK(get_oa_grouped_statistics(OA_STATS_ROUTES, 2, 1) == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 static int check_route_data_proxy(void)
 {
     int result = 0;
@@ -437,6 +479,7 @@ int main(void)
     char empty_key[] = "";
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL, 0, 0);
+    CHECK(get_oa_grouped_statistics(OA_STATS_ROUTES, 0, 1) == ERR_PARAM && !transfers);
     CHECK(export_route_v5("sample", NULL, &length) == ERR_PARAM && !length && !transfers);
     CHECK(list_depot_jobs() == ERR_PARAM && get_depot_job("job", NULL) == ERR_PARAM &&
           get_depot_routes("job") == ERR_PARAM && delete_depot_job("job") == ERR_PARAM && !transfers);
@@ -448,6 +491,7 @@ int main(void)
     cleanUp();
     init(key, 0);
     CHECK(check_route_data_proxy() == 0);
+    CHECK(check_grouped_statistics() == 0);
     CHECK(check_report_settings() == 0);
     CHECK(check_depot_api() == 0);
     CHECK(check_route_export() == 0);
