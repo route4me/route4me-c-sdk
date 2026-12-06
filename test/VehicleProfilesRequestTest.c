@@ -581,6 +581,17 @@ int __wrap_main(void)
     expect(VEHICLES "/bulk/update", "POST", plain, 1, bulk_changes, "{} trailing");
     CHECK(bulk_update_vehicles_v5(bulk_changes) == ERR_JSON && !mismatch && transfers == 1 &&
           !getJSONResponse() && getRawResponse() && !strcmp(getRawResponse(), reply));
+    expect(VEHICLES "/bulk/update", "POST", plain, 1, bulk_changes, "{\"job_id\":17}");
+    response_code = 202;
+    CHECK(bulk_update_vehicles_v5(bulk_changes) == 0 && matched() && !getErrorCode());
+    expect(VEHICLES "/bulk/update", "POST", plain, 1, bulk_changes, "");
+    response_code = 202;
+    CHECK(bulk_update_vehicles_v5(bulk_changes) == 0 && captured() &&
+          !getJSONResponse() && !getErrorCode() && !getErrorMessage());
+    expect(VEHICLES "/bulk/update", "POST", plain, 1, bulk_changes, "{\"message\":\"rejected\"}");
+    response_code = 422;
+    CHECK(bulk_update_vehicles_v5(bulk_changes) == ERR_CURL_RESP && captured() &&
+          !getJSONResponse() && getErrorCode() == ERR_CURL_RESP);
     expect(item, "GET", plain, 1, NULL, "{} trailing");
     CHECK(get_vehicle_v5(id) == ERR_JSON && !mismatch && transfers == 1 && !getJSONResponse());
 

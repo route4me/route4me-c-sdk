@@ -4865,7 +4865,10 @@ int search_vehicles_v5(const char *json_body)
 
 int bulk_update_vehicles_v5(const char *json_body)
 {
-    return post_vehicle_json(VEHICLES_V5_URL "/bulk/update", json_body);
+    if (str_empty(json_body))
+        return ERR_PARAM;
+    return request_with_api_key_format(REQ_POST, VEHICLES_V5_URL "/bulk/update", NULL, "?",
+                                       json_body, BULK_VEHICLE_ACTION_JSON);
 }
 
 int execute_vehicle_order_v5(const char *json_body)
