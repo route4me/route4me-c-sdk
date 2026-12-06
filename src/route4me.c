@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <math.h>
 #include <string.h>
 
 struct byte_buffer
@@ -3157,9 +3158,9 @@ int authenticate_user(const struct Member *pMember)
     return result;
 }
 
-static bool append_urlencoded_field(struct byte_buffer *body, const char *name, const char *value)
+static bool append_urlencoded_field_length(struct byte_buffer *body, const char *name, const char *value, int length)
 {
-    char *escaped = curl_easy_escape(curl, value, 0);
+    char *escaped = curl_easy_escape(curl, value, length);
     if (!escaped)
         return false;
     /* Form encoders represent spaces with '+' and literal plus signs with "%2B". */
@@ -3179,34 +3180,46 @@ static bool append_urlencoded_field(struct byte_buffer *body, const char *name, 
     return added;
 }
 
+static bool append_urlencoded_field(struct byte_buffer *body, const char *name, const char *value)
+{
+    return append_urlencoded_field_length(body, name, value, 0);
+}
+
+static int send_route_address_json(enum ReqType method, const char *endpoint, json_object *payload,
+                                   const char *destination_id, const char *route_id, int route_id_length)
+{
+    struct byte_buffer query = {0};
+    char *url = NULL, *body = NULL;
+    int result = ERR_CURL;
+    if (!append_urlencoded_field(&query, "api_key", m_key) || !append_text(&query, "&format=json") ||
+        (destination_id && !append_urlencoded_field(&query, "route_destination_id", destination_id)) ||
+        (route_id && !append_urlencoded_field_length(&query, "route_id", route_id, route_id_length)))
+        goto done;
+    const char *json = json_object_to_json_string_ext(payload, JSON_C_TO_STRING_PLAIN);
+    if (!json)
+        goto done;
+    body = curl_maprintf("%s\n", json);
+    url = curl_maprintf("%s?%s", endpoint, query.memory);
+    if (body && url)
+        result = request_json_url(method, url, body, STRICT_200_JSON, false);
+done:
+    curl_free(body);
+    curl_free(url);
+    free(query.memory);
+    return result;
+}
+
 int remove_address_from_route(const char *route_id, const char *destination_id)
 {
     if (!*m_key || str_empty(route_id) || str_empty(destination_id))
         return ERR_PARAM;
-
-    struct byte_buffer query = {0};
     json_object *ids = json_object_new_object();
-    char *url = NULL, *body = NULL;
     int result = ERR_CURL;
-    if (!ids || !add_json_member(ids, "RouteID", json_object_new_string(route_id)) ||
-        !add_json_member(ids, "RouteDestinationID", json_object_new_string(destination_id)))
-        goto done;
-    if (!append_urlencoded_field(&query, "api_key", m_key) || !append_text(&query, "&format=json") ||
-        !append_urlencoded_field(&query, "route_destination_id", destination_id) ||
-        !append_urlencoded_field(&query, "route_id", route_id))
-        goto done;
-    const char *json = json_object_to_json_string_ext(ids, JSON_C_TO_STRING_PLAIN);
-    if (!json)
-        goto done;
-    body = curl_maprintf("%s\n", json);
-    url = curl_maprintf("https://www.route4me.com/api.v4/route.php?%s", query.memory);
-    if (body && url)
-        result = request_json_url(REQ_DELETE, url, body, STRICT_200_JSON, false);
-done:
-    curl_free(body);
-    curl_free(url);
+    if (ids && add_json_member(ids, "RouteID", json_object_new_string(route_id)) &&
+        add_json_member(ids, "RouteDestinationID", json_object_new_string(destination_id)))
+        result = send_route_address_json(REQ_DELETE, "https://www.route4me.com/api.v4/route.php", ids,
+                                         destination_id, route_id, 0);
     json_object_put(ids);
-    free(query.memory);
     if (result)
         return result;
     json_object *reply = getJSONResponse(), *deleted = NULL;
@@ -3215,6 +3228,35 @@ done:
                     json_object_is_type(deleted, json_type_boolean))))
         return 0;
     const char message[] = "Expected a route removal reply with a boolean or null deleted field when present";
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
+int update_route_address_v4(json_object *address)
+{
+    if (!*m_key || !json_object_is_type(address, json_type_object))
+        return ERR_PARAM;
+    json_object *route = NULL, *destination = NULL;
+    if (json_object_object_get_ex(address, "route_id", &route) && !json_object_is_type(route, json_type_string))
+        return ERR_PARAM;
+    const char *destination_id = NULL;
+    if (json_object_object_get_ex(address, "route_destination_id", &destination)) {
+        if (!json_object_is_type(destination, json_type_int) &&
+            !(json_object_is_type(destination, json_type_double) && isfinite(json_object_get_double(destination))))
+            return ERR_PARAM;
+        destination_id = json_object_to_json_string_ext(destination, JSON_C_TO_STRING_PLAIN);
+        if (!destination_id)
+            return ERR_CURL;
+    }
+    int route_length = route ? json_object_get_string_len(route) : 0;
+    int result = send_route_address_json(REQ_PUT, "https://www.route4me.com/api.v4/address.php", address,
+                                         destination_id, route_length ? json_object_get_string(route) : NULL, route_length);
+    json_object *reply = getJSONResponse();
+    if (result || !reply || json_object_is_type(reply, json_type_object))
+        return result;
+    const char message[] = "Expected an address object or a null response";
     json_object_put(current_response.m_json_resp);
     current_response.m_json_resp = NULL;
     setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);

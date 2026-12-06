@@ -11,6 +11,7 @@
 #define MEMBER "&member_id=4294967301"
 #define FLAG_QUERY "https://api.route4me.com/api.v4/address.php?route_id=zone%2F4%20%26%3F&route_destination_id=9223372036854775807"
 #define AUTH "&api_key=off%26line"
+#define GO_ADDRESS "https://www.route4me.com/api.v4/address.php?api_key=off%26line&format=json"
 #define LIST_QUERY "?offset=0&limit=20&route_id=one%20%26%20two&notes=1" AUTH
 #define LIST_V5 "https://wh.route4me.com/modules/api/v5.0/routes"
 #define REOPT_V3 "https://api.route4me.com/api.v3/route/reoptimize_2.php?route_id=zone%2F4%20%26%3F"
@@ -216,6 +217,81 @@ static int check_remove_address(void)
     CHECK(remove_address_from_route(route, NULL) == ERR_PARAM && remove_address_from_route(route, "") == ERR_PARAM);
     CHECK(!transfers);
 done:
+    return result;
+}
+
+static int check_address_update(void)
+{
+    int result = 0;
+    json_object *address = NULL, *original = NULL, *field = NULL;
+    const char full[] = "{\"route_id\":\"zone /+&?\",\"route_destination_id\":9223372036854775807,"
+                        "\"alias\":\"North gate\",\"is_visited\":false,\"lat\":0,\"extra\":{\"value\":\"A&B\"}}";
+    const char updated[] = "{\"alias\":\"North gate\",\"route_destination_id\":9223372036854775807,"
+                           "\"custom_fields\":{\"bay\":\"A\"},\"response_extra\":17}";
+    const struct {
+        const char *input, *url;
+    } cases[] = {
+        {full, GO_ADDRESS "&route_destination_id=9223372036854775807&route_id=zone+%2F%2B%26%3F"},
+        {"{\"route_id\":\"A\\u0000B+C\"}", GO_ADDRESS "&route_id=A%00B%2BC"},
+        {"{\"route_destination_id\":1.5}", GO_ADDRESS "&route_destination_id=1.5"},
+        {"{\"route_id\":\"\",\"route_destination_id\":0}", GO_ADDRESS "&route_destination_id=0"},
+        {"{\"alias\":\"Only supplied field\"}", GO_ADDRESS},
+        {"{}", GO_ADDRESS}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        address = json_tokener_parse(cases[i].input);
+        original = json_tokener_parse(cases[i].input);
+        expect(cases[i].url, "PUT", cases[i].input, updated);
+        expect_go_json = 1;
+        CHECK(address && original && update_route_address_v4(address) == 0 && matched());
+        CHECK(json_object_equal(address, original));
+        CHECK(json_object_object_get_ex(getJSONResponse(), "alias", &field) &&
+              !strcmp(json_object_get_string(field), "North gate"));
+        CHECK(json_object_object_get_ex(getJSONResponse(), "response_extra", &field) &&
+              json_object_get_int(field) == 17);
+        json_object_put(address);
+        json_object_put(original);
+        address = original = NULL;
+    }
+    address = json_tokener_parse(full);
+    original = json_tokener_parse(full);
+    CHECK(address && original);
+    const char *const bad_replies[] = {"[]", "false", "{} trailing"};
+    for (size_t i = 0; i < sizeof(bad_replies) / sizeof(bad_replies[0]); ++i) {
+        expect(cases[0].url, "PUT", full, bad_replies[i]);
+        expect_go_json = 1;
+        CHECK(update_route_address_v4(address) == ERR_JSON && matched() && !getJSONResponse());
+    }
+    const long bad_statuses[] = {201, 204, 303, 403};
+    for (size_t i = 0; i < sizeof(bad_statuses) / sizeof(bad_statuses[0]); ++i) {
+        expect(cases[0].url, "PUT", full, bad_statuses[i] == 204 ? "" : "{}");
+        expect_go_json = 1;
+        reply_status = bad_statuses[i];
+        CHECK(update_route_address_v4(address) == ERR_CURL_RESP &&
+              transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    }
+    expect(cases[0].url, "PUT", full, "null");
+    expect_go_json = 1;
+    CHECK(update_route_address_v4(address) == 0 && matched() && !getJSONResponse() && !getErrorCode());
+    expect(cases[0].url, "PUT", full, updated);
+    expect_go_json = 1;
+    CHECK(update_route_address_v4(address) == 0 && matched() && json_object_equal(address, original));
+    json_object_put(address);
+    address = NULL;
+
+    expect(NULL, NULL, NULL, NULL);
+    const char *const invalid[] = {"[]", "{\"route_id\":17}", "{\"route_id\":null}",
+                                   "{\"route_destination_id\":\"17\"}", "{\"route_destination_id\":null}"};
+    CHECK(update_route_address_v4(NULL) == ERR_PARAM && !transfers);
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        address = json_tokener_parse(invalid[i]);
+        CHECK(address && update_route_address_v4(address) == ERR_PARAM && !transfers);
+        json_object_put(address);
+        address = NULL;
+    }
+done:
+    json_object_put(address);
+    json_object_put(original);
     return result;
 }
 
@@ -461,6 +537,10 @@ int main(void)
     const char *const no_key_ids[] = {"0123456789abcdef0123456789abcdef"};
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL);
+    options = json_object_new_object();
+    CHECK(options && update_route_address_v4(options) == ERR_PARAM && !transfers);
+    json_object_put(options);
+    options = NULL;
     CHECK(remove_address_from_route("route", "stop") == ERR_PARAM && !transfers);
     const char lookup[] = "{\"lat\":0,\"lng\":0,\"route_ids\":[\"a\"],\"route_info_server\":\"v5\"}";
     CHECK(lookup_route_destination_v5(ROUTE_LOOKUP_BEARER, lookup) == ERR_PARAM &&
@@ -480,6 +560,7 @@ int main(void)
     cleanUp();
     init(key, 0);
     CHECK(check_remove_address() == 0);
+    CHECK(check_address_update() == 0);
     CHECK(check_route_lookup() == 0);
     CHECK(check_route_custom_data() == 0);
     CHECK(check_visit_updates() == 0);
