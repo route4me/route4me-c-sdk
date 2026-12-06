@@ -223,6 +223,9 @@ TARGET_LINK_LIBRARIES(DeleteDepotJob route4me)
 ADD_EXECUTABLE(RouteAnalysis RouteAnalysis.c)
 TARGET_LINK_LIBRARIES(RouteAnalysis route4me)
 
+ADD_EXECUTABLE(DetectStops DetectStops.c)
+TARGET_LINK_LIBRARIES(DetectStops route4me)
+
 ADD_EXECUTABLE(DetectedRoutes DetectedRoutes.c)
 TARGET_LINK_LIBRARIES(DetectedRoutes route4me)
 

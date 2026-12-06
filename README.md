@@ -155,6 +155,14 @@ Set `ROUTE4ME_API_KEY` in the environment and pass the route ID and positive des
 ./build/examples/RemoveRouteDestination "$ROUTE_ID" "$ROUTE_DESTINATION_ID"
 ```
 
+### Detect vehicle stops
+
+With `ROUTE4ME_API_KEY` set in the environment, pass a JSON trace file to the Optimization Analytics example. The response contains a `stops` array. This example payload uses synthetic GPS samples.
+
+```sh
+./build/examples/DetectStops examples/stop-detection.json
+```
+
 ### V4 avoidance zones
 
 With `ROUTE4ME_BUILD_EXAMPLES=ON` and `ROUTE4ME_API_KEY` set in your environment, run an operation from the repository root. Creation prints the zone object, including its assigned `territory_id`. Use that value for `ZONE_ID` when updating or deleting the zone. Edit the payload file to change the name, color or geometry.
