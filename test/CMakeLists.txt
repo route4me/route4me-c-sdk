@@ -25,6 +25,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             add_test(NAME ${name} COMMAND ${name})
             set_tests_properties(${name} PROPERTIES LABELS offline)
         endforeach()
+        add_executable(DeviceLocationHistoryTest DeviceLocationHistoryTest.c ../examples/DeviceLocationHistory.c)
+        target_link_libraries(DeviceLocationHistoryTest PRIVATE route4me CURL::libcurl)
+        target_link_options(DeviceLocationHistoryTest PRIVATE
+            "LINKER:--wrap=main,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo")
+        add_test(NAME DeviceLocationHistoryTest COMMAND DeviceLocationHistoryTest)
+        set_tests_properties(DeviceLocationHistoryTest PROPERTIES LABELS offline)
         add_executable(AccountTeamReadsTest AccountTeamReadsTest.c)
         target_link_libraries(AccountTeamReadsTest PRIVATE route4me CURL::libcurl)
         target_link_options(AccountTeamReadsTest PRIVATE

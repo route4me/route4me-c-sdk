@@ -219,6 +219,18 @@ int get_route_device_history(const char *route_id, const char *time_period,
 int get_member_route_device_history(int64_t member_id, const char *route_id, const char *time_period,
                                     const struct DeviceHistoryDateRange *range);
 
+enum DeviceLocationHistoryResult {
+    DEVICE_HISTORY_FULL_RESPONSE,
+    DEVICE_HISTORY_NONEMPTY_DATA
+};
+
+/** Read JSON tracking history for a route without a member filter. Use NULL bounds for a named
+ * period or pass Unix seconds for either or both bounds with "custom". NONEMPTY_DATA requests
+ * JSON explicitly and exposes a NULL parsed result for an empty data array. The raw getter
+ * retains the complete response in either mode. */
+int get_device_location_history_v4(const char *route_id, const char *period, const int64_t *start_date,
+                                   const int64_t *end_date, enum DeviceLocationHistoryResult view);
+
 /** Read the current V5 status of a route. */
 int get_route_status_v5(const char *route_id);
 

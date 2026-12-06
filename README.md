@@ -163,6 +163,23 @@ With `ROUTE4ME_API_KEY` set in the environment, pass a JSON trace file to the Op
 ./build/examples/DetectStops examples/stop-detection.json
 ```
 
+### Read device location history
+
+Set `ROUTE4ME_API_KEY` in the environment. The history commands read the tracking endpoint for a route with a named period or Unix timestamp bounds. The nonempty command prints `null` for an empty `data` array and the complete response for a populated one.
+
+```sh
+./build/examples/DeviceLocationHistory history "$ROUTE_ID" all_time
+./build/examples/DeviceLocationHistory history "$ROUTE_ID" custom "$START" "$END"
+./build/examples/DeviceLocationHistory history "$ROUTE_ID" custom "$START"
+./build/examples/DeviceLocationHistory nonempty "$ROUTE_ID" custom "$START" "$END"
+```
+
+The formatted command calls `get_device_location` on the WWW host. Supply integer timestamps, `0` for history or `1` for the last position, and the response format. This method expects a JSON reply.
+
+```sh
+./build/examples/DeviceLocationHistory formatted "$ROUTE_ID" custom "$START" "$END" 1 json
+```
+
 ### Read orders and manage a custom field with bearer authentication
 
 Set `ROUTE4ME_API_KEY` in the environment. Archive and history reads print the full page, including the next cursor. Pass a JSON file with `cursor`, `per_page`, or `filters.day_added` to select an archive page. Group reads print the returned items when available. The delete command removes one Orders Platform custom field definition by UUID.
