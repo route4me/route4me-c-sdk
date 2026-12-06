@@ -5077,8 +5077,8 @@ static int capacity_profile_request(enum ReqType method, const char *url, const 
         if (result)
             return result;
     }
-    int result = bearer ? bearer_request_format(method, url, body, true, STRICT_2XX_JSON) :
-                          request_json_url_with_headers(method, url, body, STRICT_2XX_JSON, true, true);
+    int result = bearer ? bearer_request_format(method, url, body, true, V5_STATUS_RESPONSE) :
+                          request_json_url_with_headers(method, url, body, V5_STATUS_RESPONSE, true, true);
     if (result)
         return result;
     json_object *data = NULL;
