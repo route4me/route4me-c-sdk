@@ -2012,9 +2012,9 @@ int add_address_book_contact_for_member_v4(int64_t member_id, const char *json_b
 */
 int get_address_book_contacts(const char* id);
 
-/** \brief Get contact from address book by text
- * \param text
- * \param limit
+/** \brief Search the address book by text.
+* \param text search term. Spaces may be literal, '+' or "%20". Use "%2B" for a literal plus.
+* \param pLimit optional limit and offset, or NULL for the service defaults
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */
 int get_address_book_by_text(const char* text, const struct Limit* pLimit);
@@ -2158,6 +2158,10 @@ int search_address_book_page_v5(const char *json_body);
 /** Look up contacts using a JSON object with a numeric address_ids array. */
 int get_address_book_contacts_by_ids_v5(const char *json_body);
 
+/** Find one contact by positive numeric ID using the V5 GET endpoint.
+ * On HTTP 200, the response getters expose the full contact object. */
+int get_address_book_contact_v5(int64_t address_id);
+
 /** Look up contacts by their numeric address_ids using bearer authentication.
  * The caller supplies a JSON object and can read the full fields/results/total response. */
 int get_address_book_contacts_by_ids_bearer_v5(const char *json_body);
@@ -2212,10 +2216,10 @@ int get_address_clusters_v5(const char *display, const char *query);
 int query_address_clusters_v5(const char *json_body);
 
 /** \brief Update address book contact
- * \param id
- * \param JSON body
-* \return \c 0 if the response was successfully received, \c error code if an error occurred.
-*/
+ * \param id contact ID for the query, or NULL if the body supplies address_id
+ * \param json_body contact fields to update
+ * \return \c 0 on success, or an SDK error code.
+ */
 int update_address_book_contact(const char* id, const char* json_body);
 
 /** \brief Remove address book contact

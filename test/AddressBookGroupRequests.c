@@ -1,7 +1,9 @@
+#define _POSIX_C_SOURCE 200809L
 #include <curl/curl.h>
 #include <route4me.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define GROUPS "https://api.route4me.com/api.v4/address_book_group.php"
@@ -338,7 +340,83 @@ done:
     return result;
 }
 
-int main(void)
+int __real_main(int argc, char **argv);
+
+static int contact_example(char *command, char *first, char *second, char *third)
+{
+    char *args[] = {"AddressBookReads", command, first, second, third, NULL};
+    int argc = 0;
+    while (args[argc])
+        ++argc;
+    return __real_main(argc, args);
+}
+
+static int check_contact_examples(void)
+{
+    int result = 0;
+    char contact[] = "{ \"address_id\":42, \"address_alias\" : \"North & West\", \"extra\":false }\n";
+    const char saved[] = "{\"address_id\":42,\"extra\":false}";
+    const char list[] = "{\"results\":[{\"address_id\":42}],\"total\":1}";
+    const char base[] = CONTACTS "?api_key=off%26line";
+    const char item[] = CONTACTS "?api_key=off%26line&address_id=a%20%26%2F7";
+    CHECK(setenv("ROUTE4ME_API_KEY", "off&line", 1) == 0);
+
+    expect(base, NULL, "POST", contact, saved);
+    expect_default_post_type = 1;
+    CHECK(contact_example("create-v4", contact, NULL, NULL) == EXIT_SUCCESS && transfers == 1 && !mismatch);
+    expect(item, NULL, "GET", NULL, saved);
+    CHECK(contact_example("get-v4", "a &/7", NULL, NULL) == EXIT_SUCCESS && transfers == 1 && !mismatch);
+    expect(item, NULL, "PUT", contact, saved);
+    expect_default_post_type = 1;
+    CHECK(contact_example("update-v4", "a &/7", contact, NULL) == EXIT_SUCCESS && transfers == 1 && !mismatch);
+    expect(base, NULL, "PUT", contact, saved);
+    CHECK(contact_example("update-v4", contact, NULL, NULL) == EXIT_SUCCESS && transfers == 1 && !mismatch);
+    expect(item, NULL, "DELETE", NULL, "{\"deleted\":true}");
+    CHECK(contact_example("delete-v4", "a &/7", NULL, NULL) == EXIT_SUCCESS && transfers == 1 && !mismatch);
+    expect(CONTACTS "?api_key=off%26line&query=A%20%26%20B", NULL, "GET", NULL, list);
+    CHECK(contact_example("search-v4", "A & B", NULL, NULL) == EXIT_SUCCESS && transfers == 1 && !mismatch);
+    expect(CONTACTS "?api_key=off%26line&limit=25&offset=0&query=A%20%26%20B", NULL, "GET", NULL, list);
+    CHECK(contact_example("search-v4", "A & B", "0", "25") == EXIT_SUCCESS && transfers == 1 && !mismatch);
+    expect(CONTACTS "?api_key=off%26line&limit=25&offset=7&query=A%20%26+B%2B%25", NULL, "GET", NULL, list);
+    CHECK(contact_example("search-v4", "A%20%26+B%2B%", "7", "25") == EXIT_SUCCESS && transfers == 1 && !mismatch);
+    expect_json(V5_ADDRESSES "/show?address_id=9223372036854775807&api_key=off%26line", "GET", NULL, saved);
+    CHECK(contact_example("get-v5", "9223372036854775807", NULL, NULL) == EXIT_SUCCESS && transfers == 1 && !mismatch);
+
+    expect(NULL, NULL, NULL, NULL, NULL);
+    CHECK(contact_example("search-v4", "A", "0", "-1") == EXIT_FAILURE && transfers == 0);
+    CHECK(contact_example("search-v4", "A", "0", "99999999999999999999") == EXIT_FAILURE && transfers == 0);
+    CHECK(contact_example("update-v4", "{\"address_alias\":\"North\"}", NULL, NULL) == EXIT_FAILURE && transfers == 0);
+    CHECK(contact_example("get-v5", "0", NULL, NULL) == EXIT_FAILURE && transfers == 0);
+done:
+    return result;
+}
+
+static int check_single_contact(void)
+{
+    int result = 0;
+    const char url[] = V5_ADDRESSES "/show?address_id=42&api_key=offline";
+    json_object *field;
+    expect_json(url, "GET", NULL, "{\"address_id\":42,\"coordinates\":{\"lat\":1.25},\"unknown\":false}");
+    CHECK(get_address_book_contact_v5(42) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "unknown", &field) &&
+          json_object_is_type(field, json_type_boolean) && !json_object_get_boolean(field));
+    expect_json(url, "GET", NULL, "[]");
+    CHECK(get_address_book_contact_v5(42) == ERR_JSON && matched() && !getJSONResponse());
+    expect_json(url, "GET", NULL, "");
+    CHECK(get_address_book_contact_v5(42) == ERR_JSON && matched() && !getJSONResponse());
+    expect_json(url, "GET", NULL, "{\"message\":\"not found\"}");
+    reply_status = 404;
+    CHECK(get_address_book_contact_v5(42) == ERR_CURL_RESP && transfers == 1 && !mismatch && !getJSONResponse());
+    expect_json(url, "GET", NULL, "{}");
+    reply_status = 406;
+    CHECK(get_address_book_contact_v5(42) == ERR_CURL_RESP && transfers == 1 && !mismatch && !getJSONResponse());
+    expect(NULL, NULL, NULL, NULL, NULL);
+    CHECK(get_address_book_contact_v5(-1) == ERR_PARAM && transfers == 0);
+done:
+    return result;
+}
+
+int __wrap_main(void)
 {
     char key[] = "offline";
     const struct Limit page = {.offset = 7, .limit = 12};
@@ -351,8 +429,11 @@ int main(void)
     const char contacts[] = "{\"results\":[]}";
     json_object *ids = NULL, *invalid = NULL;
     int result = 0;
+    if (check_contact_examples())
+        return 1;
     init(key, 0);
 
+    CHECK(check_single_contact() == 0);
     CHECK(check_location_queries() == 0);
     CHECK(check_facility_resources() == 0);
     CHECK(check_location_types() == 0);
