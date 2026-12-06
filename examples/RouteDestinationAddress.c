@@ -16,6 +16,42 @@ static int positive_id(const char *text, int64_t *out)
     return 1;
 }
 
+static int visit_raw(char *key, char **argv)
+{
+    char *end;
+    errno = 0;
+    intmax_t member = strtoimax(argv[5], &end, 10);
+    if (end == argv[5] || *end || errno == ERANGE || member < INT64_MIN || member > INT64_MAX ||
+        !*argv[2] || !*argv[3] || (strcmp(argv[4], "0") && strcmp(argv[4], "1"))) {
+        fputs("Supply nonempty IDs, a flag of 0 or 1, and a signed 64-bit member ID.\n", stderr);
+        return EXIT_FAILURE;
+    }
+    FILE *file = fopen(argv[6], "wb");
+    if (!file) {
+        perror("Opening response file");
+        return EXIT_FAILURE;
+    }
+    size_t size = 0;
+    long status = 0;
+    init(key, 0);
+    int result = update_route_address_visited_raw(argv[2], argv[3], argv[4][0] == '1',
+                                                  (int64_t)member, &size, &status);
+    if (status)
+        fprintf(stderr, "HTTP %ld\n", status);
+    if (result)
+        fprintf(stderr, "Destination request failed (SDK error %d).\n", result);
+    if (size && fwrite(getRawResponse(), 1, size, file) != size) {
+        perror("Writing response");
+        result = 1;
+    }
+    if (fclose(file) != 0) {
+        perror("Closing response file");
+        result = 1;
+    }
+    cleanUp();
+    return result ? EXIT_FAILURE : EXIT_SUCCESS;
+}
+
 int main(int argc, char **argv)
 {
     char *key = getenv("ROUTE4ME_API_KEY");
@@ -24,6 +60,8 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     int set_visited = argc > 1 && !strcmp(argv[1], "set-visited");
+    if (argc == 7 && !strcmp(argv[1], "visit-raw"))
+        return visit_raw(key, argv);
     int set_departed = argc > 1 && !strcmp(argv[1], "set-departed");
     int v4_visited = argc == 5 && !strcmp(argv[1], "visit-v4");
     int v4_departed = argc == 5 && !strcmp(argv[1], "depart-v4");
@@ -41,6 +79,7 @@ int main(int argc, char **argv)
           (argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")) ||
           ((set_visited || set_departed) && (argc == 5 || argc == 6)))) {
         fputs("Usage: RouteDestinationAddress get ROUTE_ID DESTINATION_ID\n"
+              "       RouteDestinationAddress visit-raw ROUTE_ID ADDRESS_ID 0|1 MEMBER_ID RESPONSE_FILE\n"
               "       RouteDestinationAddress update ROUTE_ID DESTINATION_ID JSON\n"
               "       RouteDestinationAddress update-address-v4 ADDRESS_JSON\n"
               "       RouteDestinationAddress remove-from-optimization OPTIMIZATION_ID DESTINATION_ID\n"

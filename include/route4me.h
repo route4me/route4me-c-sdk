@@ -587,6 +587,15 @@ int update_route_address_departure(const char *route_id, int64_t address_id, int
  * status, including false, from the full JSON response object. */
 int update_route_address_visit(const char *route_id, int64_t address_id, int visited, int64_t member_id);
 
+/** PUT a 0 or 1 visit flag to /api/address/update_address_visited.php. Route
+ * and address IDs are nonempty strings. The signed member ID is always sent.
+ * For any completed HTTP response, read exactly *response_size bytes from
+ * getRawResponse(), including on HTTP errors. HTTP 2xx succeeds, including
+ * an empty reply. Other HTTP statuses return ERR_CURL_RESP. No JSON is parsed.
+ * response_size is required. Optional http_status is zero until available. */
+int update_route_address_visited_raw(const char *route_id, const char *address_id, int visited,
+                                     int64_t member_id, size_t *response_size, long *http_status);
+
 /** Update a V4 destination's detected visit or departure using a JSON boolean
  * body. Supply 0 or 1 and a positive destination ID. The SDK response getters
  * retain the complete updated address. */
