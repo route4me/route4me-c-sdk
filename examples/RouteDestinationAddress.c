@@ -32,15 +32,17 @@ int main(int argc, char **argv)
     int detected_visit = argc == 5 && !strcmp(argv[1], "detect-visit");
     int detected_departure = argc == 5 && !strcmp(argv[1], "detect-departure");
     int remove = argc == 4 && !strcmp(argv[1], "remove-from-optimization");
+    int remove_from_route = argc == 4 && !strcmp(argv[1], "remove-from-route");
     int move = (argc == 4 || argc == 5) && !strcmp(argv[1], "move");
     int resequence = (argc == 4 || argc == 5) && !strcmp(argv[1], "resequence");
-    if (!(remove || move || resequence || v4_visited || v4_departed || member_departure || member_visit ||
+    if (!(remove || remove_from_route || move || resequence || v4_visited || v4_departed || member_departure || member_visit ||
           detected_visit || detected_departure ||
           (argc == 4 && !strcmp(argv[1], "get")) || (argc == 5 && !strcmp(argv[1], "update")) ||
           ((set_visited || set_departed) && (argc == 5 || argc == 6)))) {
         fputs("Usage: RouteDestinationAddress get ROUTE_ID DESTINATION_ID\n"
               "       RouteDestinationAddress update ROUTE_ID DESTINATION_ID JSON\n"
               "       RouteDestinationAddress remove-from-optimization OPTIMIZATION_ID DESTINATION_ID\n"
+              "       RouteDestinationAddress remove-from-route ROUTE_ID DESTINATION_ID\n"
               "       RouteDestinationAddress move TO_ROUTE_ID DESTINATION_ID [AFTER_DESTINATION_ID]\n"
               "       RouteDestinationAddress resequence ROUTE_ID JSON [DESTINATION_ID]\n"
               "       RouteDestinationAddress visit-v4|depart-v4 ROUTE_ID DESTINATION_ID 0|1\n"
@@ -50,7 +52,7 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     int64_t id, member, after;
-    if ((!resequence && !positive_id(argv[3], &id)) || (resequence && argc == 5 && !positive_id(argv[4], &id)) ||
+    if ((!resequence && !remove_from_route && !positive_id(argv[3], &id)) || (resequence && argc == 5 && !positive_id(argv[4], &id)) ||
         (argc == 6 && !positive_id(argv[5], &member)) || (move && argc == 5 && !positive_id(argv[4], &after))) {
         fputs("Destination and member IDs must be positive 64-bit integers.\n", stderr);
         return EXIT_FAILURE;
@@ -66,6 +68,8 @@ int main(int argc, char **argv)
     int result;
     if (remove)
         result = remove_optimization_destination_v4(argv[2], id);
+    else if (remove_from_route)
+        result = remove_address_from_route(argv[2], argv[3]);
     else if (move)
         result = move_route_destination(argv[2], id, argc == 5 ? &after : NULL);
     else if (resequence)

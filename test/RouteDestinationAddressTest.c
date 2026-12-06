@@ -25,6 +25,7 @@ static struct curl_slist *headers;
 static curl_write_callback writer;
 static void *writer_data;
 static int mismatch, transfers, expect_accept, expect_urlencoded, expect_bearer;
+static int expect_go_json;
 static long reply_status;
 
 static void expect(const char *endpoint, const char *verb, const char *payload, const char *response)
@@ -38,6 +39,7 @@ static void expect(const char *endpoint, const char *verb, const char *payload, 
     writer = NULL;
     writer_data = NULL;
     mismatch = transfers = expect_accept = expect_urlencoded = expect_bearer = 0;
+    expect_go_json = 0;
     reply_status = 200;
 }
 
@@ -85,12 +87,37 @@ CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
     return CURLE_OK;
 }
 
+static int body_matches(void)
+{
+    if (!expected_body || !body)
+        return expected_body == body;
+    if (!expect_go_json)
+        return strcmp(expected_body, body) == 0;
+
+    /* Go's Encoder terminates the object with LF and may escape HTML characters. */
+    size_t length = strlen(body);
+    if (!length || body[length - 1] != '\n')
+        return 0;
+    struct json_tokener *tokener = json_tokener_new();
+    if (!tokener)
+        return 0;
+    json_tokener_set_flags(tokener, JSON_TOKENER_STRICT);
+    json_object *actual = json_tokener_parse_ex(tokener, body, (int)length);
+    json_object *expected = json_tokener_parse(expected_body);
+    int equal = actual && expected && json_tokener_get_error(tokener) == json_tokener_success &&
+                json_tokener_get_parse_end(tokener) == length && json_object_equal(actual, expected);
+    json_object_put(actual);
+    json_object_put(expected);
+    json_tokener_free(tokener);
+    return equal;
+}
+
 CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
     ++transfers;
     if (!expected_url || !url || strcmp(url, expected_url) || !method || strcmp(method, expected_method) ||
-        !writer || !reply || (expected_body ? !body || strcmp(body, expected_body) : body != NULL)) {
+        !writer || !reply || !body_matches()) {
         mismatch = 1;
         return CURLE_OK;
     }
@@ -137,6 +164,60 @@ static int matched(void)
     fprintf(stderr, "Destination check failed at line %d: %s\n", __LINE__, #condition); \
     result = 1; goto done; \
 } } while (0)
+
+static void expect_remove(const char *response, long status)
+{
+    expect("https://www.route4me.com/api.v4/route.php?api_key=off%26line&format=json"
+           "&route_destination_id=stop+%2B%22%5C%3F&route_id=zone%2F4+%26%3C", "DELETE",
+           "{\"RouteID\":\"zone/4 &<\",\"RouteDestinationID\":\"stop +\\\"\\\\?\"}", response);
+    expect_go_json = 1;
+    reply_status = status;
+}
+
+static int check_remove_address(void)
+{
+    int result = 0;
+    const char route[] = "zone/4 &<", dest[] = "stop +\"\\?";
+    json_object *field = NULL;
+
+    for (int deleted = 0; deleted <= 1; ++deleted) {
+        expect_remove(deleted ? "{\"deleted\":true,\"extra\":7}" : "{\"deleted\":false,\"extra\":7}", 200);
+        CHECK(remove_address_from_route(route, dest) == 0 && matched());
+        CHECK(json_object_object_get_ex(getJSONResponse(), "deleted", &field) &&
+              json_object_is_type(field, json_type_boolean) && json_object_get_boolean(field) == deleted);
+        CHECK(json_object_object_get_ex(getJSONResponse(), "extra", &field) && json_object_get_int(field) == 7);
+    }
+    expect_remove("{}", 200);
+    CHECK(remove_address_from_route(route, dest) == 0 && matched() &&
+          json_object_is_type(getJSONResponse(), json_type_object) &&
+          !json_object_object_get_ex(getJSONResponse(), "deleted", &field));
+    expect_remove("{\"deleted\":null}", 200);
+    CHECK(remove_address_from_route(route, dest) == 0 && matched() &&
+          json_object_object_get_ex(getJSONResponse(), "deleted", &field) && !field);
+    expect_remove("null", 200);
+    CHECK(remove_address_from_route(route, dest) == 0 && matched() && !getJSONResponse());
+
+    const char *const bad_replies[] = {"[]", "{\"deleted\":1}", "{\"deleted\":\"false\"}", "{} trailing"};
+    for (size_t i = 0; i < sizeof(bad_replies) / sizeof(bad_replies[0]); ++i) {
+        expect_remove(bad_replies[i], 200);
+        CHECK(remove_address_from_route(route, dest) == ERR_JSON && matched() && !getJSONResponse());
+    }
+    const long bad_statuses[] = {201, 204, 403};
+    for (size_t i = 0; i < sizeof(bad_statuses) / sizeof(bad_statuses[0]); ++i) {
+        expect_remove(bad_statuses[i] == 204 ? "" : "{\"errors\":[\"request declined\"]}", bad_statuses[i]);
+        CHECK(remove_address_from_route(route, dest) == ERR_CURL_RESP &&
+              transfers == 1 && !mismatch && !headers && !getJSONResponse());
+    }
+    expect_remove("{\"deleted\":true}", 200);
+    CHECK(remove_address_from_route(route, dest) == 0 && matched() && !getErrorCode());
+
+    expect(NULL, NULL, NULL, NULL);
+    CHECK(remove_address_from_route(NULL, dest) == ERR_PARAM && remove_address_from_route("", dest) == ERR_PARAM);
+    CHECK(remove_address_from_route(route, NULL) == ERR_PARAM && remove_address_from_route(route, "") == ERR_PARAM);
+    CHECK(!transfers);
+done:
+    return result;
+}
 
 static int check_visit_updates(void)
 {
@@ -380,6 +461,7 @@ int main(void)
     const char *const no_key_ids[] = {"0123456789abcdef0123456789abcdef"};
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL);
+    CHECK(remove_address_from_route("route", "stop") == ERR_PARAM && !transfers);
     const char lookup[] = "{\"lat\":0,\"lng\":0,\"route_ids\":[\"a\"],\"route_info_server\":\"v5\"}";
     CHECK(lookup_route_destination_v5(ROUTE_LOOKUP_BEARER, lookup) == ERR_PARAM &&
           lookup_route_destination_v5(ROUTE_LOOKUP_QUERY_KEY, lookup) == ERR_PARAM && !transfers);
@@ -397,6 +479,7 @@ int main(void)
     CHECK(remove_address_from_optimization("17", "opt7") == 0 && matched());
     cleanUp();
     init(key, 0);
+    CHECK(check_remove_address() == 0);
     CHECK(check_route_lookup() == 0);
     CHECK(check_route_custom_data() == 0);
     CHECK(check_visit_updates() == 0);

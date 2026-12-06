@@ -3108,6 +3108,48 @@ static bool append_urlencoded_field(struct byte_buffer *body, const char *name, 
     return added;
 }
 
+int remove_address_from_route(const char *route_id, const char *destination_id)
+{
+    if (!*m_key || str_empty(route_id) || str_empty(destination_id))
+        return ERR_PARAM;
+
+    struct byte_buffer query = {0};
+    json_object *ids = json_object_new_object();
+    char *url = NULL, *body = NULL;
+    int result = ERR_CURL;
+    if (!ids || !add_json_member(ids, "RouteID", json_object_new_string(route_id)) ||
+        !add_json_member(ids, "RouteDestinationID", json_object_new_string(destination_id)))
+        goto done;
+    if (!append_urlencoded_field(&query, "api_key", m_key) || !append_text(&query, "&format=json") ||
+        !append_urlencoded_field(&query, "route_destination_id", destination_id) ||
+        !append_urlencoded_field(&query, "route_id", route_id))
+        goto done;
+    const char *json = json_object_to_json_string_ext(ids, JSON_C_TO_STRING_PLAIN);
+    if (!json)
+        goto done;
+    body = curl_maprintf("%s\n", json);
+    url = curl_maprintf("https://www.route4me.com/api.v4/route.php?%s", query.memory);
+    if (body && url)
+        result = request_json_url(REQ_DELETE, url, body, STRICT_200_JSON, false);
+done:
+    curl_free(body);
+    curl_free(url);
+    json_object_put(ids);
+    free(query.memory);
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse(), *deleted = NULL;
+    if (!reply || (json_object_is_type(reply, json_type_object) &&
+                   (!json_object_object_get_ex(reply, "deleted", &deleted) || !deleted ||
+                    json_object_is_type(deleted, json_type_boolean))))
+        return 0;
+    const char message[] = "Expected a route removal reply with a boolean or null deleted field when present";
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
 int export_route_v5(const char *route_id, const struct RouteExportOptions *options, size_t *length)
 {
     if (!length)
