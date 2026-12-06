@@ -11,10 +11,12 @@ static int gateway_command(const char *operation, const char *vehicle_id)
     const char *connection = getenv("ROUTE4ME_CONNECTION_TOKEN");
     int list_accounts = !strcmp(operation, "accounts");
     int list_errors = !strcmp(operation, "errors");
+    int one_connection = !strcmp(operation, "connection");
+    int connection_vendor = !strcmp(operation, "connection-vendor");
     int all_vehicle_info = !strcmp(operation, "info-vehicles");
     int needs_connection = !list_accounts && !list_errors && !all_vehicle_info && !vehicle_id;
     if (!api_token || !*api_token || (needs_connection && (!connection || !*connection))) {
-        fputs("Set ROUTE4ME_API_TOKEN. Connection vehicle commands also require ROUTE4ME_CONNECTION_TOKEN.\n", stderr);
+        fputs("Set ROUTE4ME_API_TOKEN. Connection commands also require ROUTE4ME_CONNECTION_TOKEN.\n", stderr);
         return EXIT_FAILURE;
     }
     char empty_key[] = "";
@@ -22,6 +24,10 @@ static int gateway_command(const char *operation, const char *vehicle_id)
     int status;
     if (list_accounts)
         status = list_gateway_connections(api_token);
+    else if (one_connection)
+        status = get_gateway_connection(api_token, connection);
+    else if (connection_vendor)
+        status = get_gateway_connection_vendor(api_token, connection);
     else if (list_errors)
         status = list_gateway_errors(api_token, 25, 1);
     else if (all_vehicle_info)
@@ -38,6 +44,10 @@ static int gateway_command(const char *operation, const char *vehicle_id)
         status = resync_gateway_vehicles(api_token, connection);
     if (status)
         fprintf(stderr, "Gateway request failed (SDK error %d).\n", status);
+    else if (one_connection)
+        puts(getJSONResponse() ? "Connection found." : "Connection not found.");
+    else if (connection_vendor)
+        puts("Vendor details received for the connection.");
     else if (list_errors) {
         json_object *items = NULL;
         if (json_object_object_get_ex(getJSONResponse(), "data", &items) && json_object_is_type(items, json_type_array))
@@ -57,6 +67,7 @@ static int gateway_command(const char *operation, const char *vehicle_id)
 int main(int argc, char **argv)
 {
     if (argc == 2 && (!strcmp(argv[1], "accounts") || !strcmp(argv[1], "errors") ||
+                      !strcmp(argv[1], "connection") || !strcmp(argv[1], "connection-vendor") ||
                       !strcmp(argv[1], "info-vehicles") || !strcmp(argv[1], "vehicles") ||
                       !strcmp(argv[1], "vehicle-locations") || !strcmp(argv[1], "resync-vehicles")))
         return gateway_command(argv[1], NULL);
@@ -70,7 +81,7 @@ int main(int argc, char **argv)
     int sync = argc == 2 && !strcmp(argv[1], "sync-pending");
     if (!(registration || create || update || remove || list || sync)) {
         fputs("TelematicsGateway register-member MEMBER_ID | create | update | delete | list-v5 | sync-pending\n"
-              "                 accounts | errors | vehicles | vehicle-locations | resync-vehicles\n"
+              "                 accounts | connection | connection-vendor | errors | vehicles | vehicle-locations | resync-vehicles\n"
               "                 info-vehicles | vehicle-info VEHICLE_ID | vehicle-track VEHICLE_ID\n", stderr);
         return EXIT_FAILURE;
     }

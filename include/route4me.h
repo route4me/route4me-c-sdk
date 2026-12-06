@@ -1920,6 +1920,19 @@ int get_telematics_gateway_vendors(const char *api_token);
  * operations take a second token which is encoded as a single path segment. */
 int list_gateway_connections(const char *api_token);
 
+/** Read one production gateway connection as a JSON object or null. The
+ * connection token is encoded as one path segment. Successful response data
+ * can contain credentials and should be accessed deliberately through the getters.
+ */
+int get_gateway_connection(const char *api_token, const char *connection_token);
+
+/** Read the connection, then its vendor on the same gateway using only the
+ * explicit API token. Success returns the vendor object with a matching ID
+ * through the getters. A null connection returns ERR_API. Invalid or missing
+ * vendor IDs and mismatched vendor replies return ERR_JSON.
+ */
+int get_gateway_connection_vendor(const char *api_token, const char *connection_token);
+
 /** Read a connection's vehicle records as a JSON array. */
 int list_gateway_vehicles(const char *api_token, const char *connection_token);
 
