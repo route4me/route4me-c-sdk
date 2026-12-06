@@ -201,6 +201,10 @@ Set `ROUTE4ME_API_KEY` in the environment. The upload streams a local file and s
 ./build/examples/AccountForms geofence circle 30 21
 ```
 
+### Read a page of account activities
+
+Set `ROUTE4ME_API_KEY` in the environment and run `./build/examples/ActivityFeedReads account-v5 0 40` to read the first 40 account activities from the V5 feed. Pass the next offset to read another page. The command prints the number returned. The SDK response retains the activity rows, nested member data and total.
+
 ### Read device location history
 
 Set `ROUTE4ME_API_KEY` in the environment. The history commands read the tracking endpoint for a route with a named period or Unix timestamp bounds. The nonempty command prints `null` for an empty `data` array and the complete response for a populated one.
