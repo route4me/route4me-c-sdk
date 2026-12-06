@@ -215,7 +215,7 @@ enum response_format { LEGACY_JSON, LEGACY_CONTAINER_JSON, STRICT_JSON, STRICT_2
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD,
                        PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, V5_STATUS_RESPONSE, GO_MARK_VISIT_RESPONSE,
-                       OA_SESSION_JSON, OA_PRIVATE_JSON,
+                       OA_SESSION_JSON, PRIVATE_JSON,
                        BULK_ROUTE_MOVE_RESPONSE, ROUTE_DESTINATION_REMOVAL_RESPONSE, ORDER_ROUTE_RESPONSE, PYTHON_GROUPED_ORDERS };
 
 static void set_mark_visit_http_error(const char *body, size_t size);
@@ -286,7 +286,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
 {
     struct byte_buffer chunk = {0};
     bool session_request = format == OA_SESSION_JSON;
-    bool private_request = session_request || format == OA_PRIVATE_JSON;
+    bool private_request = session_request || format == PRIVATE_JSON;
     CURL *easy = session_request ? oa_session_http : curl;
     bool python_response = format == BULK_ROUTE_MOVE_RESPONSE || format == PYTHON_GROUPED_ORDERS;
     bool raw_bytes = format == RAW_HTTP_BYTES;
@@ -622,7 +622,7 @@ static int request_json_url_with_headers(enum ReqType method, const char *url, c
     CURL *easy = format == OA_SESSION_JSON ? oa_session_http : curl;
     if (headers)
         curl_easy_setopt(easy, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
-    if (format == OA_SESSION_JSON || format == OA_PRIVATE_JSON)
+    if (format == OA_SESSION_JSON || format == PRIVATE_JSON)
         curl_easy_reset(easy); /* Detach credentials and body pointers; libcurl retains in-memory cookies. */
 done:
     curl_slist_free_all(headers);
@@ -5484,7 +5484,7 @@ int register_oa_participant(const char *json_body)
     if (result)
         return oa_account_error(result);
     char *url = url_with_api_key(OA_DIRECTORY_URL "participants/register", NULL, "?");
-    result = request_json_url(REQ_POST, url, json_body, OA_PRIVATE_JSON, true);
+    result = request_json_url(REQ_POST, url, json_body, PRIVATE_JSON, true);
     curl_free(url);
     return oa_account_result(result, OA_REGISTER_PARTICIPANT);
 }
@@ -6689,26 +6689,29 @@ int get_telematics_gateway_vendors(const char *api_token)
 #define TELEMATICS_GATEWAY_URL "https://production-api-telematics.route4me.com/api"
 
 /* Send the gateway request and release the URL allocated by curl_maprintf. */
-static int gateway_get_url(char *url)
+static int gateway_get_url(char *url, const char *accept, enum response_format format)
 {
     if (!url)
         return ERR_CURL;
     int result = ERR_CURL;
-    struct curl_slist *headers = curl_slist_append(NULL, "Accept: text/html");
+    struct curl_slist *headers = curl_slist_append(NULL, accept);
     if (headers) {
-        result = transfer_request(REQ_GET, url, NULL, NULL, headers, STRICT_2XX_JSON);
+        result = transfer_request(REQ_GET, url, NULL, NULL, headers, format);
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+        if (format == PRIVATE_JSON)
+            curl_easy_reset(curl);
         curl_slist_free_all(headers);
     }
     curl_free(url);
     return result;
 }
 
-static int gateway_get(const char *api_token, const char *collection, const char *item_id, const char *resource)
+static int gateway_resource(const char *api_token, const char *collection, const char *item_id, const char *resource,
+                            bool accept_json, enum response_format format)
 {
     if (str_empty(api_token) || (resource && !valid_path_id(item_id)))
         return ERR_PARAM;
-    char *token = curl_easy_escape(curl, api_token, 0);
+    char *token = accept_json ? escape_form_value(api_token, 0) : curl_easy_escape(curl, api_token, 0);
     char *id = resource ? curl_easy_escape(curl, item_id, 0) : NULL;
     char *url = NULL;
     if (token && (!resource || id)) {
@@ -6717,12 +6720,66 @@ static int gateway_get(const char *api_token, const char *collection, const char
     }
     curl_free(id);
     curl_free(token);
-    return gateway_get_url(url);
+    return gateway_get_url(url, accept_json ? "Accept: application/json" : "Accept: text/html", format);
+}
+
+static int gateway_get(const char *api_token, const char *collection, const char *item_id, const char *resource)
+{
+    return gateway_resource(api_token, collection, item_id, resource, false, STRICT_2XX_JSON);
 }
 
 int list_gateway_connections(const char *api_token)
 {
     return gateway_get(api_token, "/connections", NULL, NULL);
+}
+
+static int gateway_detail_error(int result, const char *message)
+{
+    cleanCurrentResponse();
+    setCurrentResponse(result, message, strlen(message));
+    return result;
+}
+
+int get_gateway_connection(const char *api_token, const char *connection_token)
+{
+    cleanCurrentResponse();
+    int result = gateway_resource(api_token, "/connections", connection_token, "", true, PRIVATE_JSON);
+    if (result)
+        return gateway_detail_error(result, "Gateway connection request failed");
+    if (getJSONResponse() && !json_object_is_type(getJSONResponse(), json_type_object))
+        return gateway_detail_error(ERR_JSON, "Expected a gateway connection object or null");
+    return 0;
+}
+
+static bool gateway_record_id(json_object *record, const char *name, int64_t *id)
+{
+    json_object *value = NULL;
+    if (!json_object_is_type(record, json_type_object) || !json_object_object_get_ex(record, name, &value) ||
+        !json_object_is_type(value, json_type_int) || json_object_get_uint64(value) > INT64_MAX)
+        return false;
+    *id = json_object_get_int64(value);
+    return *id > 0;
+}
+
+int get_gateway_connection_vendor(const char *api_token, const char *connection_token)
+{
+    int result = get_gateway_connection(api_token, connection_token);
+    if (result)
+        return result;
+    if (!getJSONResponse())
+        return gateway_detail_error(ERR_API, "Gateway connection was not found");
+    int64_t vendor_id, returned_id;
+    if (!gateway_record_id(getJSONResponse(), "vendor_id", &vendor_id))
+        return gateway_detail_error(ERR_JSON, "Expected a positive gateway vendor ID");
+    cleanCurrentResponse();
+    char id[sizeof(vendor_id) * CHAR_BIT + 1];
+    snprintf(id, sizeof(id), "%" PRId64, vendor_id);
+    result = gateway_resource(api_token, "/vendors", id, "", false, PRIVATE_JSON);
+    if (result)
+        return gateway_detail_error(result, "Gateway vendor request failed");
+    if (!gateway_record_id(getJSONResponse(), "id", &returned_id) || returned_id != vendor_id)
+        return gateway_detail_error(ERR_JSON, "Expected the vendor referenced by the connection");
+    return 0;
 }
 
 int list_gateway_vehicles(const char *api_token, const char *connection_token)
@@ -6783,7 +6840,7 @@ int list_gateway_errors(const char *api_token, int limit, int page)
         return ERR_CURL;
     char *url = curl_maprintf(TELEMATICS_GATEWAY_URL "/errors?api_token=%s%s%s", token, limit_field, page_field);
     curl_free(token);
-    return gateway_get_url(url);
+    return gateway_get_url(url, "Accept: text/html", STRICT_2XX_JSON);
 }
 
 /* ORDERS */

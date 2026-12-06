@@ -24,6 +24,10 @@ static size_t parameter_count;
 static const char *url, *method, *body, *want_method, *want_body;
 static const char *want_accept;
 static long http_status;
+static const char *next_endpoint, *next_reply;
+static const char *const *next_query;
+static long next_status;
+static int require_quiet;
 static int transfers, mismatch, releases;
 static struct curl_slist *headers, *owned_headers;
 static curl_write_callback writer;
@@ -98,6 +102,8 @@ static void expect(const char *base, const char *const *query, size_t count,
     writer = NULL;
     context = NULL;
     transfers = mismatch = releases = 0;
+    next_endpoint = next_reply = NULL;
+    require_quiet = 0;
 }
 
 static void expect_gateway_fields(const char *path, const char *const *query, size_t count,
@@ -150,6 +156,7 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
         case CURLOPT_POST: method = va_arg(args, long) ? "POST" : "GET"; break;
         case CURLOPT_POSTFIELDS: body = va_arg(args, const char *); break;
         case CURLOPT_MIMEPOST: mismatch = 1; break;
+        case CURLOPT_VERBOSE: if (va_arg(args, long) && require_quiet) mismatch = 1; break;
         case CURLOPT_CUSTOMREQUEST: method = va_arg(args, const char *); break;
         case CURLOPT_HTTPHEADER:
             headers = va_arg(args, struct curl_slist *);
@@ -198,6 +205,13 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
     ++transfers;
+    if (transfers == 2 && next_endpoint) {
+        endpoint = next_endpoint;
+        reply = next_reply;
+        http_status = next_status;
+        parameters = next_query;
+        want_accept = "Accept: text/html";
+    }
     if (!timing && !url_matches())
         mismatch = 1;
     if (!method || strcmp(method, want_method) || (want_body ? !body || strcmp(body, want_body) : body != NULL))
@@ -319,6 +333,73 @@ static int time_trial(const struct Trial *trial, unsigned long iterations)
     } \
 } while (0)
 
+#ifdef VENDOR_COUNTERS
+/* The hosted regression links the current SDK. The separate timing caller
+ * also compiles this file against the historical vendor-search ABI. */
+static void expect_connection_detail(const char *connection_reply, long code, const char *vendor_reply, long vendor_status)
+{
+    static const char *const connection_query[] = {"api_token=sample+%26%2F%2B"};
+    static const char *const vendor_query[] = {"api_token=sample%20%26%2F%2B"};
+    expect(GATEWAY "/fleet%20%2F%3F%26", connection_query, 1, connection_reply, 1);
+    http_status = code;
+    require_quiet = 1;
+    if (vendor_reply) {
+        next_endpoint = "https://production-api-telematics.route4me.com/api/vendors/9007199254740993";
+        next_query = vendor_query;
+        next_reply = vendor_reply;
+        next_status = vendor_status;
+    }
+}
+
+static int check_connection_detail(void)
+{
+    int result = 0;
+    const char *token = "sample &/+";
+    const char *id = "fleet /?&";
+    const char *connection = "{\"id\":5,\"vendor_id\":9007199254740993,\"password\":\"synthetic-only\"}";
+    const char *vendor = "{\"id\":9007199254740993,\"name\":\"demo\",\"credentials\":{}}";
+    expect_connection_detail(connection, 200, NULL, 0);
+    CHECK(get_gateway_connection(token, id) == 0 && received(json_type_object));
+    expect_connection_detail("null", 200, NULL, 0);
+    CHECK(get_gateway_connection(token, id) == 0 && received(json_type_null));
+    expect_connection_detail(connection, 200, vendor, 200);
+    CHECK(get_gateway_connection_vendor(token, id) == 0 && transfers == 2 && releases == 2 &&
+          !mismatch && !headers && !owned_headers && !strcmp(getRawResponse(), vendor));
+    json_object *field = NULL;
+    CHECK(json_object_object_get_ex(getJSONResponse(), "id", &field) &&
+          json_object_get_int64(field) == INT64_C(9007199254740993));
+    const char *bad_connection[] = {"[]", "{}", "{\"vendor_id\":null}", "{\"vendor_id\":false}",
+        "{\"vendor_id\":\"5\"}", "{\"vendor_id\":0}", "{\"vendor_id\":-2}", "{\"vendor_id\":3.5}",
+        "{\"vendor_id\":9223372036854775808}", "{} trailing"};
+    for (size_t i = 0; i < COUNT(bad_connection); ++i) {
+        expect_connection_detail(bad_connection[i], 200, NULL, 0);
+        CHECK(get_gateway_connection_vendor(token, id) == ERR_JSON && matched_request() &&
+              !getJSONResponse() && !getRawResponse());
+    }
+    expect_connection_detail("null", 200, NULL, 0);
+    CHECK(get_gateway_connection_vendor(token, id) == ERR_API && matched_request() && !getRawResponse());
+    expect_connection_detail("synthetic-only", 401, NULL, 0);
+    CHECK(get_gateway_connection_vendor(token, id) == ERR_CURL_RESP && matched_request() &&
+          !getRawResponse() && !strstr(getErrorMessage(), "synthetic-only"));
+    const char *bad_vendor[] = {"null", "[]", "{}", "{\"id\":1}", "{\"id\":\"9007199254740993\"}"};
+    for (size_t i = 0; i < COUNT(bad_vendor); ++i) {
+        expect_connection_detail(connection, 200, bad_vendor[i], 200);
+        CHECK(get_gateway_connection_vendor(token, id) == ERR_JSON && transfers == 2 && !mismatch &&
+              releases == 2 && !headers && !owned_headers && !getJSONResponse() && !getRawResponse());
+    }
+    expect_connection_detail(connection, 200, "synthetic-only", 503);
+    CHECK(get_gateway_connection_vendor(token, id) == ERR_CURL_RESP && transfers == 2 && !mismatch &&
+          !getRawResponse() && !getJSONResponse() && !strstr(getErrorMessage(), "synthetic-only"));
+    expect_connection_detail(connection, 200, vendor, 200);
+    CHECK(get_gateway_connection_vendor(token, id) == 0 && !getErrorCode() && transfers == 2 && !mismatch);
+    expect(NULL, NULL, 0, NULL, 0);
+    CHECK(get_gateway_connection("", id) == ERR_PARAM && !transfers && !getJSONResponse());
+    CHECK(get_gateway_connection_vendor(token, "..") == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     const char *catalog = CATALOG;
@@ -335,6 +416,11 @@ int main(int argc, char **argv)
     const char *gateway_vendors = "https://api.route4me.com/api.v4/telematics/vendors.php";
     int yes = 1, no = 0, invalid = 2, result = 0;
     char key[] = "offline";
+#ifdef VENDOR_COUNTERS
+    init(key, 1);
+    CHECK(check_connection_detail() == 0);
+    cleanUp();
+#endif
     init(key, 0);
 
     enum { LONG_SIZE = 4096 };
