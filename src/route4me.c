@@ -202,7 +202,7 @@ enum response_format { LEGACY_JSON, LEGACY_CONTAINER_JSON, STRICT_JSON, STRICT_2
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD,
                        PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, STOP_STATUS_RESPONSE, GO_MARK_VISIT_RESPONSE,
-                       BULK_ROUTE_MOVE_RESPONSE, ORDER_ROUTE_RESPONSE };
+                       BULK_ROUTE_MOVE_RESPONSE, ROUTE_DESTINATION_REMOVAL_RESPONSE, ORDER_ROUTE_RESPONSE };
 
 static void set_mark_visit_http_error(const char *body, size_t size);
 static int set_bulk_move_http_error(const char *body, size_t size);
@@ -211,6 +211,7 @@ static const char *response_status_error(enum response_format format)
 {
     switch (format) {
         case STRICT_204_EMPTY: return "Request requires HTTP 204";
+        case ROUTE_DESTINATION_REMOVAL_RESPONSE: return "Route destination removal returned an unsuccessful HTTP status";
         case ROUTE_RENAME_RESPONSE: return "Route rename returned an unsuccessful HTTP status";
         case BULK_ROUTE_MOVE_RESPONSE: return "Address move returned an unsuccessful HTTP status";
         case ORDER_ROUTE_RESPONSE: return "Adding orders returned an unsuccessful HTTP status";
@@ -236,6 +237,7 @@ static bool accepts_http_status(enum response_format format, long code)
 {
     switch (format) {
         case STRICT_204_EMPTY: return code == 204;
+        case ROUTE_DESTINATION_REMOVAL_RESPONSE:
         case ROUTE_RENAME_RESPONSE: return code >= 200 && code <= 303;
         case WEBINAR_JSON_RESPONSE: return code == 200;
         case PHP_JSON_OR_204:
@@ -274,7 +276,8 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     bool empty_ack = (format == BARCODE_RESPONSE && method == REQ_POST) || format == STRICT_2XX_JSON_OR_EMPTY;
     bool go_mark_visit = format == GO_MARK_VISIT_RESPONSE;
     bool require_http_200 = format == STRICT_200_JSON || go_mark_visit;
-    bool keep_error_body = format == STOP_STATUS_RESPONSE || format == ROUTE_RENAME_RESPONSE || go_mark_visit;
+    bool keep_error_body = format == STOP_STATUS_RESPONSE || format == ROUTE_RENAME_RESPONSE ||
+                           format == ROUTE_DESTINATION_REMOVAL_RESPONSE || go_mark_visit;
     if (format == STRICT_2XX_JSON_OR_EMPTY || require_http_200 || format == STOP_STATUS_RESPONSE)
         format = STRICT_2XX_JSON;
     curl_easy_reset(curl);
@@ -323,8 +326,8 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     {
         free(chunk.memory);
         if (format == STRICT_2XX_JSON || format == STRICT_204_EMPTY || format == PHP_JSON_OR_204 ||
-            format == ROUTE_RENAME_RESPONSE || format == BULK_ROUTE_MOVE_RESPONSE || format == ORDER_ROUTE_RESPONSE ||
-            format == OA_ANALYSIS_JSON ||
+            format == ROUTE_RENAME_RESPONSE || format == ROUTE_DESTINATION_REMOVAL_RESPONSE ||
+            format == BULK_ROUTE_MOVE_RESPONSE || format == ORDER_ROUTE_RESPONSE || format == OA_ANALYSIS_JSON ||
             format == OA_ANALYSIS_DOWNLOAD || format == ROUTE_EXPORT_DOWNLOAD ||
             format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE) {
             cleanCurrentResponse();
@@ -1485,18 +1488,19 @@ static bool append_encoded_form_value(struct byte_buffer *out, const char *value
     return true;
 }
 
+static const char java_form_chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.*";
+
 int rename_route_v4(const char *route_id, const char *route_name)
 {
-    static const char safe[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.*";
     if (!*m_key || str_empty(route_id) || str_empty(route_name))
         return ERR_PARAM;
     struct byte_buffer url = {0}, form = {0};
     struct curl_slist *headers = NULL;
     int result = ERR_CURL;
     if (!append_text(&url, "https://api.route4me.com/actions/route/rename_route.php?format=json&api_key=") ||
-        !append_encoded_form_value(&url, m_key, safe) || !append_text(&form, "route_name=") ||
-        !append_encoded_form_value(&form, route_name, safe) || !append_text(&form, "&route_id=") ||
-        !append_encoded_form_value(&form, route_id, safe))
+        !append_encoded_form_value(&url, m_key, java_form_chars) || !append_text(&form, "route_name=") ||
+        !append_encoded_form_value(&form, route_name, java_form_chars) || !append_text(&form, "&route_id=") ||
+        !append_encoded_form_value(&form, route_id, java_form_chars))
         goto done;
     headers = curl_slist_append(NULL, "Content-Type: application/x-www-form-urlencoded; charset=UTF-8");
     if (headers) {
@@ -1729,6 +1733,35 @@ int update_route_destination_address(const char *route_id, int64_t destination_i
     if (str_empty(json_body))
         return ERR_PARAM;
     return destination_address_request(REQ_PUT, route_id, destination_id, json_body);
+}
+
+int remove_route_destination_v4(const char *route_id, int64_t destination_id, int *deleted)
+{
+    if (deleted)
+        *deleted = -1;
+    if (!*m_key || str_empty(route_id) || destination_id <= 0)
+        return ERR_PARAM;
+    char suffix[sizeof("&route_destination_id=9223372036854775807&api_key=")];
+    snprintf(suffix, sizeof(suffix), "&route_destination_id=%" PRId64 "&api_key=", destination_id);
+    struct byte_buffer url = {0};
+    int result = ERR_CURL;
+    if (append_text(&url, DESTINATION_ADDRESS_URL "?route_id=") &&
+        append_encoded_form_value(&url, route_id, java_form_chars) && append_text(&url, suffix) &&
+        append_encoded_form_value(&url, m_key, java_form_chars))
+        result = transfer_request(REQ_DELETE, url.memory, NULL, NULL, NULL, ROUTE_DESTINATION_REMOVAL_RESPONSE);
+    free(url.memory);
+    if (result || !deleted)
+        return result;
+    json_object *field = NULL;
+    if (json_object_object_get_ex(getJSONResponse(), "deleted", &field) && field) {
+        if (!json_object_is_type(field, json_type_boolean)) {
+            const char message[] = "Expected a boolean deleted acknowledgement";
+            setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+            return ERR_JSON;
+        }
+        *deleted = json_object_get_boolean(field);
+    }
+    return 0;
 }
 
 int remove_optimization_destination_v4(const char *optimization_id, int64_t destination_id)
@@ -5165,6 +5198,41 @@ int get_depot_docs(void)
 }
 
 #define OA_ANALYSIS_URL "https://oa.route4me.com/api/v1/analysis"
+
+int get_oa_grouped_statistics(enum OaStatistic statistic, int64_t from_ts, int64_t trim_ts)
+{
+    static const char *const paths[] = {
+        "gps-track/received", "analysis-session/created", "depot/detected", "route/created",
+        "route-destination/created", "stop/detected", "telematic-connection/created"
+    };
+    if (!*m_key || (unsigned)statistic >= sizeof(paths) / sizeof(paths[0]) || from_ts < 0 || from_ts > trim_ts)
+        return ERR_PARAM;
+    char *key = curl_easy_escape(curl, m_key, 0);
+    if (!key)
+        return ERR_CURL;
+    char *url = curl_maprintf("https://oa.route4me.com/api/v1/statistics/%s/count-grouped"
+                              "?api_key=%s&from_ts=%" PRId64 "&trim_ts=%" PRId64,
+                              paths[statistic], key, from_ts, trim_ts);
+    curl_free(key);
+    int result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    curl_free(url);
+    if (result)
+        return result;
+    json_object *rows = NULL;
+    bool valid = json_object_object_get_ex(getJSONResponse(), "data", &rows) && json_object_is_type(rows, json_type_array);
+    for (size_t i = 0; valid && i < json_object_array_length(rows); ++i) {
+        json_object *row = json_object_array_get_idx(rows, i), *time = NULL, *counter = NULL;
+        valid = json_object_object_get_ex(row, "time", &time) && json_object_is_type(time, json_type_string) &&
+                json_object_object_get_ex(row, "counter", &counter) && json_object_is_type(counter, json_type_int);
+    }
+    if (valid)
+        return 0;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected grouped statistics with time and counter fields";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
 
 /* Owns the URL allocated by url_with_api_key, including on validation errors. */
 static int oa_analysis_get(char *url, const struct OaAnalysisSections *sections, size_t *download_size)

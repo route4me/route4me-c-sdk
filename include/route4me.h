@@ -534,6 +534,14 @@ int update_route_destination_address(const char *route_id, int64_t destination_i
  * inspect the complete address object or JSON null with the response getters. */
 int update_route_address_v4(json_object *address);
 
+/** Remove one route destination using a bodyless V4 address DELETE. HTTP
+ * 200 through 303 are accepted. The raw reply and any decoded JSON are
+ * available through the response getters. An optional deleted output is 1
+ * for true, 0 for false or -1 for an absent/null acknowledgement or an error.
+ * Requesting the output requires any non-null deleted field to be boolean.
+ * Pass NULL to ignore the acknowledgement, including a non-JSON reply. */
+int remove_route_destination_v4(const char *route_id, int64_t destination_id, int *deleted);
+
 /** Remove one destination from an optimization using the V4 API host. */
 int remove_optimization_destination_v4(const char *optimization_id, int64_t destination_id);
 
@@ -1635,6 +1643,16 @@ struct OaAnalysisSections {
     const int *show_location_analysis;
     const int *show_detailed_routes_analysis;
 };
+
+enum OaStatistic {
+    OA_STATS_GPS_TRACKS, OA_STATS_ANALYSIS_SESSIONS, OA_STATS_DEPOTS, OA_STATS_ROUTES,
+    OA_STATS_ROUTE_DESTINATIONS, OA_STATS_STOPS, OA_STATS_TELEMATICS_CONNECTIONS
+};
+
+/** Read grouped counts for an OA resource between ordered, nonnegative Unix timestamps.
+ * The full JSON reply is available through the standard getters. Its data
+ * array contains time strings and integer counters in service order. */
+int get_oa_grouped_statistics(enum OaStatistic statistic, int64_t from_ts, int64_t trim_ts);
 
 /** Read OA analysis data as JSON. A NULL sections pointer uses the service defaults.
  * IDs must be nonempty path segments other than "." or "..". Timestamps are

@@ -340,6 +340,9 @@ TARGET_LINK_LIBRARIES(LocationQueries route4me)
 ADD_EXECUTABLE(FacilityResources FacilityResources.c)
 TARGET_LINK_LIBRARIES(FacilityResources route4me)
 
+ADD_EXECUTABLE(RemoveRouteDestination RemoveRouteDestination.c)
+TARGET_LINK_LIBRARIES(RemoveRouteDestination route4me)
+
 ADD_EXECUTABLE(RemoveAddressFromOptimization RemoveAddressFromOptimization.c)
 TARGET_LINK_LIBRARIES(RemoveAddressFromOptimization route4me)
 
