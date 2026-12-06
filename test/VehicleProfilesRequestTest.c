@@ -624,11 +624,22 @@ int __wrap_main(void)
     ids = json_tokener_parse("[\"A/B\",\"B &\",\"A/B\"]");
     CHECK(ids);
     for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); ++i) {
+        expect(actions[i].endpoint, "POST", selected, 4, NULL, "{\"message\":\"unknown vehicle\"}");
+        response_code = 404;
+        CHECK(actions[i].submit(ids) == ERR_CURL_RESP && captured() &&
+              !getJSONResponse() && getErrorCode() == ERR_CURL_RESP);
+        expect(actions[i].endpoint, "POST", selected, 4, NULL, "");
+        response_code = 202;
+        CHECK(actions[i].submit(ids) == 0 && captured() && !getJSONResponse() && !getErrorCode());
         expect(actions[i].endpoint, "POST", selected, 4, NULL, "{}");
         CHECK(actions[i].submit(ids) == 0 && matched() && json_object_is_type(getJSONResponse(), json_type_object));
         expect(actions[i].endpoint, "POST", plain, 1, NULL, "{}");
         if (actions[i].optional_ids) {
             CHECK(actions[i].submit(NULL) == 0 && matched());
+            expect(actions[i].endpoint, "POST", plain, 1, NULL, "{\"message\":\"rejected\"}");
+            response_code = 406;
+            CHECK(actions[i].submit(NULL) == ERR_CURL_RESP && captured() &&
+                  !getJSONResponse() && getErrorCode() == ERR_CURL_RESP);
         } else {
             CHECK(actions[i].submit(NULL) == ERR_PARAM && transfers == 0);
         }

@@ -5001,8 +5001,9 @@ static bool append_indexed_query_value(struct byte_buffer *url, const char *name
 static int request_vehicle_ids(enum ReqType method, const char *endpoint, const char *query_name,
                                const json_object *vehicle_ids, bool allow_unfiltered)
 {
+    enum response_format format = method == REQ_POST ? BULK_VEHICLE_ACTION_JSON : STRICT_JSON;
     if (!vehicle_ids && allow_unfiltered)
-        return request_with_api_key(method, endpoint, NULL, "?", NULL);
+        return request_with_api_key_format(method, endpoint, NULL, "?", NULL, format);
     if (!json_object_is_type(vehicle_ids, json_type_array))
         return ERR_PARAM;
     size_t count = json_object_array_length(vehicle_ids);
@@ -5022,7 +5023,7 @@ static int request_vehicle_ids(enum ReqType method, const char *endpoint, const 
         if (!append_indexed_query_value(&url, query_name, i, json_object_get_string(id), length))
             goto done;
     }
-    result = request_with_api_key(method, url.memory, NULL, "&", NULL);
+    result = request_with_api_key_format(method, url.memory, NULL, "&", NULL, format);
 done:
     free(url.memory);
     return result;
