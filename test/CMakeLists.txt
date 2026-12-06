@@ -118,6 +118,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "LINKER:--wrap=realloc,--wrap=free,--wrap=curl_easy_perform")
         add_test(NAME ErrorMessageAllocationTest COMMAND ErrorMessageAllocationTest)
         set_tests_properties(ErrorMessageAllocationTest PROPERTIES LABELS offline)
+        add_executable(AddressDistanceTest ../examples/AddressLookup.c AddressDistanceTest.c)
+        target_link_libraries(AddressDistanceTest PRIVATE route4me CURL::libcurl)
+        target_link_options(AddressDistanceTest PRIVATE
+            "LINKER:--wrap=main,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo")
+        add_test(NAME AddressDistanceTest COMMAND AddressDistanceTest)
+        set_tests_properties(AddressDistanceTest PROPERTIES LABELS offline)
         add_executable(GeocodeUploadRequestTest GeocodeUploadRequestTest.c)
         target_link_libraries(GeocodeUploadRequestTest PRIVATE route4me CURL::libcurl)
         target_link_options(GeocodeUploadRequestTest PRIVATE
