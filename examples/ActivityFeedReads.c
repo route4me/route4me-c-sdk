@@ -30,7 +30,12 @@ int main(int argc, char **argv)
     int result = ERR_PARAM;
     intmax_t first, second;
     init(api_key, 0);
-    if (argc == 4 && strcmp(argv[1], "list") == 0 &&
+    int account = argc >= 2 && strcmp(argv[1], "account-v5") == 0;
+    if (account && argc == 2)
+        result = get_account_activities_v5(0, 40);
+    else if (account && argc == 4 && number(argv[2], INT64_MAX, &first) && number(argv[3], INT64_MAX, &second))
+        result = get_account_activities_v5((int64_t)first, (int64_t)second);
+    else if (argc == 4 && strcmp(argv[1], "list") == 0 &&
         number(argv[2], INT_MAX, &first) && number(argv[3], INT_MAX, &second))
         result = get_activity_feed((int)first, (int)second);
     else if (argc == 5 && strcmp(argv[1], "type") == 0 &&
@@ -47,13 +52,19 @@ int main(int argc, char **argv)
 
     if (result == ERR_PARAM)
         fputs("Usage: ActivityFeedReads list LIMIT OFFSET\n"
+              "       ActivityFeedReads account-v5 [OFFSET LIMIT]\n"
               "       ActivityFeedReads type ACTIVITY_TYPE LIMIT OFFSET\n"
               "       ActivityFeedReads route ROUTE_ID ACTIVITY_TYPE LIMIT OFFSET\n"
               "       ActivityFeedReads oa-range FROM_UNIX_SECONDS THROUGH_UNIX_SECONDS\n"
               "       ActivityFeedReads oa-event EVENT_ID\n", stderr);
     else if (result != 0)
         fprintf(stderr, "Activity feed request failed (SDK error %d).\n", result);
-    else if (getRawResponse())
+    else if (account) {
+        json_object *rows = NULL;
+        json_object_object_get_ex(getJSONResponse(), "results", &rows);
+        size_t count = rows ? json_object_array_length(rows) : 0;
+        printf("%zu account activit%s returned.\n", count, count == 1 ? "y" : "ies");
+    } else if (getRawResponse())
         puts(getRawResponse());
     cleanUp();
     return result == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

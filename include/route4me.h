@@ -922,6 +922,10 @@ int log_custom_activity(const char *route_id, const char *activity_type,
 */
 int get_activity_by_type(const char* type);
 
+/** Read one V5 account activity page with nonnegative offset and limit. The getters retain
+ * the JSON results, total and additional fields. A non-null errors member returns ERR_API. */
+int get_account_activities_v5(int64_t offset, int64_t limit);
+
 /** Read a page of the V4 activity feed. Both limit and offset must be
  * nonnegative. Access the result using getJSONResponse() or getRawResponse().
  */

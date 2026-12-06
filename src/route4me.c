@@ -3482,6 +3482,39 @@ static int activity_feed_page(const char *route_id, const char *type, int limit,
     return result;
 }
 
+int get_account_activities_v5(int64_t offset, int64_t limit)
+{
+    if (!*m_key || offset < 0 || limit < 0)
+        return ERR_PARAM;
+    char *key = curl_easy_escape(curl, m_key, 0);
+    if (!key)
+        return ERR_CURL;
+    char *url = curl_maprintf("https://wh.route4me.com/modules/api/v5.0/activity/feed"
+                              "?api_key=%s&offset=%" PRId64 "&limit=%" PRId64, key, offset, limit);
+    curl_free(key);
+    if (!url)
+        return ERR_CURL;
+    int result = transfer_request(REQ_GET, url, NULL, NULL, NULL, V5_STATUS_RESPONSE);
+    curl_free(url);
+    if (result)
+        return result;
+    json_object *page = getJSONResponse(), *rows = NULL, *total = NULL, *errors = NULL;
+    if (json_object_object_get_ex(page, "errors", &errors) && errors) {
+        const char message[] = "Account activity feed returned a service error";
+        setCurrentResponse(ERR_API, message, sizeof(message) - 1);
+        return ERR_API;
+    }
+    if (json_object_is_type(page, json_type_object) &&
+        (!json_object_object_get_ex(page, "results", &rows) || !rows || json_array_contains_only(rows, json_type_object)) &&
+        (!json_object_object_get_ex(page, "total", &total) || !total || json_object_is_type(total, json_type_int)))
+        return 0;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected a V5 activity page with results and an integer total";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
 int get_activity_feed(int limit, int offset)
 {
     return activity_feed_page(NULL, NULL, limit, offset);
