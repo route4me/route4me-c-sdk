@@ -1128,6 +1128,14 @@ int find_asset_route(const char *query);
 /** List user locations. Read the result with the SDK's response getters. */
 int get_user_locations(void);
 
+/** Read account locations once and select positions with an exact route ID.
+ * On success, *matches owns an array of member records with matching tracking
+ * arrays. Array order is retained; keyed member records use lexical key order.
+ * Release the independent result with json_object_put(). A JSON null or no
+ * matches produces an empty array. On error *matches is NULL. The ordinary
+ * response getters expose the unfiltered service reply. */
+int get_user_locations_for_route(const char *route_id, json_object **matches);
+
 /** Submit device_id, device_type and format to the mobile device license service.
  * The service may create a device record. All three arguments must be nonempty.
  * A successful request exposes the service reply through getRawResponse() and,

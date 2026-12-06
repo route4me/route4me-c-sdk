@@ -4193,6 +4193,140 @@ int get_user_locations(void)
     return request_with_api_key(REQ_GET, USER_LOCATIONS_URL, NULL, "?", NULL);
 }
 
+static int append_filtered_member(json_object *matches, json_object *record, json_object *positions)
+{
+    json_object *member = json_object_new_object();
+    if (!member)
+        return ERR_CURL;
+    json_object_object_foreach(record, name, value) {
+        json_object *source = strcmp(name, "tracking") == 0 ? positions : value;
+        json_object *copy = NULL;
+        if ((source && json_object_deep_copy(source, &copy, NULL) != 0) ||
+            json_object_object_add(member, name, copy) != 0) {
+            json_object_put(copy);
+            json_object_put(member);
+            return ERR_CURL;
+        }
+    }
+    return append_json_item(matches, member) ? 0 : ERR_CURL;
+}
+
+static int select_member_positions(json_object *matches, json_object *record, const char *route_id, size_t length)
+{
+    json_object *tracking = NULL, *positions = NULL;
+    if (!record)
+        return 0;
+    if (!json_object_is_type(record, json_type_object))
+        return ERR_JSON;
+    if (!json_object_object_get_ex(record, "tracking", &tracking) || !tracking)
+        return 0;
+    bool single = json_object_is_type(tracking, json_type_object);
+    if (!single && !json_object_is_type(tracking, json_type_array))
+        return ERR_JSON;
+    size_t count = single ? 1 : json_object_array_length(tracking);
+    int result = 0;
+    for (size_t i = 0; i < count; ++i) {
+        json_object *position = single ? tracking : json_object_array_get_idx(tracking, i);
+        json_object *id = NULL;
+        if (!position)
+            continue;
+        if (!json_object_is_type(position, json_type_object) ||
+            (json_object_object_get_ex(position, "route_id", &id) && id && !json_object_is_type(id, json_type_string))) {
+            result = ERR_JSON;
+            break;
+        }
+        if (!id || (size_t)json_object_get_string_len(id) != length ||
+            memcmp(json_object_get_string(id), route_id, length))
+            continue;
+        if (!positions)
+            positions = json_object_new_array();
+        if (!positions || !append_json_item(positions, json_object_get(position))) {
+            result = ERR_CURL;
+            break;
+        }
+    }
+    if (!result && positions)
+        result = append_filtered_member(matches, record, positions);
+    json_object_put(positions);
+    return result;
+}
+
+static int compare_member_keys(const void *left, const void *right)
+{
+    return strcmp(*(const char *const *)left, *(const char *const *)right);
+}
+
+static int select_route_members(json_object *matches, json_object *records, const char *route_id)
+{
+    if (!records)
+        return 0;
+    size_t length = strlen(route_id);
+    if (json_object_is_type(records, json_type_array)) {
+        size_t count = json_object_array_length(records);
+        for (size_t i = 0; i < count; ++i) {
+            int result = select_member_positions(matches, json_object_array_get_idx(records, i), route_id, length);
+            if (result)
+                return result;
+        }
+        return 0;
+    }
+    if (!json_object_is_type(records, json_type_object))
+        return ERR_JSON;
+    size_t count = json_object_object_length(records);
+    if (!count)
+        return 0;
+    const char **keys = calloc(count, sizeof(*keys));
+    if (!keys)
+        return ERR_CURL;
+    size_t index = 0;
+    json_object_object_foreach(records, key, record) {
+        (void)record;
+        keys[index++] = key;
+    }
+    qsort(keys, count, sizeof(*keys), compare_member_keys);
+    int result = 0;
+    for (size_t i = 0; i < count && !result; ++i)
+        result = select_member_positions(matches, json_object_object_get(records, keys[i]), route_id, length);
+    free(keys);
+    return result;
+}
+
+int get_user_locations_for_route(const char *route_id, json_object **matches)
+{
+    if (!matches)
+        return ERR_PARAM;
+    *matches = NULL;
+    if (!*m_key || str_empty(route_id))
+        return ERR_PARAM;
+    /* A caller may have obtained the ID from the preceding SDK response. */
+    char *wanted = curl_maprintf("%s", route_id);
+    if (!wanted)
+        return ERR_CURL;
+    char *key = escape_form_value(m_key, 0);
+    char *url = key ? curl_maprintf("https://www.route4me.com/api/track/view_user_locations.php"
+                                   "?api_key=%s&format=json", key) : NULL;
+    curl_free(key);
+    int result = request_json_url(REQ_GET, url, NULL, STRICT_200_JSON, false);
+    curl_free(url);
+    if (result) {
+        curl_free(wanted);
+        return result;
+    }
+    json_object *filtered = json_object_new_array();
+    result = filtered ? select_route_members(filtered, getJSONResponse(), wanted) : ERR_CURL;
+    curl_free(wanted);
+    if (result) {
+        json_object_put(filtered);
+        if (result == ERR_JSON) {
+            const char message[] = "Expected member location records with tracking positions";
+            setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+        }
+        return result;
+    }
+    *matches = filtered;
+    return 0;
+}
+
 int search_user_locations(const char *query)
 {
     if (str_empty(query))
