@@ -15,7 +15,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_libraries(SdkRequestBenchmark PRIVATE route4me CURL::libcurl)
         target_link_options(SdkRequestBenchmark PRIVATE
             "LINKER:--wrap=curl_easy_reset,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_mime_name,--wrap=curl_mime_data")
-        foreach(name IN ITEMS AccountRegistrationTest AddressBookGroupRequests StreetRequestTest RequestBodyTest OptimizationRequestTest MimeRequestTest QueryArgumentTest TerritoryCoverageTest ActivityFeedReadsTest RouteSchedulesTest
+        foreach(name IN ITEMS OaAccountSessionTest AccountRegistrationTest AddressBookGroupRequests StreetRequestTest RequestBodyTest OptimizationRequestTest MimeRequestTest QueryArgumentTest TerritoryCoverageTest ActivityFeedReadsTest RouteSchedulesTest
                               UserLocationsRequestTest OrderCustomFieldsTest OrderReadsTest OrderBearerOperationsTest RouteDataTableTest RouteDestinationAddressTest
                               BulkDeleteRoutesTest AddressBarcodesTest AddressBookJobsTest RouteAnalysisTest DriverReviewRequestsTest PodWorkflowsTest
                               RouteDestinationsV5Test)
@@ -154,6 +154,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         endforeach()
         target_link_options(MimeRequestTest PRIVATE "LINKER:--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_mime_free")
         target_link_options(AccountRegistrationTest PRIVATE "LINKER:--wrap=curl_mime_name,--wrap=curl_mime_data,--wrap=curl_easy_getinfo")
+        target_link_options(OaAccountSessionTest PRIVATE "LINKER:--wrap=curl_easy_getinfo")
         target_sources(AddressBookGroupRequests PRIVATE ../examples/AddressBookReads.c)
         target_link_options(AddressBookGroupRequests PRIVATE "LINKER:--wrap=main,--wrap=curl_easy_getinfo")
         target_sources(RouteDestinationAddressTest PRIVATE ../examples/RouteDestinationAddress.c)

@@ -1686,6 +1686,19 @@ int list_oa_directory_users(enum OaDirectoryGroup group, enum OaDirectoryView vi
  * group. The response getters expose the full envelope and its data object. */
 int get_oa_directory_user(enum OaDirectoryGroup group, const char *user_id);
 
+/** Register a participant using the configured query key and the supplied JSON
+ * object. On success the data envelope can contain issued private keys. */
+int register_oa_participant(const char *json_body);
+
+/** Log in by email and password. The successful JSON response contains user
+ * and token. Session cookies stay in memory until logout, init or cleanUp.
+ * A failed login leaves an earlier session available for logout. */
+int login_oa_user(const char *email, const char *password);
+
+/** Submit the bodyless OA logout GET. Uses cookies from the last successful
+ * login if available. The service acknowledges logout with a status string. */
+int logout_oa_user(void);
+
 /** List all OA member devices, or pass a member ID for a single member's
  * devices. The full JSON reply contains a data array and can include metadata. */
 int list_oa_member_devices(const char *member_id);

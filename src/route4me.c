@@ -113,10 +113,20 @@ static const char ADDRESS_BOOK_HOST[] = "api.v4/address_book.php";
 // TODO: Revise api key length
 static char m_key[100];
 static void* curl;
+static CURL *oa_session_http;
 static int verbose;
+
+static void clear_oa_session(void)
+{
+    if (oa_session_http) {
+        curl_easy_cleanup(oa_session_http);
+        oa_session_http = NULL;
+    }
+}
 
 void init(char* szKey, int nVerbose)
 {
+    clear_oa_session();
     strcpy(m_key, szKey);
     verbose = nVerbose;
     curl_global_init(CURL_GLOBAL_ALL);
@@ -125,6 +135,7 @@ void init(char* szKey, int nVerbose)
 
 void cleanUp(void)
 {
+    clear_oa_session();
     if (curl)
         curl_easy_cleanup(curl);
     curl_global_cleanup();
@@ -204,6 +215,7 @@ enum response_format { LEGACY_JSON, LEGACY_CONTAINER_JSON, STRICT_JSON, STRICT_2
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD,
                        PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, V5_STATUS_RESPONSE, GO_MARK_VISIT_RESPONSE,
+                       OA_SESSION_JSON, OA_PRIVATE_JSON,
                        BULK_ROUTE_MOVE_RESPONSE, ROUTE_DESTINATION_REMOVAL_RESPONSE, ORDER_ROUTE_RESPONSE, PYTHON_GROUPED_ORDERS };
 
 static void set_mark_visit_http_error(const char *body, size_t size);
@@ -273,9 +285,12 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
                                       size_t *download_size)
 {
     struct byte_buffer chunk = {0};
+    bool session_request = format == OA_SESSION_JSON;
+    bool private_request = session_request || format == OA_PRIVATE_JSON;
+    CURL *easy = session_request ? oa_session_http : curl;
     bool python_response = format == BULK_ROUTE_MOVE_RESPONSE || format == PYTHON_GROUPED_ORDERS;
     bool raw_bytes = format == RAW_HTTP_BYTES;
-    if (raw_bytes)
+    if (raw_bytes || private_request)
         format = STRICT_2XX_JSON;
     bool empty_ack = (format == BARCODE_RESPONSE && method == REQ_POST) || format == STRICT_2XX_JSON_OR_EMPTY;
     bool go_mark_visit = format == GO_MARK_VISIT_RESPONSE;
@@ -284,48 +299,50 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
                            format == ROUTE_DESTINATION_REMOVAL_RESPONSE || go_mark_visit;
     if (format == STRICT_2XX_JSON_OR_EMPTY || require_http_200 || format == V5_STATUS_RESPONSE)
         format = STRICT_2XX_JSON;
-    curl_easy_reset(curl);
-    if (headers && curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers) != CURLE_OK)
+    curl_easy_reset(easy);
+    if (session_request && curl_easy_setopt(easy, CURLOPT_COOKIEFILE, "") != CURLE_OK)
         return ERR_CURL;
-    curl_easy_setopt(curl, CURLOPT_URL, url);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, read_http_resp);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&chunk);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "libcurl-agent/1.0");
-    if (verbose && !python_response)
-        curl_easy_setopt(curl, CURLOPT_VERBOSE, 1L);
+    if (headers && curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers) != CURLE_OK)
+        return ERR_CURL;
+    curl_easy_setopt(easy, CURLOPT_URL, url);
+    curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, read_http_resp);
+    curl_easy_setopt(easy, CURLOPT_WRITEDATA, (void *)&chunk);
+    curl_easy_setopt(easy, CURLOPT_USERAGENT, "libcurl-agent/1.0");
+    if (verbose && !python_response && !private_request)
+        curl_easy_setopt(easy, CURLOPT_VERBOSE, 1L);
 
     switch(method)
     {
         case REQ_GET:
             break;
         case REQ_DELETE:
-            curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "DELETE");
+            curl_easy_setopt(easy, CURLOPT_CUSTOMREQUEST, "DELETE");
             if (!str_empty(payload))
-              curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload);
+              curl_easy_setopt(easy, CURLOPT_POSTFIELDS, payload);
             break;
         case REQ_PUT:
         case REQ_PATCH:
-            curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method == REQ_PATCH ? "PATCH" : "PUT");
+            curl_easy_setopt(easy, CURLOPT_CUSTOMREQUEST, method == REQ_PATCH ? "PATCH" : "PUT");
             if (payload != NULL)
             {
-              curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload);
+              curl_easy_setopt(easy, CURLOPT_POSTFIELDS, payload);
             }
             break;
         case REQ_POST:
-            curl_easy_setopt(curl, CURLOPT_POST, 1L);
+            curl_easy_setopt(easy, CURLOPT_POST, 1L);
             if (form) {
-                if (curl_easy_setopt(curl, CURLOPT_MIMEPOST, form) != CURLE_OK)
+                if (curl_easy_setopt(easy, CURLOPT_MIMEPOST, form) != CURLE_OK)
                     return ERR_CURL;
             } else if (!str_empty(payload)) {
-                curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload);
+                curl_easy_setopt(easy, CURLOPT_POSTFIELDS, payload);
             } else if (format != LEGACY_JSON) {
                 /* A bodyless POST must not read from libcurl's default input. */
-                if (curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, 0L) != CURLE_OK)
+                if (curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, 0L) != CURLE_OK)
                     return ERR_CURL;
             }
             break;
     }
-    CURLcode res = curl_easy_perform(curl);
+    CURLcode res = curl_easy_perform(easy);
     if(res != CURLE_OK)
     {
         free(chunk.memory);
@@ -348,18 +365,18 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     {
         // if server responds with HTTP 303, we should use GET and CURLOPT_FOLLOWLOCATION does not help
         char *redirect_url = 0;
-        if(curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &redirect_url) == CURLE_OK && redirect_url)
+        if(curl_easy_getinfo(easy, CURLINFO_REDIRECT_URL, &redirect_url) == CURLE_OK && redirect_url)
         {
             chunk.size = 0;
-            curl_easy_setopt(curl, CURLOPT_URL, redirect_url);
-            curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, NULL);
+            curl_easy_setopt(easy, CURLOPT_URL, redirect_url);
+            curl_easy_setopt(easy, CURLOPT_CUSTOMREQUEST, NULL);
             if (format == ORDER_ROUTE_RESPONSE &&
-                (curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L) != CURLE_OK ||
-                 curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL) != CURLE_OK)) {
+                (curl_easy_setopt(easy, CURLOPT_HTTPGET, 1L) != CURLE_OK ||
+                 curl_easy_setopt(easy, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL) != CURLE_OK)) {
                 free(chunk.memory);
                 return ERR_CURL;
             }
-            CURLcode res = curl_easy_perform(curl);
+            CURLcode res = curl_easy_perform(easy);
             if(res != CURLE_OK)
             {
                 free(chunk.memory);
@@ -382,7 +399,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     if (format == ACTIVATION_JSON || format == BULK_VEHICLE_ACTION_JSON || format == VEHICLE_ORDER_RESPONSE) {
         long code = 0;
         cleanCurrentResponse();
-        if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK || code < 200 || code >= 300 ||
+        if (curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &code) != CURLE_OK || code < 200 || code >= 300 ||
             (format == VEHICLE_ORDER_RESPONSE && code != 200)) {
             current_response.m_raw_resp = chunk.memory;
             const char *message = format == ACTIVATION_JSON ? "Vehicle activation returned an unsuccessful HTTP status" :
@@ -405,7 +422,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
                         format == OA_ANALYSIS_JSON || format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE;
     if (status_error) {
         long http_code = 0L;
-        CURLcode info = curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
+        CURLcode info = curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &http_code);
         if (info != CURLE_OK ||
             (require_http_200 && http_code != 200) || !accepts_http_status(format, http_code)) {
             cleanCurrentResponse();
@@ -602,8 +619,11 @@ static int request_json_url_with_headers(enum ReqType method, const char *url, c
         headers = with_accept;
     }
     result = transfer_request(method, url, body, NULL, headers, format);
+    CURL *easy = format == OA_SESSION_JSON ? oa_session_http : curl;
     if (headers)
-        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+        curl_easy_setopt(easy, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+    if (format == OA_SESSION_JSON || format == OA_PRIVATE_JSON)
+        curl_easy_reset(easy); /* Detach credentials and body pointers; libcurl retains in-memory cookies. */
 done:
     curl_slist_free_all(headers);
     return result;
@@ -5423,6 +5443,94 @@ int get_oa_vendors(void)
 }
 
 #define OA_DIRECTORY_URL "https://oa.route4me.com/api/v1/user/"
+
+enum oa_account_action { OA_REGISTER_PARTICIPANT, OA_LOGIN_USER, OA_LOGOUT_USER };
+
+static int oa_account_error(int code)
+{
+    cleanCurrentResponse();
+    const char message[] = "OA account request failed";
+    setCurrentResponse(code, message, sizeof(message) - 1);
+    return code;
+}
+
+static int oa_account_result(int result, enum oa_account_action action)
+{
+    if (result)
+        return oa_account_error(result);
+    json_object *reply = getJSONResponse(), *field = NULL;
+    if (!json_object_is_type(reply, json_type_object))
+        return oa_account_error(ERR_JSON);
+    if (json_object_object_get_ex(reply, "error", &field) && is_nonblank_json_string(field))
+        return oa_account_error(ERR_CURL_RESP);
+    if (action == OA_REGISTER_PARTICIPANT && json_object_object_get_ex(reply, "data", &field) &&
+        json_object_is_type(field, json_type_object))
+        return 0;
+    if (action == OA_LOGIN_USER && has_nonblank_string(reply, "token") &&
+        json_object_object_get_ex(reply, "user", &field) && json_object_is_type(field, json_type_object))
+        return 0;
+    if (action == OA_LOGOUT_USER && json_object_object_get_ex(reply, "status", &field) &&
+        json_object_is_type(field, json_type_string) && !strcmp(json_object_get_string(field), "logout"))
+        return 0;
+    return oa_account_error(ERR_JSON);
+}
+
+int register_oa_participant(const char *json_body)
+{
+    if (!*m_key)
+        return oa_account_error(ERR_PARAM);
+    int result = validate_object_body(json_body, NULL);
+    if (result)
+        return oa_account_error(result);
+    char *url = url_with_api_key(OA_DIRECTORY_URL "participants/register", NULL, "?");
+    result = request_json_url(REQ_POST, url, json_body, OA_PRIVATE_JSON, true);
+    curl_free(url);
+    return oa_account_result(result, OA_REGISTER_PARTICIPANT);
+}
+
+int login_oa_user(const char *email, const char *password)
+{
+    if (str_empty(email) || str_empty(password))
+        return oa_account_error(ERR_PARAM);
+    json_object *fields = json_object_new_object();
+    if (!fields || !add_json_member(fields, "email", json_object_new_string(email)) ||
+        !add_json_member(fields, "password", json_object_new_string(password))) {
+        json_object_put(fields);
+        return oa_account_error(ERR_CURL);
+    }
+    CURL *previous = oa_session_http;
+    oa_session_http = curl_easy_init();
+    int result = ERR_CURL;
+    if (oa_session_http) {
+        const char *body = json_object_to_json_string_ext(fields, JSON_C_TO_STRING_PLAIN);
+        if (body)
+            result = request_json_url(REQ_POST, OA_DIRECTORY_URL "login", body, OA_SESSION_JSON, true);
+    }
+    json_object_put(fields);
+    result = oa_account_result(result, OA_LOGIN_USER);
+    if (result) {
+        clear_oa_session();
+        oa_session_http = previous;
+    } else if (previous) {
+        curl_easy_cleanup(previous);
+    }
+    return result;
+}
+
+int logout_oa_user(void)
+{
+    bool had_session = oa_session_http != NULL;
+    if (!had_session) {
+        oa_session_http = curl_easy_init();
+        if (!oa_session_http)
+            return oa_account_error(ERR_CURL);
+    }
+    int result = request_json_url(REQ_GET, OA_DIRECTORY_URL "logout", NULL, OA_SESSION_JSON, true);
+    result = oa_account_result(result, OA_LOGOUT_USER);
+    if (!result || !had_session)
+        clear_oa_session();
+    return result;
+}
 
 static int oa_directory_request(enum ReqType method, enum OaDirectoryGroup group, const char *suffix,
                                 const char *id, const uint32_t *limit, const char *body)
