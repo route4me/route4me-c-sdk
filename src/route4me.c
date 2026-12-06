@@ -704,11 +704,16 @@ static int parse_object_body(const char *body, json_object **parsed)
     return parse_object_body_or_empty_array(body, parsed, false);
 }
 
+static bool is_nonblank_json_string(json_object *value)
+{
+    return json_object_is_type(value, json_type_string) &&
+           strspn(json_object_get_string(value), " \t\r\n\v\f") < (size_t)json_object_get_string_len(value);
+}
+
 static bool has_nonblank_string(const json_object *object, const char *name)
 {
     json_object *field = NULL;
-    return json_object_object_get_ex(object, name, &field) && json_object_is_type(field, json_type_string) &&
-           strspn(json_object_get_string(field), " \t\r\n\v\f") < (size_t)json_object_get_string_len(field);
+    return json_object_object_get_ex(object, name, &field) && is_nonblank_json_string(field);
 }
 
 static int validate_object_body(const char *body, const char *required_string)
@@ -2129,6 +2134,63 @@ int delete_custom_note_type_v4(int64_t id)
     return custom_note_type_v4_result(result, json_type_object);
 }
 
+static bool has_coordinate_number(const json_object *object, const char *name)
+{
+    json_object *coordinate = NULL;
+    return json_object_object_get_ex(object, name, &coordinate) &&
+           (json_object_is_type(coordinate, json_type_int) || json_object_is_type(coordinate, json_type_double));
+}
+
+static bool valid_destination_lookup(const json_object *lookup, enum RouteLookupAuth auth)
+{
+    if (!has_coordinate_number(lookup, "lat") || !has_coordinate_number(lookup, "lng"))
+        return false;
+    if (auth == ROUTE_LOOKUP_QUERY_KEY) {
+        json_object *server = NULL;
+        if (!json_object_object_get_ex(lookup, "route_info_server", &server) ||
+            !json_object_is_type(server, json_type_string) || json_object_get_string_len(server) != 2 ||
+            memcmp(json_object_get_string(server), "v5", 2))
+            return false;
+    }
+    json_object *date = NULL, *ids = NULL;
+    json_object_object_get_ex(lookup, "scheduled_for", &date);
+    json_object_object_get_ex(lookup, "route_ids", &ids);
+    if ((date && !is_nonblank_json_string(date)) || (ids && !json_object_is_type(ids, json_type_array)))
+        return false;
+    size_t count = ids ? json_object_array_length(ids) : 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (!is_nonblank_json_string(json_object_array_get_idx(ids, i)))
+            return false;
+    }
+    return date != NULL || count > 0;
+}
+
+int lookup_route_destination_v5(enum RouteLookupAuth auth, const char *json_body)
+{
+    if (!*m_key || (auth != ROUTE_LOOKUP_BEARER && auth != ROUTE_LOOKUP_QUERY_KEY))
+        return ERR_PARAM;
+    json_object *lookup;
+    int result = parse_object_body(json_body, &lookup);
+    if (result)
+        return result;
+    bool valid = valid_destination_lookup(lookup, auth);
+    json_object_put(lookup);
+    if (!valid)
+        return ERR_PARAM;
+
+    static const char endpoint[] = ROUTES_V5_URL "/lookup-for-new-destination";
+    result = auth == ROUTE_LOOKUP_BEARER ?
+        bearer_request_format(REQ_POST, endpoint, json_body, true, STRICT_2XX_JSON) :
+        request_with_api_key_format(REQ_POST, endpoint, NULL, "?", json_body, STRICT_2XX_JSON);
+    if (result || json_array_contains_only(getJSONResponse(), json_type_object))
+        return result;
+    const char *message = "Expected an array of candidate route objects";
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    setCurrentResponse(ERR_JSON, message, strlen(message));
+    return ERR_JSON;
+}
+
 #define ROUTE_NOTES_V5_URL "https://wh.route4me.com/modules/api/v5.0/notes"
 
 enum note_reply { NOTE_OBJECT, NOTE_PAGE, NOTE_TYPES, NOTE_STATUS };
@@ -2406,13 +2468,6 @@ int list_route_destinations_v5(const char *json_body)
     if (result)
         return result;
     return route_destination_v5_request(REQ_POST, ROUTE_DESTINATIONS_V5_URL "/list", json_body, DESTINATION_ITEMS);
-}
-
-static bool has_coordinate_number(json_object *coordinate, const char *name)
-{
-    json_object *value = NULL;
-    return json_object_object_get_ex(coordinate, name, &value) &&
-           (json_object_is_type(value, json_type_double) || json_object_is_type(value, json_type_int));
 }
 
 int get_route_destination_sequence_v5(const char *json_body)
