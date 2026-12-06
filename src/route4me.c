@@ -10,6 +10,7 @@
 #include <ctype.h>
 #include "../include/route4me.h"
 #include "string_utils.h"
+#include "file_bytes.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -5693,7 +5694,8 @@ void free_depot_http_response(struct DepotHttpResponse *response)
     }
 }
 
-static int receive_depot_response(const char *url, curl_mime *form, struct DepotHttpResponse *response)
+static int receive_depot_response(enum ReqType method, const char *url, curl_mime *form,
+                                  struct DepotHttpResponse *response)
 {
     struct byte_buffer headers = {0}, body = {0};
     int result = ERR_CURL;
@@ -5703,8 +5705,8 @@ static int receive_depot_response(const char *url, curl_mime *form, struct Depot
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body) == CURLE_OK &&
         curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, read_http_resp) == CURLE_OK &&
         curl_easy_setopt(curl, CURLOPT_HEADERDATA, &headers) == CURLE_OK &&
-        (!form || (curl_easy_setopt(curl, CURLOPT_MIMEPOST, form) == CURLE_OK &&
-                   curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT") == CURLE_OK))) {
+        (!form || curl_easy_setopt(curl, CURLOPT_MIMEPOST, form) == CURLE_OK) &&
+        (method != REQ_PUT || curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT") == CURLE_OK)) {
         CURLcode transfer = curl_easy_perform(curl);
         CURLcode info = curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response->status);
         result = transfer == CURLE_OK && info == CURLE_OK &&
@@ -5727,7 +5729,7 @@ static int read_depot_job_bytes(const char *prefix, const char *id, struct Depot
     char *escaped = curl_easy_escape(curl, id, 0);
     char *url = escaped ? curl_maprintf("%s%s", prefix, escaped) : NULL;
     free_depot_http_response(response);
-    int result = url ? receive_depot_response(url, NULL, response) : ERR_CURL;
+    int result = url ? receive_depot_response(REQ_GET, url, NULL, response) : ERR_CURL;
     curl_free(url);
     curl_free(escaped);
     return result;
@@ -5748,7 +5750,7 @@ int get_depot_channel(struct DepotHttpResponse *response)
     free_depot_http_response(response);
     if (!response)
         return ERR_PARAM;
-    return receive_depot_response(DEPOT_API_URL "/channel/", NULL, response);
+    return receive_depot_response(REQ_GET, DEPOT_API_URL "/channel/", NULL, response);
 }
 
 int list_depot_territories(uint64_t page, struct DepotHttpResponse *response)
@@ -5761,7 +5763,7 @@ int list_depot_territories(uint64_t page, struct DepotHttpResponse *response)
     char *url = url_with_api_key(DEPOT_APP_URL "/territory/api/v1.0/territory/", NULL, "?");
     int result = ERR_CURL;
     if (url && append_query_filter(&url, "page", number))
-        result = receive_depot_response(url, NULL, response);
+        result = receive_depot_response(REQ_GET, url, NULL, response);
     curl_free(url);
     return result;
 }
@@ -5791,7 +5793,7 @@ static int write_depot_fields(const char *prefix, const char *id, const struct f
 done:
     free_depot_http_response(response);
     if (!result)
-        result = receive_depot_response(url, form, response);
+        result = receive_depot_response(REQ_PUT, url, form, response);
     curl_mime_free(form);
     curl_free(url);
     curl_free(escaped);
@@ -5824,6 +5826,66 @@ int update_depot(const char *id, const struct DepotUpdate *update, struct DepotH
         {"recurring_fee", update->recurring_fee, false}
     };
     return write_depot_fields(DEPOT_API_URL "/depot/", id, fields, sizeof(fields) / sizeof(fields[0]), response);
+}
+
+static int add_simulation_file(curl_mime *form, const char *field, const char *path)
+{
+    if (!path)
+        return ERR_PARAM;
+    const char *name = path;
+    for (const char *p = path; *p; ++p)
+        if (*p == '/' || *p == '\\')
+            name = p + 1;
+    if (!valid_path_id(name) || strpbrk(name, "\r\n"))
+        return ERR_PARAM;
+    char *bytes = NULL;
+    size_t length = 0;
+    if (r4m_read_file_bytes(path, &bytes, &length))
+        return ERR_PARAM;
+    curl_mimepart *part = curl_mime_addpart(form);
+    int result = part && curl_mime_name(part, field) == CURLE_OK &&
+                 curl_mime_filename(part, name) == CURLE_OK &&
+                 curl_mime_type(part, "application/octet-stream") == CURLE_OK &&
+                 curl_mime_data(part, bytes, length) == CURLE_OK ? 0 : ERR_CURL;
+    free(bytes);
+    return result;
+}
+
+int create_depot_simulation(const char *depots_csv, const char *locations_csv, json_object *fields,
+                            struct DepotHttpResponse *response)
+{
+    if (!response || !*m_key || (fields && !json_object_is_type(fields, json_type_object))) {
+        free_depot_http_response(response);
+        return ERR_PARAM;
+    }
+    curl_mime *form = curl_mime_init(curl);
+    int result = ERR_CURL;
+    curl_mimepart *key = form ? curl_mime_addpart(form) : NULL;
+    if (!key || curl_mime_name(key, "api_key") != CURLE_OK ||
+        curl_mime_data(key, m_key, CURL_ZERO_TERMINATED) != CURLE_OK)
+        goto done;
+    if (fields) {
+        json_object_object_foreach(fields, name, value) {
+            if (!*name || strpbrk(name, "\r\n") || !strcmp(name, "api_key") ||
+                !strcmp(name, "depots") || !strcmp(name, "locations") || !json_object_is_type(value, json_type_string)) {
+                result = ERR_PARAM;
+                goto done;
+            }
+            curl_mimepart *part = curl_mime_addpart(form);
+            if (!part || curl_mime_name(part, name) != CURLE_OK ||
+                curl_mime_data(part, json_object_get_string(value), (size_t)json_object_get_string_len(value)) != CURLE_OK)
+                goto done;
+        }
+    }
+    result = add_simulation_file(form, "depots", depots_csv);
+    if (!result)
+        result = add_simulation_file(form, "locations", locations_csv);
+done:
+    free_depot_http_response(response);
+    if (!result)
+        result = receive_depot_response(REQ_POST, DEPOT_API_URL "/optimization/", form, response);
+    curl_mime_free(form);
+    return result;
 }
 
 enum depot_reply { DEPOT_JOBS, DEPOT_ROUTES, DEPOT_DOCS };

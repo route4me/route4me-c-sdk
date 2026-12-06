@@ -1,13 +1,15 @@
 #include "../include/route4me.h"
+#include "file_bytes.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-int deserialize(const char *file_name, char **data)
+int r4m_read_file_bytes(const char *file_name, char **data, size_t *size)
 {
-    if (!file_name || !data)
+    if (!file_name || !data || !size)
         return -1;
     *data = NULL;
+    *size = 0;
     FILE *file = fopen(file_name, "rb");
     if (!file)
         return -1;
@@ -33,5 +35,12 @@ int deserialize(const char *file_name, char **data)
     text[length] = '\0';
     fclose(file);
     *data = text;
+    *size = length;
     return 0;
+}
+
+int deserialize(const char *file_name, char **data)
+{
+    size_t size;
+    return r4m_read_file_bytes(file_name, data, &size);
 }

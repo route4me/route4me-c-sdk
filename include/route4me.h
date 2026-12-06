@@ -1806,6 +1806,13 @@ struct DepotUpdate {
 int update_depot_job(const char *id, const struct DepotJobUpdate *update, struct DepotHttpResponse *response);
 int update_depot(const char *id, const struct DepotUpdate *update, struct DepotHttpResponse *response);
 
+/** Submit one depot simulation with two CSV files and optional named string
+ * settings. Only each file's basename is sent. Both files are read before
+ * transmission; the caller retains ownership of fields. The response holds
+ * the original submission reply. */
+int create_depot_simulation(const char *depots_csv, const char *locations_csv, json_object *fields,
+                            struct DepotHttpResponse *response);
+
 /** Optional sections of OA analysis reports and summaries. NULL omits a flag.
  * Point a field to 0 or 1 to explicitly exclude or include that section. */
 struct OaAnalysisSections {
