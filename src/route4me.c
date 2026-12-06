@@ -2428,10 +2428,8 @@ static bool valid_destination_reply(json_object *object, enum destination_reply 
     return false;
 }
 
-static int route_destination_v5_request(enum ReqType method, const char *url, const char *body,
-                                        enum destination_reply expected)
+static int check_destination_reply(int result, enum destination_reply expected)
 {
-    int result = bearer_request_format(method, url, body, true, STRICT_2XX_JSON);
     if (result || valid_destination_reply(getJSONResponse(), expected))
         return result;
     const char *message = "Unexpected V5 route destination response";
@@ -2439,6 +2437,13 @@ static int route_destination_v5_request(enum ReqType method, const char *url, co
     current_response.m_json_resp = NULL;
     setCurrentResponse(ERR_JSON, message, strlen(message));
     return ERR_JSON;
+}
+
+static int route_destination_v5_request(enum ReqType method, const char *url, const char *body,
+                                        enum destination_reply expected)
+{
+    int result = bearer_request_format(method, url, body, true, STRICT_2XX_JSON);
+    return check_destination_reply(result, expected);
 }
 
 static int read_destination_argument(const char *prefix, const char *value, bool path_segment,
@@ -2488,6 +2493,32 @@ int get_route_destination_fields_v5(void)
 int get_route_destination_v5(const char *id)
 {
     return read_destination_argument(ROUTE_DESTINATIONS_V5_URL "/", id, true, DESTINATION_RECORD);
+}
+
+static int write_destination_v5(enum ReqType method, const char *id, const char *body)
+{
+    const char *prefix = id ? ROUTE_DESTINATIONS_V5_URL "/" : ROUTE_DESTINATIONS_V5_URL;
+    char *url = url_with_api_key(prefix, id, "?");
+    int result = request_json_url_with_headers(method, url, body, STRICT_2XX_JSON, body != NULL, false);
+    curl_free(url);
+    return check_destination_reply(result, DESTINATION_RECORD);
+}
+
+int delete_route_destination_v5(const char *id)
+{
+    if (!*m_key || !valid_path_id(id))
+        return ERR_PARAM;
+    return write_destination_v5(REQ_DELETE, id, NULL);
+}
+
+int update_route_destination_v5(const char *json_body)
+{
+    if (!*m_key)
+        return ERR_PARAM;
+    int result = validate_object_body(json_body, NULL);
+    if (result)
+        return result;
+    return write_destination_v5(REQ_PUT, NULL, json_body);
 }
 
 int get_route_destination_by_label_v5(const char *label_code)

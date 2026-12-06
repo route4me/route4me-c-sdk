@@ -475,6 +475,15 @@ int get_route_destination_fields_v5(void);
 int get_route_destination_v5(const char *id);
 int get_route_destination_by_label_v5(const char *label_code);
 
+/** Delete a V5 destination using its ID and the configured query API key.
+ * The response getters expose the full destination record returned by the service. */
+int delete_route_destination_v5(const char *id);
+
+/** Update a V5 destination with one JSON object. Fields can include route_id,
+ * route_destination_id, is_visited, lat and lng. Send the original document
+ * using the configured query API key and expose the full returned record. */
+int update_route_destination_v5(const char *json_body);
+
 /** Read destinations for an order or list them using a JSON request object.
  * The list sends all supplied filters, ordering, pagination and field choices
  * verbatim. The replies can contain an items array. */
