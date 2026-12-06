@@ -195,7 +195,7 @@ static const char *json_payload(json_object *body)
     return body ? json_object_to_json_string(body) : NULL;
 }
 
-enum response_format { LEGACY_JSON, RAPID_STREET_JSON, STRICT_JSON, STRICT_2XX_JSON, STRICT_2XX_JSON_OR_EMPTY,
+enum response_format { LEGACY_JSON, LEGACY_CONTAINER_JSON, STRICT_JSON, STRICT_2XX_JSON, STRICT_2XX_JSON_OR_EMPTY,
                        DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON,
                        ACCOUNT_REGISTRATION_RESPONSE, WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
@@ -442,7 +442,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         }
         return CURLE_OK;
     }
-    if (format != LEGACY_JSON && format != RAPID_STREET_JSON) {
+    if (format != LEGACY_JSON && format != LEGACY_CONTAINER_JSON) {
         current_response.m_json_resp = NULL;
         struct json_tokener *tokener = json_tokener_new();
         if (!tokener)
@@ -467,7 +467,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         return ERR_JSON;
     }
     current_response.m_json_resp = json_tokener_parse(current_response.m_raw_resp);
-    if (format == RAPID_STREET_JSON &&
+    if (format == LEGACY_CONTAINER_JSON &&
         (json_object_is_type(current_response.m_json_resp, json_type_object) ||
          json_object_is_type(current_response.m_json_resp, json_type_array))) {
         free(current_response.m_err_msg);
@@ -3988,7 +3988,7 @@ int get_street_address(int seqno)
 {
     char url[2048];
     snprintf(url, sizeof(url), "%s%d/", STREETS_HOST, seqno);
-    return request_with_api_key_format(REQ_GET, url, NULL, "?", NULL, RAPID_STREET_JSON);
+    return request_with_api_key_format(REQ_GET, url, NULL, "?", NULL, LEGACY_CONTAINER_JSON);
 }
 
 int get_all_streets(const struct Limit *pLimit)
@@ -3998,7 +3998,7 @@ int get_all_streets(const struct Limit *pLimit)
         snprintf(url, sizeof(url), "%s%d/%d/", STREETS_HOST, pLimit->offset, pLimit->limit);
     else
         strcpy(url, STREETS_HOST);
-    return request_with_api_key_format(REQ_GET, url, NULL, "?", NULL, RAPID_STREET_JSON);
+    return request_with_api_key_format(REQ_GET, url, NULL, "?", NULL, LEGACY_CONTAINER_JSON);
 }
 
 int search_rapid_street_addresses(const char *zip_code, const char *house_number,
@@ -5701,9 +5701,8 @@ int get_territory(const char *id)
 
 int get_all_territories(void)
 {
-    json_object* props = json_object_new_object();
-    json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(REQ_GET, TERRITORY_HOST, props, NULL, NULL);
+    return request_with_api_key_format(REQ_GET, "https://www.route4me.com/api.v4/territory.php", NULL,
+                                       "?", NULL, LEGACY_CONTAINER_JSON);
 }
 
 int remove_territory(const char *id)

@@ -16,11 +16,12 @@ int main(int argc, char **argv)
           (!strcmp(argv[1], "create-job") && argc == 3) ||
           (!strcmp(argv[1], "job-status") && argc == 3) ||
           (!strcmp(argv[1], "job-result") && argc == 3) ||
-          (!strcmp(argv[1], "list-addresses") && argc == 2))) {
+          ((!strcmp(argv[1], "list") || !strcmp(argv[1], "list-addresses")) && argc == 2))) {
         fputs("TerritoryOperations update TERRITORY_ID JSON_BODY\n"
               "TerritoryOperations create-job JSON_BODY\n"
               "TerritoryOperations job-status JOB_ID\n"
               "TerritoryOperations job-result JOB_ID\n"
+              "TerritoryOperations list\n"
               "TerritoryOperations list-addresses\n"
               "For create-job, supply addresses, mode and params in the JSON body.\n", stderr);
         return EXIT_FAILURE;
@@ -36,9 +37,15 @@ int main(int argc, char **argv)
         status = get_automatic_territories_job_status(argv[2]);
     else if (!strcmp(argv[1], "job-result"))
         status = get_automatic_territories_job_result(argv[2]);
+    else if (!strcmp(argv[1], "list"))
+        status = get_all_territories();
     else
         status = get_territories_with_addresses();
 
+    if (!status && !strcmp(argv[1], "list") && !json_object_is_type(getJSONResponse(), json_type_array)) {
+        fputs("Expected a list of territories.\n", stderr);
+        status = ERR_JSON;
+    }
     if (status != 0)
         fprintf(stderr, "Territory request failed (SDK error %d).\n", status);
     else if (getRawResponse())

@@ -163,6 +163,15 @@ int main(void)
     CHECK(get_territories_with_addresses() == 0 && matched());
     CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 0);
 
+    const char all_territories[] = "https://www.route4me.com/api.v4/territory.php?" AUTH;
+    expect(all_territories, NULL, "GET", NULL, "bad json");
+    CHECK(get_all_territories() == ERR_JSON && matched());
+    expect(all_territories, NULL, "GET", NULL, "[ ]");
+    CHECK(get_all_territories() == 0 && matched() && !getErrorCode());
+    CHECK(json_object_is_type(getJSONResponse(), json_type_array) && json_object_array_length(getJSONResponse()) == 0);
+    expect(all_territories, NULL, "GET", NULL, "[ { \"territory_id\": \"t1\" }, { \"territory_id\": \"t2\" } ]");
+    CHECK(get_all_territories() == 0 && matched() && json_object_array_length(getJSONResponse()) == 2);
+
     expect(LIST "?" AUTH "&addresses=1", LIST "?addresses=1&" AUTH, "GET", NULL, "[broken");
     CHECK(get_territories_with_addresses() == ERR_JSON && matched());
 
