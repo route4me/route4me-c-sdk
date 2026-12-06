@@ -1964,13 +1964,33 @@ static int route_custom_data_request(enum ReqType method, const char *url, const
     return ERR_JSON;
 }
 
-int get_route_custom_data_v5(const char *route_id)
+static int route_custom_data_item(enum ReqType method, const char *route_id, const char *json_body)
 {
     if (!route_id || strlen(route_id) != 32 || strspn(route_id, "0123456789abcdefABCDEF") != 32)
         return ERR_PARAM;
+    if (method == REQ_PUT) {
+        json_object *map;
+        int result = parse_object_body(json_body, &map);
+        if (result)
+            return result;
+        bool valid = is_route_custom_data_map(map);
+        json_object_put(map);
+        if (!valid)
+            return ERR_PARAM;
+    }
     char url[sizeof(ROUTES_V5_URL "//custom-data") + 32];
     snprintf(url, sizeof(url), ROUTES_V5_URL "/%s/custom-data", route_id);
-    return route_custom_data_request(REQ_GET, url, NULL, ROUTE_CUSTOM_DATA_MAP);
+    return route_custom_data_request(method, url, json_body, ROUTE_CUSTOM_DATA_MAP);
+}
+
+int get_route_custom_data_v5(const char *route_id)
+{
+    return route_custom_data_item(REQ_GET, route_id, NULL);
+}
+
+int update_route_custom_data_v5(const char *route_id, const char *json_body)
+{
+    return route_custom_data_item(REQ_PUT, route_id, json_body);
 }
 
 int get_bulk_route_custom_data_v5(const char *const *route_ids, size_t count)
