@@ -17,6 +17,7 @@ static struct curl_slist *headers;
 static curl_write_callback writer;
 static void *writer_data;
 static int transfers, mismatch;
+static int query_key;
 
 static void expect(const char *endpoint, const char *verb, const char *payload, long status, const char *reply)
 {
@@ -29,7 +30,14 @@ static void expect(const char *endpoint, const char *verb, const char *payload, 
     url = body = NULL;
     writer = NULL;
     writer_data = NULL;
-    transfers = mismatch = 0;
+    transfers = mismatch = query_key = 0;
+}
+
+static void expect_mutation(const char *endpoint, const char *verb, const char *payload,
+                            long status, const char *reply)
+{
+    expect(endpoint, verb, payload, status, reply);
+    query_key = 1;
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -83,7 +91,8 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         else if (!strcmp(p->data, "Content-Type: application/json")) ++content_type;
         else mismatch = 1;
     }
-    if (accept != 1 || bearer != 1 || content_type != (expected_body != NULL))
+    int expected_bearer = query_key ? 0 : 1;
+    if (accept != expected_bearer || bearer != expected_bearer || content_type != (expected_body != NULL))
         mismatch = 1;
     size_t size = strlen(response);
     return writer && writer((char *)response, 1, size, writer_data) == size ? CURLE_OK : CURLE_WRITE_ERROR;
@@ -92,6 +101,61 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
 static int matched(void)
 {
     return !mismatch && transfers == 1 && !headers;
+}
+
+static int check_destination_mutations(void)
+{
+    int result = 0;
+    const char collection[] = BASE "?api_key=off%2Bline";
+    const char destination[] = BASE "/stop%20%2F%3F%2B%26?api_key=off%2Bline";
+    const char visited[] = "{ \"route_id\":\"cycle/1\", \"route_destination_id\":37, \"is_visited\":true,"
+                           " \"lat\":12.25,\"lng\":-80,\"extra\":{\"future\":1} }\n";
+    const char unvisited[] = "{\"route_destination_id\":37,\"is_visited\":false,\"lat\":0,\"lng\":0}";
+    const char record[] = "{\"route_destination_id\":37,\"route_id\":\"cycle/1\",\"alias\":\"Depot\","
+                          "\"is_visited\":true,\"extra\":{\"future\":1}}";
+    json_object *field = NULL, *value = NULL;
+    expect_mutation(collection, "PUT", visited, 200, record);
+    CHECK(update_route_destination_v5(visited) == 0 && matched() &&
+          getRawResponse() && !strcmp(getRawResponse(), record));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "is_visited", &field) && json_object_get_boolean(field));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "extra", &field) &&
+          json_object_object_get_ex(field, "future", &value) && json_object_get_int(value) == 1);
+    expect_mutation(collection, "PUT", unvisited, 201, "{\"is_visited\":false}");
+    CHECK(update_route_destination_v5(unvisited) == 0 && matched() &&
+          json_object_object_get_ex(getJSONResponse(), "is_visited", &field) && !json_object_get_boolean(field));
+    expect_mutation(collection, "PUT", "{}", 200, "{}");
+    CHECK(update_route_destination_v5("{}") == 0 && matched());
+    expect_mutation(destination, "DELETE", NULL, 200, record);
+    CHECK(delete_route_destination_v5("stop /?+&") == 0 && matched() &&
+          getRawResponse() && !strcmp(getRawResponse(), record));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "route_destination_id", &field) &&
+          json_object_get_int(field) == 37 && json_object_object_get_ex(getJSONResponse(), "extra", &value));
+
+    const char *const invalid_replies[] = {"[]", "null", "{} trailing"};
+    for (size_t i = 0; i < sizeof(invalid_replies) / sizeof(invalid_replies[0]); ++i) {
+        expect_mutation(destination, "DELETE", NULL, 200, invalid_replies[i]);
+        CHECK(delete_route_destination_v5("stop /?+&") == ERR_JSON && matched() && !getJSONResponse() &&
+              getRawResponse() && !strcmp(getRawResponse(), response));
+        expect_mutation(collection, "PUT", unvisited, 200, invalid_replies[i]);
+        CHECK(update_route_destination_v5(unvisited) == ERR_JSON && matched() && !getJSONResponse() &&
+              getRawResponse() && !strcmp(getRawResponse(), response));
+    }
+    expect_mutation(collection, "PUT", visited, 303, record);
+    CHECK(update_route_destination_v5(visited) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_mutation(destination, "DELETE", NULL, 404, record);
+    CHECK(delete_route_destination_v5("stop /?+&") == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_mutation(destination, "DELETE", NULL, 202, record);
+    CHECK(delete_route_destination_v5("stop /?+&") == 0 && matched() && !getErrorCode());
+
+    expect(NULL, NULL, NULL, 0, "");
+    const char *const invalid_ids[] = {NULL, "", ".", ".."};
+    for (size_t i = 0; i < sizeof(invalid_ids) / sizeof(invalid_ids[0]); ++i)
+        CHECK(delete_route_destination_v5(invalid_ids[i]) == ERR_PARAM && !transfers);
+    const char *const invalid_bodies[] = {NULL, "", "true", "[]", "{} trailing"};
+    for (size_t i = 0; i < sizeof(invalid_bodies) / sizeof(invalid_bodies[0]); ++i)
+        CHECK(update_route_destination_v5(invalid_bodies[i]) == ERR_PARAM && !transfers);
+done:
+    return result;
 }
 
 int main(void)
@@ -114,9 +178,12 @@ int main(void)
 
     init(empty_key, 0);
     expect(NULL, NULL, NULL, 0, "");
+    CHECK(delete_route_destination_v5("37") == ERR_PARAM && update_route_destination_v5("{}") == ERR_PARAM && !transfers);
+    expect(NULL, NULL, NULL, 0, "");
     CHECK(get_route_destination_fields_v5() == ERR_PARAM && !transfers);
     cleanUp();
     init(key, 0);
+    CHECK(check_destination_mutations() == 0);
 
     expect(columns, "GET", NULL, 200, layout);
     CHECK(get_route_destination_columns_v5("grid +&?") == 0 && matched());
