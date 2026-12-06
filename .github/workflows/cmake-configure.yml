@@ -1,6 +1,14 @@
 name: C SDK build
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      benchmark_route_export:
+        description: Compare route export performance against the reference release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,3 +29,7 @@ jobs:
       - name: Build library, test targets and examples
         shell: bash
         run: bash ci/build-release.sh "$RUNNER_TEMP/native" "$RUNNER_TEMP/build"
+      - name: Compare route export performance
+        if: inputs.benchmark_route_export || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'perf/route-export-'))
+        shell: bash
+        run: bash ci/compare-route-export.sh "$RUNNER_TEMP/native" "$RUNNER_TEMP/build"

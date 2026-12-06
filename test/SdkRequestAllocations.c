@@ -8,6 +8,7 @@ static struct record {
     size_t bytes;
 } live[128];
 static size_t count, active, peak, total;
+static int fail_next_realloc;
 
 static struct record *find(void *pointer)
 {
@@ -61,6 +62,10 @@ void *__wrap_calloc(size_t n, size_t size)
 void *__real_realloc(void *, size_t);
 void *__wrap_realloc(void *old, size_t size)
 {
+    if (fail_next_realloc) {
+        fail_next_realloc = 0;
+        return NULL;
+    }
     struct record *slot = old ? find(old) : NULL;
     void *ptr = __real_realloc(old, size);
     if (ptr || !size)
@@ -82,6 +87,17 @@ void benchmark_reset_counts(void)
     if (active)
         abort();
     count = peak = total = 0;
+    fail_next_realloc = 0;
+}
+
+size_t benchmark_live_bytes(void)
+{
+    return active;
+}
+
+void benchmark_fail_next_realloc(void)
+{
+    fail_next_realloc = 1;
 }
 
 void benchmark_print_counts(const char *name)

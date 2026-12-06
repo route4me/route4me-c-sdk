@@ -131,6 +131,8 @@ On Linux with a linker that supports `--wrap`, the Release test build provides a
 
 Hosted CI also links the same C11 caller built with the pinned baseline header against each archive. It checks wire fields, response ownership, error behavior, existing symbols and public struct layouts. A separate instrumented executable counts allocations made directly by the SDK and their peak live requested bytes. The comparison alternates execution order and reports timing spread. Timing is informational. [Comparison driver](ci/compare-sdk-requests.sh)
 
+To compare binary route exports, select **Run workflow** in the C SDK build on GitHub and enable **Compare route export performance against the reference release**. The same comparison runs on pull requests from branches beginning with `perf/route-export-`. The offline caller checks ordered form fields and binary results, then measures request setup, response capture and caller read time for small CSV and fragmented binary exports. [Route export comparison](ci/compare-route-export.sh)
+
 ## Making sequential requests
 
 Call `init(api_key, 0)` before the first request in a series that uses the same API key, and call `cleanUp()` after the last response. Keeping the SDK initialized lets successive requests reuse its libcurl handle.
