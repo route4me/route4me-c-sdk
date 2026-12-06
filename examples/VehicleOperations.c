@@ -99,6 +99,8 @@ int main(int argc, char **argv)
         result = search_vehicles_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "assign-member"))
         result = assign_vehicle_to_member_v5(argv[2]);
+    else if (argc == 4 && !strcmp(argv[1], "assign-route-v4"))
+        result = assign_vehicle_to_route_v4(argv[2], argv[3]);
     else if (argc == 3 && !strcmp(argv[1], "bulk-update"))
         result = bulk_update_vehicles_v5(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "execute"))
@@ -114,6 +116,7 @@ int main(int argc, char **argv)
               "       VehicleOperations create-v4 '{\"vehicle_name\":\"Van\",\"vehicle_alias\":\"Van\"}'\n"
               "       VehicleOperations legacy-update ID VEHICLE_JSON\n"
               "       VehicleOperations search JSON | assign-member JSON\n"
+              "       VehicleOperations assign-route-v4 ROUTE_ID VEHICLE_ID\n"
               "       VehicleOperations bulk-update VEHICLES_JSON | execute ORDER_JSON\n"
               "       VehicleOperations execute-at query-key|bearer VEHICLE_ID LAT LNG\n"
               "       VehicleOperations bulk-activate|bulk-deactivate|bulk-delete|bulk-restore --ids ID [ID ...]\n"

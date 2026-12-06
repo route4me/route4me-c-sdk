@@ -259,6 +259,12 @@ Set `ROUTE4ME_API_KEY` in the environment. Archive and history reads print the f
 ./build/examples/OrderBearerOperations delete-field "$FIELD_UUID"
 ```
 
+### Assign a vehicle to an existing route
+
+With `ROUTE4ME_API_KEY` set, run `examples/VehicleOperations assign-route-v4 ROUTE_ID VEHICLE_ID`.
+The SDK updates `parameters.vehicle_id` and exposes the returned route object.
+[Published request](https://github.com/route4me/route4me-curl/blob/c96af7da7f3fbd11b71b84e172c10e32401d619c/UseCase/AssociateGpsToRoute/assign_vehicle_to_route.bat)
+
 ### Read a vehicle job with bearer authentication
 
 Set `ROUTE4ME_API_KEY` in the environment and pass the ID returned by the vehicle bulk operation. These commands report the HTTP status and print the original JSON response.

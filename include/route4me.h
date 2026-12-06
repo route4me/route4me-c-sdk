@@ -1523,6 +1523,11 @@ int execute_vehicle_order_at_v5(enum VehicleOrderAuthentication auth, const char
  */
 int assign_vehicle_to_member_v5(const char *json_body);
 
+/** Assign a vehicle to an existing V4 route. Both IDs must be nonempty.
+ * The response getters expose the full returned route object, including its
+ * parameters and addresses, following a successful HTTP 2xx response. */
+int assign_vehicle_to_route_v4(const char *route_id, const char *vehicle_id);
+
 /** Read the current status or the result of a V5 vehicle job by its nonempty ID.
  * The SDK encodes the ID as one path segment. Read results using the response getters.
  */

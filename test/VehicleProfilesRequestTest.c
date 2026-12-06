@@ -1,8 +1,10 @@
+#define _POSIX_C_SOURCE 200809L
 #include <curl/curl.h>
 #include <route4me.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define COLLECTION "https://wh.route4me.com/modules/api/v5.0/vehicle-profiles"
@@ -293,7 +295,45 @@ done:
     return result;
 }
 
-int main(void)
+int __real_main(int argc, char **argv);
+
+static void expect_route_assignment(const char *response, long status)
+{
+    expect("https://api.route4me.com/api.v4/route.php", "PUT", NULL, 0,
+           "{\"parameters\":{\"vehicle_id\":\"van\\\"7\"}}", response);
+    exact_url = "https://api.route4me.com/api.v4/route.php?route_id=r%2F7%20%26%3F&api_key=test%26demo";
+    response_code = status;
+}
+
+static int check_route_assignment(void)
+{
+    int result = 0;
+    const char *route = "r/7 &?", *vehicle = "van\"7";
+    const char response[] = "{ \"route_id\":\"r/7 &?\",\"parameters\":{\"vehicle_id\":\"van\\\"7\"},"
+                            "\"addresses\":[{\"sequence_no\":2},{\"sequence_no\":5}],\"future\":null }\n";
+    json_object *parameters = NULL, *field = NULL;
+    expect_route_assignment(response, 200);
+    CHECK(assign_vehicle_to_route_v4(route, vehicle) == 0 && matched() &&
+          json_object_object_get_ex(getJSONResponse(), "parameters", &parameters) &&
+          json_object_object_get_ex(parameters, "vehicle_id", &field) && !strcmp(json_object_get_string(field), vehicle));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "addresses", &field) && json_object_array_length(field) == 2 &&
+          json_object_object_get_ex(getJSONResponse(), "future", &field) && !field);
+    expect_route_assignment("[]", 200);
+    CHECK(assign_vehicle_to_route_v4(route, vehicle) == ERR_JSON && captured() && !getJSONResponse());
+    expect_route_assignment("{} trailing", 200);
+    CHECK(assign_vehicle_to_route_v4(route, vehicle) == ERR_JSON && captured() && !getJSONResponse());
+    expect_route_assignment(response, 303);
+    CHECK(assign_vehicle_to_route_v4(route, vehicle) == ERR_CURL_RESP && transfers == 1 && !mismatch && !getJSONResponse());
+    expect_route_assignment(response, 404);
+    CHECK(assign_vehicle_to_route_v4(route, vehicle) == ERR_CURL_RESP && transfers == 1 && !mismatch);
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(assign_vehicle_to_route_v4(NULL, vehicle) == ERR_PARAM && assign_vehicle_to_route_v4(route, "") == ERR_PARAM &&
+          assign_vehicle_to_route_v4("", vehicle) == ERR_PARAM && assign_vehicle_to_route_v4(route, NULL) == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
+int __wrap_main(void)
 {
     char key[] = "test&demo";
     const char *const plain[] = {"api_key=test%26demo"};
@@ -310,8 +350,13 @@ int main(void)
     struct Limit limit = { .offset = 3, .limit = 4 };
     char empty_key[] = "";
     long job_http_status = -1;
+    char *args[] = {"VehicleOperations", "assign-route-v4", "r/7 &?", "van\"7", NULL};
+    expect_route_assignment("{\"route_id\":\"r/7 &?\",\"parameters\":{\"vehicle_id\":\"van\\\"7\"}}", 200);
+    if (setenv("ROUTE4ME_API_KEY", key, 1) || __real_main(4, args) != EXIT_SUCCESS || transfers != 1 || mismatch)
+        return 1;
     init(empty_key, 0);
     expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(assign_vehicle_to_route_v4("r", "v") == ERR_PARAM && !transfers);
     CHECK(get_vehicle_capacity_profile_v5("id") == ERR_PARAM && !transfers);
     CHECK(list_vehicle_capacity_profiles_bearer_v5(NULL) == ERR_PARAM && !transfers);
     CHECK(get_vehicle_job_result_bearer_v5("job", &job_http_status) == ERR_PARAM && !job_http_status && !transfers);
@@ -322,6 +367,7 @@ int main(void)
     cleanUp();
     init(key, 0);
     CHECK(check_capacity_profiles() == 0);
+    CHECK(check_route_assignment() == 0);
     CHECK(check_vehicle_job_bearer() == 0);
 
     const char *const gps_query[] = {"api_key=test%26demo", "format=json", "vehicle_id=id%2F7%20%26%23"};
