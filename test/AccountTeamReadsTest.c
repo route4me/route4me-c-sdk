@@ -20,6 +20,7 @@ static struct curl_slist *headers, *owned;
 static curl_write_callback writer;
 static void *writer_data;
 static int bearer, mismatch, transfers, releases;
+static int session_accept, session_content_type;
 static long config_status = 200;
 
 static void expect(const char *endpoint, const char *verb, const char *payload, int require_bearer,
@@ -36,6 +37,7 @@ static void expect(const char *endpoint, const char *verb, const char *payload, 
     writer = NULL;
     writer_data = NULL;
     transfers = releases = mismatch = 0;
+    session_accept = session_content_type = 0;
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -83,7 +85,15 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         !method || !expected_method || strcmp(method, expected_method)) mismatch = 1;
     if (expected_body ? !body || strcmp(body, expected_body) : body != NULL) mismatch = 1;
     const char *header = bearer ? BEARER : (expected_body ? "Content-Type: application/json" : NULL);
-    if (header) {
+    if (session_accept) {
+        int accept = 0, type = 0;
+        for (const struct curl_slist *field = headers; field; field = field->next) {
+            if (!strcmp(field->data, "Accept: application/json")) ++accept;
+            else if (!strcmp(field->data, "Content-Type: application/json")) ++type;
+            else mismatch = 1;
+        }
+        if (accept != 1 || type != session_content_type) mismatch = 1;
+    } else if (header) {
         if (!headers || headers->next || !headers->data || strcmp(headers->data, header))
             mismatch = 1;
     } else if (headers) {
@@ -100,7 +110,7 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
 
 static int matched(void)
 {
-    return transfers == 1 && !mismatch && !headers && !owned && releases == (bearer || expected_body != NULL) &&
+    return transfers == 1 && !mismatch && !headers && !owned && releases == (bearer || expected_body != NULL || session_accept) &&
            getRawResponse() && !strcmp(getRawResponse(), reply);
 }
 
@@ -121,13 +131,82 @@ CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
     result = 1; goto done; \
 } } while (0)
 
+static void expect_session(const char *endpoint, long status, int node_headers, const char *response)
+{
+    expect(endpoint, "GET", NULL, 0, response);
+    session_accept = 1;
+    session_content_type = node_headers;
+    config_status = status;
+}
+
+static int check_session_validation(void)
+{
+    int result = 0;
+    const int64_t member = INT64_C(4294967301);
+    const char session[] = "offline /+&";
+    const char node[] = "https://api.route4me.com/datafeed/session/validate_session.php?"
+                        "session_guid=offline%20%2F%2B%26&member_id=4294967301&frmt=json&" KEY_PARAM;
+    const char dotnet[] = "https://api.route4me.com/datafeed/session/validate_session.php?"
+                          KEY_PARAM "&session_guid=offline+%2F%2B%26&member_id=4294967301&format=json";
+    json_object *field = NULL;
+
+    expect_session(node, 200, 1, "{\"authenticated\":true,\"member_id\":4294967301,\"unknown\":7}");
+    CHECK(validate_session_json(SESSION_VALIDATION_AUTHENTICATED_MEMBER, session, member) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "member_id", &field) && json_object_get_int64(field) == member);
+    CHECK(json_object_object_get_ex(getJSONResponse(), "unknown", &field) && json_object_get_int(field) == 7);
+    expect_session(node, 200, 1, "{\"authenticated\":true,\"member_id\":1.5}");
+    CHECK(validate_session_json(SESSION_VALIDATION_AUTHENTICATED_MEMBER, session, member) == 0 && matched() &&
+          json_object_object_get_ex(getJSONResponse(), "member_id", &field) && json_object_get_double(field) == 1.5);
+    expect_session(node, 200, 1, "{\"authenticated\":false,\"member_id\":0}");
+    CHECK(validate_session_json(SESSION_VALIDATION_AUTHENTICATED_MEMBER, session, member) == ERR_API && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "authenticated", &field) && !json_object_get_boolean(field));
+    const char *invalid[] = {"true", "{}", "{\"authenticated\":true,\"member_id\":\"7\"}",
+                             "{\"authenticated\":0,\"member_id\":7}", "{} trailing"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        expect_session(node, 200, 1, invalid[i]);
+        CHECK(validate_session_json(SESSION_VALIDATION_AUTHENTICATED_MEMBER, session, member) == ERR_JSON &&
+              matched() && !getJSONResponse());
+    }
+    expect_session(dotnet, 201, 0, "{\"status\":false,\"member_id\":42,\"extra\":[1]}");
+    CHECK(validate_session_json(SESSION_VALIDATION_MEMBER_RESPONSE, session, member) == 0 && matched());
+    CHECK(json_object_object_get_ex(getJSONResponse(), "status", &field) && !json_object_get_boolean(field));
+    CHECK(json_object_object_get_ex(getJSONResponse(), "extra", &field) && json_object_array_length(field) == 1);
+    expect_session(dotnet, 200, 0, "{\"status\":null,\"member_id\":null}");
+    CHECK(validate_session_json(SESSION_VALIDATION_MEMBER_RESPONSE, session, member) == 0 && matched());
+    expect_session(dotnet, 200, 0, "null");
+    CHECK(validate_session_json(SESSION_VALIDATION_MEMBER_RESPONSE, session, member) == 0 && matched() && !getJSONResponse());
+    expect_session(dotnet, 200, 0, "[]");
+    CHECK(validate_session_json(SESSION_VALIDATION_MEMBER_RESPONSE, session, member) == ERR_JSON && matched() && !getJSONResponse());
+    expect_session(dotnet, 200, 0, "{\"status\":{},\"member_id\":42}");
+    CHECK(validate_session_json(SESSION_VALIDATION_MEMBER_RESPONSE, session, member) == ERR_JSON && matched() && !getJSONResponse());
+    expect_session(dotnet, 403, 0, "{}");
+    CHECK(validate_session_json(SESSION_VALIDATION_MEMBER_RESPONSE, session, member) == ERR_CURL_RESP &&
+          transfers == 1 && !mismatch && !headers && !owned && !getJSONResponse());
+    expect_session(node, 200, 1, "{\"authenticated\":true,\"member_id\":7}");
+    CHECK(validate_session_json(SESSION_VALIDATION_AUTHENTICATED_MEMBER, session, member) == 0 && matched() && !getErrorCode());
+    expect(NULL, NULL, NULL, 0, NULL);
+    CHECK(validate_session_json(SESSION_VALIDATION_MEMBER_RESPONSE, NULL, member) == ERR_PARAM &&
+          validate_session_json(SESSION_VALIDATION_AUTHENTICATED_MEMBER, "", member) == ERR_PARAM &&
+          validate_session_json(SESSION_VALIDATION_MEMBER_RESPONSE, session, 0) == ERR_PARAM &&
+          validate_session_json((enum SessionValidationProfile)-1, session, member) == ERR_PARAM && !transfers);
+done:
+    config_status = 200;
+    return result;
+}
+
 int main(void)
 {
     char key[] = "offline+key/";
     char bad_key[] = "demo\r\ninvalid";
     json_object *value = NULL;
     int result = 0;
+    char empty_key[] = "";
+    init(empty_key, 0);
+    expect(NULL, NULL, NULL, 0, NULL);
+    CHECK(validate_session_json(SESSION_VALIDATION_MEMBER_RESPONSE, "offline", 7) == ERR_PARAM && !transfers);
+    cleanUp();
     init(key, 0);
+    CHECK(check_session_validation() == 0);
 
     const char settings[] = "{ \"result\":\"OK\", \"data\":[{"
                             "\"member_id\":27,\"config_key\":\"fixture_setting\",\"config_value\":\"\","

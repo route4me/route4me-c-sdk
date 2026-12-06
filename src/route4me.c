@@ -3299,11 +3299,11 @@ int authenticate_user(const struct Member *pMember)
     return result;
 }
 
-static bool append_urlencoded_field_length(struct byte_buffer *body, const char *name, const char *value, int length)
+static char *escape_form_value(const char *value, int length)
 {
     char *escaped = curl_easy_escape(curl, value, length);
     if (!escaped)
-        return false;
+        return NULL;
     /* Form encoders represent spaces with '+' and literal plus signs with "%2B". */
     char *dst = escaped;
     for (const char *src = escaped; *src; ++src) {
@@ -3315,6 +3315,14 @@ static bool append_urlencoded_field_length(struct byte_buffer *body, const char 
         }
     }
     *dst = '\0';
+    return escaped;
+}
+
+static bool append_urlencoded_field_length(struct byte_buffer *body, const char *name, const char *value, int length)
+{
+    char *escaped = escape_form_value(value, length);
+    if (!escaped)
+        return false;
     bool added = (!body->size || append_text(body, "&")) && append_text(body, name) &&
                  append_text(body, "=") && append_text(body, escaped);
     curl_free(escaped);
@@ -3563,6 +3571,59 @@ int validate_session(const char *session_id, const char *member_id, const char *
     json_object_object_add(props, "member_id", json_object_new_string(member_id));
     json_object_object_add(props, "format", json_object_new_string(format));
     return request(REQ_GET, VALIDATE_SESSION, props, NULL, NULL);
+}
+
+int validate_session_json(enum SessionValidationProfile profile, const char *session_id, int64_t member_id)
+{
+    if ((profile != SESSION_VALIDATION_MEMBER_RESPONSE && profile != SESSION_VALIDATION_AUTHENTICATED_MEMBER) ||
+        !*m_key || str_empty(session_id) || member_id <= 0)
+        return ERR_PARAM;
+    const bool member_response = profile == SESSION_VALIDATION_MEMBER_RESPONSE;
+    const char *endpoint = "https://api.route4me.com/datafeed/session/validate_session.php";
+    char *key = member_response ? escape_form_value(m_key, 0) : curl_easy_escape(curl, m_key, 0);
+    char *session = member_response ? escape_form_value(session_id, 0) : curl_easy_escape(curl, session_id, 0);
+    char *url = NULL;
+    if (key && session) {
+        if (member_response)
+            url = curl_maprintf("%s?api_key=%s&session_guid=%s&member_id=%" PRId64 "&format=json",
+                                endpoint, key, session, member_id);
+        else
+            url = curl_maprintf("%s?session_guid=%s&member_id=%" PRId64 "&frmt=json&api_key=%s",
+                                endpoint, session, member_id, key);
+    }
+    curl_free(key);
+    curl_free(session);
+    int result = request_json_url_with_headers(REQ_GET, url, NULL, STRICT_2XX_JSON, !member_response, true);
+    curl_free(url);
+    if (result)
+        return result;
+
+    json_object *reply = getJSONResponse(), *status = NULL, *member = NULL;
+    if (!reply && member_response)
+        return 0;
+    if (json_object_is_type(reply, json_type_object)) {
+        json_object_object_get_ex(reply, "member_id", &member);
+        if (member_response) {
+            json_object_object_get_ex(reply, "status", &status);
+            if ((!status || json_object_is_type(status, json_type_boolean)) &&
+                (!member || (json_object_is_type(member, json_type_int) && json_object_get_uint64(member) <= INT64_MAX)))
+                return 0;
+        } else if (json_object_object_get_ex(reply, "authenticated", &status) &&
+                   json_object_is_type(status, json_type_boolean) &&
+                   (json_object_is_type(member, json_type_int) ||
+                    (json_object_is_type(member, json_type_double) && isfinite(json_object_get_double(member))))) {
+            if (json_object_get_boolean(status))
+                return 0;
+            const char message[] = "Session is not authenticated";
+            setCurrentResponse(ERR_API, message, sizeof(message) - 1);
+            return ERR_API;
+        }
+    }
+    const char message[] = "Unexpected session validation response";
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
 }
 
 int get_subusers(void)
