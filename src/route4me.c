@@ -5157,8 +5157,8 @@ int get_oa_vendors(void)
 
 #define OA_DIRECTORY_URL "https://oa.route4me.com/api/v1/user/"
 
-static int read_oa_directory(enum OaDirectoryGroup group, const char *suffix, const char *id,
-                             const uint32_t *limit)
+static int oa_directory_request(enum ReqType method, enum OaDirectoryGroup group, const char *suffix,
+                                const char *id, const uint32_t *limit, const char *body)
 {
     static const char *const groups[] = {"admins", "affiliates", "participants", "vendors"};
     if (!*m_key || (unsigned)group >= sizeof(groups) / sizeof(groups[0]))
@@ -5176,14 +5176,15 @@ static int read_oa_directory(enum OaDirectoryGroup group, const char *suffix, co
             return ERR_CURL;
         }
     }
-    int result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    int result = request_json_url(method, url, body, STRICT_2XX_JSON, true);
     curl_free(url);
     if (result)
         return result;
     json_object *data = NULL;
+    bool list = method == REQ_GET && !id;
     if (json_object_is_type(current_response.m_json_resp, json_type_object) &&
         json_object_object_get_ex(current_response.m_json_resp, "data", &data) &&
-        (id ? json_object_is_type(data, json_type_object) : json_array_contains_only(data, json_type_object)))
+        (list ? json_array_contains_only(data, json_type_object) : json_object_is_type(data, json_type_object)))
         return 0;
     json_object_put(current_response.m_json_resp);
     current_response.m_json_resp = NULL;
@@ -5199,14 +5200,43 @@ int list_oa_directory_users(enum OaDirectoryGroup group, enum OaDirectoryView vi
         ((group == OA_DIRECTORY_PARTICIPANTS) != (view == OA_DIRECTORY_PLAIN || view == OA_DIRECTORY_INACTIVE)) ||
         (limit && (group != OA_DIRECTORY_AFFILIATES || view != OA_DIRECTORY_ALL)))
         return ERR_PARAM;
-    return read_oa_directory(group, views[view], NULL, limit);
+    return oa_directory_request(REQ_GET, group, views[view], NULL, limit, NULL);
+}
+
+static bool valid_oa_user_id(const char *id)
+{
+    return valid_path_id(id) && id[strspn(id, " \t\r\n\v\f")];
 }
 
 int get_oa_directory_user(enum OaDirectoryGroup group, const char *user_id)
 {
-    if (!valid_path_id(user_id) || !user_id[strspn(user_id, " \t\r\n\v\f")])
+    if (!valid_oa_user_id(user_id))
         return ERR_PARAM;
-    return read_oa_directory(group, "/", user_id, NULL);
+    return oa_directory_request(REQ_GET, group, "/", user_id, NULL, NULL);
+}
+
+int create_oa_directory_user(enum OaDirectoryGroup group, const char *json_body)
+{
+    if (group == OA_DIRECTORY_AFFILIATES)
+        return ERR_PARAM;
+    int result = validate_object_body(json_body, NULL);
+    return result ? result : oa_directory_request(REQ_POST, group, "", NULL, NULL, json_body);
+}
+
+int update_oa_directory_user(enum OaDirectoryGroup group, const char *user_id, const char *json_body)
+{
+    if (!valid_oa_user_id(user_id))
+        return ERR_PARAM;
+    int result = validate_object_body(json_body, NULL);
+    return result ? result : oa_directory_request(REQ_PUT, group, "/", user_id, NULL, json_body);
+}
+
+int set_oa_directory_user_active(enum OaDirectoryGroup group, const char *user_id, int active)
+{
+    if (!valid_oa_user_id(user_id) || (active != 0 && active != 1))
+        return ERR_PARAM;
+    return oa_directory_request(REQ_PATCH, group, "/", user_id, NULL,
+                                active ? "{\"is_active\":true}" : "{\"is_active\":false}");
 }
 
 int get_oa_algorithms(void)

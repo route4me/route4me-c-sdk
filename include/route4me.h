@@ -1618,6 +1618,17 @@ int list_oa_directory_users(enum OaDirectoryGroup group, enum OaDirectoryView vi
  * group. The response getters expose the full envelope and its data object. */
 int get_oa_directory_user(enum OaDirectoryGroup group, const char *user_id);
 
+/** Create an OA admin, participant, or vendor from the supplied JSON object. */
+int create_oa_directory_user(enum OaDirectoryGroup group, const char *json_body);
+
+/** Update a directory user by ID, sending the supplied JSON object verbatim.
+ * Both create and update return the service's full envelope through the response getters. */
+int update_oa_directory_user(enum OaDirectoryGroup group, const char *user_id, const char *json_body);
+
+/** Request an active (1) or inactive (0) account. The response getters expose
+ * the returned user object inside data; the service may omit the activity flag. */
+int set_oa_directory_user_active(enum OaDirectoryGroup group, const char *user_id, int active);
+
 /** Read the OA system algorithm catalog. The JSON response contains a data array. */
 int get_oa_algorithms(void);
 

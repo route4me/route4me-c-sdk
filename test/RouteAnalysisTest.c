@@ -271,6 +271,64 @@ done:
     return result;
 }
 
+static void expect_directory_write(const char *endpoint, const char *verb, const char *payload,
+                                   const char *response, long code)
+{
+    expect(endpoint, KEY, JSON_ACCEPT, response, strlen(response), code);
+    expected_method = verb;
+    expected_body = payload;
+}
+
+static int check_directory_writes(void)
+{
+    const struct { enum OaDirectoryGroup group; const char *collection; const char *member; } users[] = {
+        {OA_DIRECTORY_ADMINS, DIRECTORY "admins", DIRECTORY "admins/id%2F1%20%26%3F"},
+        {OA_DIRECTORY_AFFILIATES, DIRECTORY "affiliates", DIRECTORY "affiliates/id%2F1%20%26%3F"},
+        {OA_DIRECTORY_PARTICIPANTS, DIRECTORY "participants", DIRECTORY "participants/id%2F1%20%26%3F"},
+        {OA_DIRECTORY_VENDORS, DIRECTORY "vendors", DIRECTORY "vendors/id%2F1%20%26%3F"}
+    };
+    const char user[] = "id/1 &?";
+    const char body[] = "{ \"company_name\" : \"A & B\", \"extra\" : null, \"vendor_id\" : 4294967331 }\n";
+    const char envelope[] = "{ \"data\": {\"user_id\":\"example\",\"locale\":null},\"extra\":true }\n";
+    json_object *data = NULL, *field = NULL;
+    int result = 0;
+    for (size_t i = 0; i < sizeof(users) / sizeof(users[0]); ++i) {
+        if (users[i].group != OA_DIRECTORY_AFFILIATES) {
+            expect_directory_write(users[i].collection, "POST", body, envelope, 201);
+            CHECK(create_oa_directory_user(users[i].group, body) == 0 && matched() && !strcmp(getRawResponse(), envelope));
+        }
+        expect_directory_write(users[i].member, "PUT", body, envelope, 200);
+        CHECK(update_oa_directory_user(users[i].group, user, body) == 0 && matched());
+        for (int active = 0; active <= 1; ++active) {
+            expect_directory_write(users[i].member, "PATCH", active ? "{\"is_active\":true}" : "{\"is_active\":false}",
+                                   envelope, 200);
+            CHECK(set_oa_directory_user_active(users[i].group, user, active) == 0 && matched() && !strcmp(getRawResponse(), envelope));
+            CHECK(json_object_object_get_ex(getJSONResponse(), "data", &data) &&
+                  json_object_object_get_ex(data, "locale", &field) && !field &&
+                  json_object_object_get_ex(getJSONResponse(), "extra", &field));
+        }
+    }
+    expect_directory_write(users[0].collection, "POST", body, "{\"data\":[]}", 200);
+    CHECK(create_oa_directory_user(OA_DIRECTORY_ADMINS, body) == ERR_JSON && matched() && !getJSONResponse());
+    expect_directory_write(users[2].member, "PUT", body, "{} trailing", 200);
+    CHECK(update_oa_directory_user(OA_DIRECTORY_PARTICIPANTS, user, body) == ERR_JSON && matched() && !getJSONResponse());
+    expect_directory_write(users[1].member, "PATCH", "{\"is_active\":false}", envelope, 403);
+    CHECK(set_oa_directory_user_active(OA_DIRECTORY_AFFILIATES, user, 0) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect_directory_write(users[1].member, "PATCH", "{\"is_active\":false}", envelope, 200);
+    CHECK(set_oa_directory_user_active(OA_DIRECTORY_AFFILIATES, user, 0) == 0 && matched() && !getErrorCode());
+    expect(NULL, NULL, NULL, NULL, 0, 0);
+    CHECK(create_oa_directory_user(OA_DIRECTORY_AFFILIATES, body) == ERR_PARAM);
+    CHECK(create_oa_directory_user(OA_DIRECTORY_VENDORS, "[]") == ERR_PARAM);
+    CHECK(create_oa_directory_user((enum OaDirectoryGroup)-1, body) == ERR_PARAM);
+    CHECK(update_oa_directory_user(OA_DIRECTORY_AFFILIATES, NULL, body) == ERR_PARAM);
+    CHECK(update_oa_directory_user(OA_DIRECTORY_ADMINS, user, "{} x") == ERR_PARAM);
+    CHECK(update_oa_directory_user(OA_DIRECTORY_VENDORS, "..", body) == ERR_PARAM);
+    CHECK(set_oa_directory_user_active(OA_DIRECTORY_PARTICIPANTS, user, -1) == ERR_PARAM);
+    CHECK(set_oa_directory_user_active(OA_DIRECTORY_VENDORS, "", 0) == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 static int check_report_settings(void)
 {
     int result = 0;
@@ -617,6 +675,9 @@ int main(void)
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL, 0, 0);
     CHECK(get_oa_grouped_statistics(OA_STATS_ROUTES, 0, 1) == ERR_PARAM && !transfers);
+    CHECK(create_oa_directory_user(OA_DIRECTORY_ADMINS, "{}") == ERR_PARAM &&
+          update_oa_directory_user(OA_DIRECTORY_VENDORS, "id", "{}") == ERR_PARAM &&
+          set_oa_directory_user_active(OA_DIRECTORY_VENDORS, "id", 0) == ERR_PARAM && !transfers);
     CHECK(list_oa_directory_users(OA_DIRECTORY_ADMINS, OA_DIRECTORY_ALL, NULL) == ERR_PARAM &&
           get_oa_directory_user(OA_DIRECTORY_VENDORS, "sample") == ERR_PARAM && !transfers);
     CHECK(list_oa_vehicle_info(2) == ERR_PARAM && !transfers);
@@ -633,6 +694,7 @@ int main(void)
     init(key, 0);
     CHECK(check_route_data_proxy() == 0);
     CHECK(check_directory_reads() == 0);
+    CHECK(check_directory_writes() == 0);
     CHECK(check_grouped_statistics() == 0);
     CHECK(check_oa_vehicle_info() == 0);
     CHECK(check_report_settings() == 0);

@@ -19,11 +19,17 @@ int main(int argc, char **argv)
     static const char *const views[] = {"all", "active", "plain", "inactive"};
     int list = (argc == 4 || argc == 5) && !strcmp(argv[1], "list");
     int get = argc == 4 && !strcmp(argv[1], "get");
-    if (!list && !get) {
+    int create = argc == 4 && !strcmp(argv[1], "create");
+    int update = argc == 5 && !strcmp(argv[1], "update");
+    int set_active = argc == 5 && !strcmp(argv[1], "set-active");
+    if (!list && !get && !create && !update && !set_active) {
         fputs("Usage: OaDirectory list admins|affiliates|vendors all|active\n"
               "       OaDirectory list affiliates all [LIMIT]\n"
               "       OaDirectory list participants plain|inactive\n"
-              "       OaDirectory get admins|affiliates|participants|vendors USER_ID\n", stderr);
+              "       OaDirectory get admins|affiliates|participants|vendors USER_ID\n"
+              "       OaDirectory create admins|participants|vendors PAYLOAD_FILE\n"
+              "       OaDirectory update GROUP USER_ID PAYLOAD_FILE\n"
+              "       OaDirectory set-active GROUP USER_ID 0|1\n", stderr);
         return EXIT_FAILURE;
     }
     int group = choice(argv[2], groups, sizeof(groups) / sizeof(groups[0]));
@@ -33,7 +39,7 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     uint32_t limit = 0;
-    if (argc == 5) {
+    if (list && argc == 5) {
         errno = 0;
         char *end;
         uintmax_t value = strtoumax(argv[4], &end, 10);
@@ -48,10 +54,29 @@ int main(int argc, char **argv)
         fputs("Set ROUTE4ME_API_KEY to a nonempty key shorter than 100 bytes.\n", stderr);
         return EXIT_FAILURE;
     }
+    if (set_active && strcmp(argv[4], "0") && strcmp(argv[4], "1")) {
+        fputs("Supply 0 for inactive or 1 for active.\n", stderr);
+        return EXIT_FAILURE;
+    }
+    char *payload = NULL;
+    if ((create || update) && deserialize(argv[argc - 1], &payload) != 0) {
+        fputs("Could not read the JSON payload file.\n", stderr);
+        return EXIT_FAILURE;
+    }
     init(key, 0);
-    int result = list ? list_oa_directory_users((enum OaDirectoryGroup)group, (enum OaDirectoryView)view,
-                                                 argc == 5 ? &limit : NULL) :
-                        get_oa_directory_user((enum OaDirectoryGroup)group, argv[3]);
+    int result;
+    if (list)
+        result = list_oa_directory_users((enum OaDirectoryGroup)group, (enum OaDirectoryView)view,
+                                         argc == 5 ? &limit : NULL);
+    else if (get)
+        result = get_oa_directory_user((enum OaDirectoryGroup)group, argv[3]);
+    else if (create)
+        result = create_oa_directory_user((enum OaDirectoryGroup)group, payload);
+    else if (update)
+        result = update_oa_directory_user((enum OaDirectoryGroup)group, argv[3], payload);
+    else
+        result = set_oa_directory_user_active((enum OaDirectoryGroup)group, argv[3], argv[4][0] == '1');
+    free(payload);
     if (result) {
         fprintf(stderr, "Directory request failed (SDK error %d).\n", result);
     } else {
