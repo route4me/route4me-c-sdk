@@ -421,6 +421,31 @@ int get_address(const char* route_id, const char* destination_id);
  */
 int get_route_destination_address(const char *route_id, int64_t destination_id);
 
+/** Read or update V5 route destination columns using bearer authentication.
+ * The GET takes a nonempty configurator key. The PUT sends a caller-owned
+ * JSON object. Its order array lists column IDs in the desired order.
+ * The response getters retain each full JSON object. */
+int get_route_destination_columns_v5(const char *columns_configurator_key);
+int update_route_destination_columns_v5(const char *json_body);
+
+/** Read available V5 destination fields, a destination by its string ID, or a
+ * destination by label code. The ID is one path segment. The label code is a
+ * nonempty query value. */
+int get_route_destination_fields_v5(void);
+int get_route_destination_v5(const char *id);
+int get_route_destination_by_label_v5(const char *label_code);
+
+/** Read destinations for an order or list them using a JSON request object.
+ * The list sends all supplied filters, ordering, pagination and field choices
+ * verbatim. The replies can contain an items array. */
+int get_route_destinations_by_order_v5(const char *order_uuid);
+int list_route_destinations_v5(const char *json_body);
+
+/** Request a sequence using a JSON object with a nonempty coordinates array.
+ * Each coordinate supplies numeric lat and lng. The reply can contain an
+ * optimized_sequence array of integer indexes. */
+int get_route_destination_sequence_v5(const char *json_body);
+
 /** Update a destination using the V4 address endpoint and a nonempty JSON
  * body containing the address attributes to change. Input remains caller-owned.
  */
