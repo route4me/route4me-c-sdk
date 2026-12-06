@@ -185,6 +185,18 @@ Set `ROUTE4ME_API_KEY` in the environment and pass the ID returned by the vehicl
 ./build/examples/VehicleReads result-bearer "$JOB_ID"
 ```
 
+### Create, update and delete V4 orders
+
+Build the examples with `ROUTE4ME_BUILD_EXAMPLES=ON` and set `ROUTE4ME_API_KEY` in your environment. Each command reads a JSON object from the named file. Create an order with its address fields, then use the printed numeric order ID for later changes. Update accepts an `order_id` plus the fields to change. Delete accepts one or more existing IDs in an `order_ids` array.
+
+```sh
+./build/examples/OrderWritesV4 create order.json
+./build/examples/OrderWritesV4 update updated-order.json
+./build/examples/OrderWritesV4 delete order-ids.json
+```
+
+A create file can contain `{"address_1":"10 Example Street","address_alias":"Receiving"}`. An update file can contain `{"order_id":123,"address_alias":"Receiving"}`. A deletion file for that order contains `{"order_ids":[123]}`. Use the ID from your own order.
+
 ### V4 avoidance zones
 
 With `ROUTE4ME_BUILD_EXAMPLES=ON` and `ROUTE4ME_API_KEY` set in your environment, run an operation from the repository root. Creation prints the zone object, including its assigned `territory_id`. Use that value for `ZONE_ID` when updating or deleting the zone. Edit the payload file to change the name, color or geometry.

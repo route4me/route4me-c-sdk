@@ -268,6 +268,9 @@ TARGET_LINK_LIBRARIES(ListAvoidanceZones route4me)
 ADD_EXECUTABLE(GetOrder GetOrder.c)
 TARGET_LINK_LIBRARIES(GetOrder route4me)
 
+ADD_EXECUTABLE(OrderWritesV4 OrderWritesV4.c)
+TARGET_LINK_LIBRARIES(OrderWritesV4 route4me)
+
 ADD_EXECUTABLE(OrderCustomFields OrderCustomFields.c)
 TARGET_LINK_LIBRARIES(OrderCustomFields route4me)
 
