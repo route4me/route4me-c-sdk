@@ -201,7 +201,7 @@ enum response_format { LEGACY_JSON, LEGACY_CONTAINER_JSON, STRICT_JSON, STRICT_2
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD,
-                       PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, STOP_STATUS_RESPONSE, GO_MARK_VISIT_RESPONSE,
+                       PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, V5_STATUS_RESPONSE, GO_MARK_VISIT_RESPONSE,
                        BULK_ROUTE_MOVE_RESPONSE, ROUTE_DESTINATION_REMOVAL_RESPONSE, ORDER_ROUTE_RESPONSE };
 
 static void set_mark_visit_http_error(const char *body, size_t size);
@@ -276,9 +276,9 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     bool empty_ack = (format == BARCODE_RESPONSE && method == REQ_POST) || format == STRICT_2XX_JSON_OR_EMPTY;
     bool go_mark_visit = format == GO_MARK_VISIT_RESPONSE;
     bool require_http_200 = format == STRICT_200_JSON || go_mark_visit;
-    bool keep_error_body = format == STOP_STATUS_RESPONSE || format == ROUTE_RENAME_RESPONSE ||
+    bool keep_error_body = format == V5_STATUS_RESPONSE || format == ROUTE_RENAME_RESPONSE ||
                            format == ROUTE_DESTINATION_REMOVAL_RESPONSE || go_mark_visit;
-    if (format == STRICT_2XX_JSON_OR_EMPTY || require_http_200 || format == STOP_STATUS_RESPONSE)
+    if (format == STRICT_2XX_JSON_OR_EMPTY || require_http_200 || format == V5_STATUS_RESPONSE)
         format = STRICT_2XX_JSON;
     curl_easy_reset(curl);
     if (headers && curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers) != CURLE_OK)
@@ -1308,6 +1308,18 @@ int update_route_stop_status_v5(const char *json_body)
     return result;
 }
 
+static bool valid_v5_status_response(json_object *reply)
+{
+    json_object *status = NULL, *code = NULL, *success = NULL;
+    return json_object_is_type(reply, json_type_object) &&
+           (!json_object_object_get_ex(reply, "status", &status) || json_object_is_type(status, json_type_boolean)) &&
+           (!json_object_object_get_ex(reply, "status_code", &code) || !code ||
+            (json_object_is_type(code, json_type_int) && json_object_get_int64(code) >= INT32_MIN &&
+             json_object_get_uint64(code) <= INT32_MAX)) &&
+           (!json_object_object_get_ex(reply, "is_success_status_code", &success) ||
+            json_object_is_type(success, json_type_boolean));
+}
+
 int update_route_stop_status_bearer_v5(const char *json_body, long *http_status)
 {
     if (http_status)
@@ -1328,19 +1340,13 @@ int update_route_stop_status_bearer_v5(const char *json_body, long *http_status)
     if (!valid)
         return ERR_PARAM;
 
-    result = bearer_request_format(REQ_POST, ROUTE_STOP_STATUS_URL, json_body, true, STOP_STATUS_RESPONSE);
+    result = bearer_request_format(REQ_POST, ROUTE_STOP_STATUS_URL, json_body, true, V5_STATUS_RESPONSE);
     if (http_status && (result == 0 || result == ERR_CURL_RESP || result == ERR_JSON))
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, http_status);
     if (result)
         return result;
     json_object *reply = getJSONResponse();
-    json_object *status = NULL, *code = NULL, *success = NULL;
-    if (json_object_is_type(reply, json_type_object) &&
-        (!json_object_object_get_ex(reply, "status", &status) || json_object_is_type(status, json_type_boolean)) &&
-        (!json_object_object_get_ex(reply, "status_code", &code) || !code ||
-         (json_object_is_type(code, json_type_int) && json_object_get_int64(code) >= INT32_MIN &&
-          json_object_get_uint64(code) <= INT32_MAX)) &&
-        (!json_object_object_get_ex(reply, "is_success_status_code", &success) || json_object_is_type(success, json_type_boolean)))
+    if (valid_v5_status_response(reply))
         return 0;
     json_object_put(reply);
     current_response.m_json_resp = NULL;
@@ -4546,6 +4552,41 @@ int get_vehicle_job_result(const char *job_id)
     return request_with_api_key(REQ_GET, VEHICLES_V5_URL "/job-tracker/result/", job_id, "?", NULL);
 }
 
+static int vehicle_job_bearer(const char *prefix, const char *job_id, long *http_status)
+{
+    if (http_status)
+        *http_status = 0;
+    if (!valid_path_id(job_id))
+        return ERR_PARAM;
+    char *id = curl_easy_escape(curl, job_id, 0);
+    char *url = id ? curl_maprintf("%s%s", prefix, id) : NULL;
+    curl_free(id);
+    if (!url)
+        return ERR_CURL;
+    int result = bearer_request_format(REQ_GET, url, NULL, true, V5_STATUS_RESPONSE);
+    curl_free(url);
+    if (http_status && (result == 0 || result == ERR_CURL_RESP || result == ERR_JSON))
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, http_status);
+    json_object *reply = getJSONResponse();
+    if (result || !reply || valid_v5_status_response(reply))
+        return result;
+    json_object_put(reply);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected a vehicle job status response object or null";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
+int get_vehicle_job_status_bearer_v5(const char *job_id, long *http_status)
+{
+    return vehicle_job_bearer(VEHICLES_V5_URL "/job-tracker/status/", job_id, http_status);
+}
+
+int get_vehicle_job_result_bearer_v5(const char *job_id, long *http_status)
+{
+    return vehicle_job_bearer(VEHICLES_V5_URL "/job-tracker/result/", job_id, http_status);
+}
+
 static bool append_indexed_query_value(struct byte_buffer *url, const char *name, size_t index,
                                        const char *value, int length)
 {
@@ -5092,6 +5133,32 @@ int create_oa_report_settings(const char *json_body)
 }
 
 #define OA_DEPOTS_URL "https://oa.route4me.com/api/v1/depot/"
+
+int list_oa_vehicle_info(int64_t limit)
+{
+    if (!*m_key || limit <= 0)
+        return ERR_PARAM;
+    char *url = url_with_api_key("https://oa.route4me.com/api/v1/vehicles_info/all", NULL, "?");
+    if (!url)
+        return ERR_CURL;
+    char count[32];
+    snprintf(count, sizeof(count), "%" PRId64, limit);
+    int result = ERR_CURL;
+    if (append_query_filter(&url, "limit", count))
+        result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, true);
+    curl_free(url);
+    if (result)
+        return result;
+    json_object *rows = NULL;
+    if (json_object_object_get_ex(getJSONResponse(), "data", &rows) &&
+        json_array_contains_only(rows, json_type_object))
+        return 0;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected a vehicle information page with a data array of records";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
 
 int list_oa_depots(const char *algo_id, int64_t member_id)
 {

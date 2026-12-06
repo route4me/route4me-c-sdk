@@ -1460,6 +1460,14 @@ int assign_vehicle_to_member_v5(const char *json_body);
 int get_vehicle_job_status(const char *job_id);
 int get_vehicle_job_result(const char *job_id);
 
+/** Read a V5 vehicle job with the configured API key as a bearer token.
+ * The optional http_status receives the actual HTTP code or zero before a
+ * response. HTTP 2xx accepts a complete status response object or JSON null.
+ * The response getters retain the service's fields, including false status.
+ * Use the HTTP code to distinguish successful transport from the job's data. */
+int get_vehicle_job_status_bearer_v5(const char *job_id, long *http_status);
+int get_vehicle_job_result_bearer_v5(const char *job_id, long *http_status);
+
 /** Get the latest V5 locations for a borrowed, nonempty array of nonempty string
  * vehicle IDs. The indexed query preserves order and duplicates. The response
  * getters expose the service's object with its data array of vehicle locations.
@@ -1622,6 +1630,11 @@ int create_oa_report_settings(const char *json_body);
 /** List detected OA depots for a nonempty algorithm ID and a positive member
  * ID. The JSON response contains a data array. */
 int list_oa_depots(const char *algo_id, int64_t member_id);
+
+/** List up to limit telematics vehicle records from Optimization Analytics.
+ * Use a positive limit. The response getters retain the complete JSON page,
+ * including metadata and the ordered data array. */
+int list_oa_vehicle_info(int64_t limit);
 
 /** Read one detected OA depot. Its ID is encoded as a single path segment
  * and must be nonempty and different from "." and "..". The JSON response

@@ -327,6 +327,36 @@ done:
     return result;
 }
 
+static int check_oa_vehicle_info(void)
+{
+    const char endpoint[] = "https://oa.route4me.com/api/v1/vehicles_info/all";
+    const char query[] = KEY "&limit=4294967300";
+    const char page[] = "{\"metadata\":{\"total\":4294967301},\"data\":[{\"vehicle_id\":\"v2\",\"external_id\":\"0001\"},"
+                        "{\"vehicle_id\":\"v1\",\"last_moved_at\":null}],\"more\":true}";
+    const char empty[] = "{\"metadata\":{\"total\":0},\"data\":[]}";
+    int result = 0;
+    expect(endpoint, query, JSON_ACCEPT, page, sizeof(page) - 1, 200);
+    CHECK(list_oa_vehicle_info(INT64_C(4294967300)) == 0 && matched() && !strcmp(getRawResponse(), page));
+    json_object *obj = getJSONResponse(), *rows = NULL, *meta = NULL;
+    CHECK(json_object_object_get_ex(obj, "metadata", &meta) &&
+          json_object_get_int64(json_object_object_get(meta, "total")) == INT64_C(4294967301));
+    CHECK(json_object_object_get_ex(obj, "data", &rows) && json_object_array_length(rows) == 2 &&
+          !strcmp(json_object_get_string(json_object_object_get(json_object_array_get_idx(rows, 0), "external_id")), "0001"));
+    const char *invalid[] = {"[]", "{}", "{\"data\":[null]}", "{\"data\":{}}", "{\"data\":[]} extra"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        expect(endpoint, query, JSON_ACCEPT, invalid[i], strlen(invalid[i]), 200);
+        CHECK(list_oa_vehicle_info(INT64_C(4294967300)) == ERR_JSON && matched() && !getJSONResponse());
+    }
+    expect(endpoint, query, JSON_ACCEPT, page, sizeof(page) - 1, 403);
+    CHECK(list_oa_vehicle_info(INT64_C(4294967300)) == ERR_CURL_RESP && matched() && !getJSONResponse());
+    expect(endpoint, KEY "&limit=2", JSON_ACCEPT, empty, sizeof(empty) - 1, 200);
+    CHECK(list_oa_vehicle_info(2) == 0 && matched() && !getErrorCode());
+    expect(NULL, NULL, NULL, NULL, 0, 0);
+    CHECK(list_oa_vehicle_info(0) == ERR_PARAM && list_oa_vehicle_info(-1) == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 static int check_grouped_statistics(void)
 {
     static const struct { enum OaStatistic statistic; const char *path; } cases[] = {
@@ -589,6 +619,7 @@ int main(void)
     CHECK(get_oa_grouped_statistics(OA_STATS_ROUTES, 0, 1) == ERR_PARAM && !transfers);
     CHECK(list_oa_directory_users(OA_DIRECTORY_ADMINS, OA_DIRECTORY_ALL, NULL) == ERR_PARAM &&
           get_oa_directory_user(OA_DIRECTORY_VENDORS, "sample") == ERR_PARAM && !transfers);
+    CHECK(list_oa_vehicle_info(2) == ERR_PARAM && !transfers);
     CHECK(export_route_v5("sample", NULL, &length) == ERR_PARAM && !length && !transfers);
     CHECK(list_depot_jobs() == ERR_PARAM && get_depot_job("job", NULL) == ERR_PARAM &&
           get_depot_routes("job") == ERR_PARAM && delete_depot_job("job") == ERR_PARAM && !transfers);
@@ -603,6 +634,7 @@ int main(void)
     CHECK(check_route_data_proxy() == 0);
     CHECK(check_directory_reads() == 0);
     CHECK(check_grouped_statistics() == 0);
+    CHECK(check_oa_vehicle_info() == 0);
     CHECK(check_report_settings() == 0);
     CHECK(check_stop_detection() == 0);
     CHECK(check_depot_api() == 0);
