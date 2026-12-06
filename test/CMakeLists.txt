@@ -31,6 +31,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "LINKER:--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo,--wrap=curl_slist_free_all")
         add_test(NAME AccountTeamReadsTest COMMAND AccountTeamReadsTest)
         set_tests_properties(AccountTeamReadsTest PROPERTIES LABELS offline)
+        add_executable(GetRouteNotesExampleTest ../examples/GetRouteNotes.c GetRouteNotesExampleTest.c)
+        target_link_libraries(GetRouteNotesExampleTest PRIVATE route4me CURL::libcurl)
+        target_link_options(GetRouteNotesExampleTest PRIVATE
+            "LINKER:--wrap=main,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo")
+        add_test(NAME GetRouteNotesExampleTest COMMAND GetRouteNotesExampleTest)
+        set_tests_properties(GetRouteNotesExampleTest PROPERTIES LABELS offline)
         add_executable(DeserializeFailureTest DeserializeFailureTest.c)
         target_link_libraries(DeserializeFailureTest PRIVATE route4me)
         target_link_options(DeserializeFailureTest PRIVATE

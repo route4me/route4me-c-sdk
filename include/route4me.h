@@ -618,6 +618,15 @@ int add_route_notes(const char *route_id, const char *destination_id, const char
 */
 int get_route_notes(const char* route_id, const char* destination_id);
 
+enum RouteAddressNotesFlag { ROUTE_ADDRESS_NOTES_ONE, ROUTE_ADDRESS_NOTES_TRUE };
+
+/** Read the V4 address record with its notes using either the numeric (1) or
+ * boolean (True) query flag. Supply the configured key and both nonempty IDs.
+ * The response getters expose the entire address object, including its notes
+ * array when supplied. A non-null errors field returns ERR_API with the reply
+ * available for inspection. */
+int get_route_address_notes_v4(const char *route_id, const char *destination_id, enum RouteAddressNotesFlag flag);
+
 /** Read the V5 custom note type catalog. The JSON response contains the list of definitions. */
 int list_custom_note_types_v5(void);
 

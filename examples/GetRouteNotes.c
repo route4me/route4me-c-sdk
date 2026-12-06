@@ -1,37 +1,39 @@
-
+#include <route4me.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "../include/route4me.h"
+#include <string.h>
 
-static char key[] = "11111111111111111111111111111111";
-
-int main(int argc, char* argv[])
+int main(int argc, char **argv)
 {
-    char route_id[] = "CA902292134DBC134EAF8363426BD247";
-    char route_destination_id[] = "174405709A";
-    char file_name[] = "add_address_to_route.json";
-    char* data = NULL;
-    struct MapPoint point = {0,1};
-
-    deserialize(file_name, &data);
-
-    init(key, 1);
-
-    if (!add_route_notes(route_id, route_destination_id,"notes", "laptop", &point, data))
-    {
-       json_object* opt_lst = getJSONResponse();
-       printf("%s\n", json_object_to_json_string(opt_lst));
+    if ((argc != 3 && argc != 4) || !*argv[1] || !*argv[2] ||
+        (argc == 4 && strcmp(argv[3], "1") && strcmp(argv[3], "True"))) {
+        fputs("Usage: GetRouteNotes ROUTE_ID DESTINATION_ID [1|True]\n", stderr);
+        return EXIT_FAILURE;
     }
-
-    struct response_data response = getCurrentResponse();
-    printf("Return code: %d\n Response: %s\n", response.m_err_code, response.m_raw_resp);
-
-    if (data)
-    {
-        free(data);
+    char *key = getenv("ROUTE4ME_API_KEY");
+    if (!key || !*key || strlen(key) >= 100) {
+        fputs("Set ROUTE4ME_API_KEY to a nonempty key shorter than 100 bytes.\n", stderr);
+        return EXIT_FAILURE;
     }
-
+    enum RouteAddressNotesFlag flag = argc == 4 && !strcmp(argv[3], "True")
+                                    ? ROUTE_ADDRESS_NOTES_TRUE : ROUTE_ADDRESS_NOTES_ONE;
+    init(key, 0);
+    int result = get_route_address_notes_v4(argv[1], argv[2], flag);
+    if (result) {
+        fprintf(stderr, "Address note lookup failed (SDK error %d).\n", result);
+    } else {
+        json_object *notes = NULL;
+        json_object_object_get_ex(getJSONResponse(), "notes", &notes);
+        if (notes) {
+            const char *text = json_object_to_json_string_ext(notes, JSON_C_TO_STRING_PLAIN);
+            if (text)
+                puts(text);
+            else
+                result = ERR_JSON;
+        } else {
+            puts("No notes were returned.");
+        }
+    }
     cleanUp();
-	return 0;
+    return result ? EXIT_FAILURE : EXIT_SUCCESS;
 }
-
