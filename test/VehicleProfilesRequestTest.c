@@ -17,7 +17,7 @@ static const char *const *fields;
 static size_t num_fields;
 static struct curl_slist *headers, *owned;
 static int transfers, mismatch, released;
-static int expect_bearer, expect_accept;
+static int expect_bearer, expect_accept, expect_content_type;
 static const char *exact_url;
 static long response_code;
 static long post_size;
@@ -113,12 +113,14 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
         else
             header = header->next;
     }
-    if (expected_body) {
-        if (!header || strcmp(header->data, "Content-Type: application/json") || !body || strcmp(body, expected_body))
+    if (expected_body || expect_content_type) {
+        if (!header || strcmp(header->data, "Content-Type: application/json"))
             mismatch = 1;
         else
             header = header->next;
-    } else if (body || (expected_verb && !strcmp(expected_verb, "POST") && post_size != 0)) {
+    }
+    if (expected_body ? (!body || strcmp(body, expected_body)) :
+        (body || (expected_verb && !strcmp(expected_verb, "POST") && post_size != 0))) {
         mismatch = 1;
     }
     if (expect_accept) {
@@ -148,7 +150,7 @@ static void expect(const char *endpoint, const char *method, const char *const *
     expected_body = payload;
     reply = response;
     exact_url = NULL;
-    expect_bearer = expect_accept = 0;
+    expect_bearer = expect_accept = expect_content_type = 0;
     response_code = 200;
     transfers = mismatch = released = 0;
     post_size = -1;
@@ -161,7 +163,7 @@ static void expect(const char *endpoint, const char *method, const char *const *
 static int captured(void)
 {
     return !mismatch && transfers == 1 && !headers && !owned &&
-           released == (expected_body || expect_bearer || expect_accept ? 1 : 0) &&
+           released == (expected_body || expect_bearer || expect_accept || expect_content_type ? 1 : 0) &&
            getRawResponse() && !strcmp(getRawResponse(), reply);
 }
 
@@ -217,6 +219,80 @@ done:
     return result;
 }
 
+static void expect_capacity(const char *endpoint, const char *method, const char *payload,
+                            int bearer, long status, const char *response)
+{
+    expect(endpoint, method, NULL, 0, payload, response);
+    exact_url = endpoint;
+    expect_bearer = bearer;
+    expect_accept = 1;
+    expect_content_type = !bearer;
+    response_code = status;
+}
+
+static int check_capacity_profiles(void)
+{
+    int result = 0;
+    const char query_collection[] = CAPACITY "?api_key=test%26demo";
+    const char query_item[] = CAPACITY "/id%2F7%20%26%23?api_key=test%26demo";
+    const char bearer_get[] = CAPACITY "/-9223372036854775808?&merge_page=0";
+    const char bearer_list[] = CAPACITY "?&merge_page=0";
+    const char create[] = "{ \"vehicle_capacity_profile_id\":\"a7\", \"max_weight\":15.75, \"max_items_number\":null }\n";
+    const char profile[] = "{\"data\":{\"vehicle_capacity_profile_id\":\"a7\",\"max_weight\":15.75},\"extra\":null}";
+    const char list[] = "{\"data\":[{\"name\":\"Van\"}],\"links\":{\"next\":null},\"meta\":{\"total\":1}}";
+    json_object *field = NULL;
+    expect_capacity(query_collection, "POST", create, 0, 201, profile);
+    CHECK(create_vehicle_capacity_profile_v5(create) == 0 && matched() &&
+          json_object_object_get_ex(getJSONResponse(), "extra", &field));
+    expect_capacity(query_item, "GET", NULL, 0, 200, profile);
+    CHECK(get_vehicle_capacity_profile_v5("id/7 &#") == 0 && matched());
+    expect_capacity(query_item, "DELETE", NULL, 0, 200, profile);
+    CHECK(delete_vehicle_capacity_profile_v5("id/7 &#") == 0 && matched());
+    expect_capacity(CAPACITY "?", "POST", create, 1, 201, profile);
+    CHECK(create_vehicle_capacity_profile_bearer_v5(create) == 0 && matched());
+    expect_capacity(bearer_get, "GET", NULL, 1, 200, profile);
+    CHECK(get_vehicle_capacity_profile_bearer_v5(INT64_MIN) == 0 && matched());
+    expect_capacity(CAPACITY "/9223372036854775807?", "DELETE", "{}", 1, 200, profile);
+    CHECK(delete_vehicle_capacity_profile_bearer_v5(INT64_MAX) == 0 && matched());
+    expect_capacity(bearer_list, "GET", NULL, 1, 200, "{\"data\":[]}");
+    CHECK(list_vehicle_capacity_profiles_bearer_v5(NULL) == 0 && matched());
+    uint32_t page = 0, per_page = UINT32_MAX;
+    int64_t id = -42;
+    struct VehicleCapacityProfileBearerQuery query = {1, &page, &per_page, &id};
+    expect_capacity(CAPACITY "?&merge_page=1&page=0&perPage=4294967295&id=-42", "GET", NULL, 1, 200, list);
+    CHECK(list_vehicle_capacity_profiles_bearer_v5(&query) == 0 && matched() &&
+          json_object_object_get_ex(getJSONResponse(), "links", &field) &&
+          json_object_object_get_ex(getJSONResponse(), "meta", &field));
+    query.page = query.per_page = NULL;
+    id = 0;
+    expect_capacity(CAPACITY "?&merge_page=1&id=0", "GET", NULL, 1, 200, list);
+    CHECK(list_vehicle_capacity_profiles_bearer_v5(&query) == 0 && matched());
+    expect_capacity(query_item, "GET", NULL, 0, 404, "{\"message\":\"missing\"}");
+    CHECK(get_vehicle_capacity_profile_v5("id/7 &#") == ERR_CURL_RESP && captured() && !getJSONResponse());
+    expect_capacity(bearer_get, "GET", NULL, 1, 302, profile);
+    CHECK(get_vehicle_capacity_profile_bearer_v5(INT64_MIN) == ERR_CURL_RESP && captured() && !getJSONResponse());
+    const char *invalid[] = {"{}", "{\"data\":null}", "{\"data\":[]}", "[]", "{} trailing", ""};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        expect_capacity(query_item, "DELETE", NULL, 0, 200, invalid[i]);
+        CHECK(delete_vehicle_capacity_profile_v5("id/7 &#") == ERR_JSON && captured() && !getJSONResponse());
+    }
+    expect_capacity(bearer_list, "GET", NULL, 1, 200, "{\"data\":[null]}");
+    CHECK(list_vehicle_capacity_profiles_bearer_v5(NULL) == ERR_JSON && captured() && !getJSONResponse());
+    expect_capacity(bearer_get, "GET", NULL, 1, 200, profile);
+    CHECK(get_vehicle_capacity_profile_bearer_v5(INT64_MIN) == 0 && matched() && !getErrorCode());
+    expect(NULL, NULL, NULL, 0, NULL, NULL);
+    query.merge_page = 2;
+    CHECK(list_vehicle_capacity_profiles_bearer_v5(&query) == ERR_PARAM && !transfers);
+    CHECK(get_vehicle_capacity_profile_bearer_v5(0) == ERR_PARAM && !transfers);
+    CHECK(delete_vehicle_capacity_profile_bearer_v5(0) == ERR_PARAM && !transfers);
+    CHECK(get_vehicle_capacity_profile_v5(NULL) == ERR_PARAM && !transfers);
+    CHECK(delete_vehicle_capacity_profile_v5("..") == ERR_PARAM && !transfers);
+    CHECK(create_vehicle_capacity_profile_v5("{} trailing") == ERR_PARAM && !transfers);
+    CHECK(create_vehicle_capacity_profile_bearer_v5("[]") == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 int main(void)
 {
     char key[] = "test&demo";
@@ -236,6 +312,8 @@ int main(void)
     long job_http_status = -1;
     init(empty_key, 0);
     expect(NULL, NULL, NULL, 0, NULL, NULL);
+    CHECK(get_vehicle_capacity_profile_v5("id") == ERR_PARAM && !transfers);
+    CHECK(list_vehicle_capacity_profiles_bearer_v5(NULL) == ERR_PARAM && !transfers);
     CHECK(get_vehicle_job_result_bearer_v5("job", &job_http_status) == ERR_PARAM && !job_http_status && !transfers);
     cleanUp();
     init(legacy_key, 0);
@@ -243,6 +321,7 @@ int main(void)
     CHECK(get_vehicles(&limit) == 0 && matched());
     cleanUp();
     init(key, 0);
+    CHECK(check_capacity_profiles() == 0);
     CHECK(check_vehicle_job_bearer() == 0);
 
     const char *const gps_query[] = {"api_key=test%26demo", "format=json", "vehicle_id=id%2F7%20%26%23"};

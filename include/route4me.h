@@ -1589,6 +1589,36 @@ int list_vehicle_capacity_profiles_v5(const struct VehicleCapacityProfileQuery *
  */
 int update_vehicle_capacity_profile_v5(const char *id, const char *json_body);
 
+/** Create, read or delete a V5 capacity profile with the configured query key.
+ * The ID is an opaque path segment. Creation takes one complete JSON object.
+ * Successful replies retain the full envelope, including its data object.
+ */
+int create_vehicle_capacity_profile_v5(const char *json_body);
+int get_vehicle_capacity_profile_v5(const char *id);
+int delete_vehicle_capacity_profile_v5(const char *id);
+
+/** The bearer variants use the configured key as a bearer token. Item IDs
+ * are nonzero signed integers. Deletion sends an empty JSON object.
+ */
+int create_vehicle_capacity_profile_bearer_v5(const char *json_body);
+int get_vehicle_capacity_profile_bearer_v5(int64_t id);
+int delete_vehicle_capacity_profile_bearer_v5(int64_t id);
+
+/** Zero-initialize before use. merge_page is 0 or 1. A NULL pointer omits the
+ * corresponding filter, and a pointer to zero sends zero. All fields are borrowed.
+ */
+struct VehicleCapacityProfileBearerQuery {
+    int merge_page;
+    const uint32_t *page;
+    const uint32_t *per_page;
+    const int64_t *id;
+};
+
+/** GET with bearer authentication, merge_page (default 0) and any supplied
+ * page, perPage and id. The full response includes data and optional pagination.
+ */
+int list_vehicle_capacity_profiles_bearer_v5(const struct VehicleCapacityProfileBearerQuery *query);
+
 /** Optional telematics vendor query fields. Zero-initialize this structure
  * before assigning filters. NULL strings are omitted. vendor_ids contains
  * comma-separated vendor IDs. A non-NULL is_integrated points to 0 or 1.
