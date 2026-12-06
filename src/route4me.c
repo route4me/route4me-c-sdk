@@ -1414,6 +1414,17 @@ int get_route_directions(const char *route_id, int directions)
 
 #define V4_ROUTE_URL "https://api.route4me.com/api.v4/route.php"
 
+static int route_object_result(int result)
+{
+    if (result || json_object_is_type(getJSONResponse(), json_type_object))
+        return result;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected a route object";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
 int request_route_geometry_v4(enum RouteGeometryOperation operation, const char *route_id, const char *json_body)
 {
     static const char *const flags[] = {
@@ -1441,13 +1452,7 @@ int request_route_geometry_v4(enum RouteGeometryOperation operation, const char 
     curl_free(key);
     result = request_json_url(method, url, json_body, STRICT_2XX_JSON, false);
     curl_free(url);
-    if (result || json_object_is_type(getJSONResponse(), json_type_object))
-        return result;
-    json_object_put(current_response.m_json_resp);
-    current_response.m_json_resp = NULL;
-    const char message[] = "Expected a route object";
-    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
-    return ERR_JSON;
+    return route_object_result(result);
 }
 
 /* Apache's UTF-8 form encoder leaves '*' literal and escapes '~' in both
@@ -1762,6 +1767,22 @@ int remove_optimization_destination_v4(const char *optimization_id, int64_t dest
 }
 
 #define V4_ROUTE_BY_ID_URL V4_ROUTE_URL "?route_id="
+
+int add_route_destinations(const char *route_id, json_object *envelope)
+{
+    json_object *addresses = NULL, *optimal = NULL;
+    if (!*m_key || str_empty(route_id) || !json_object_is_type(envelope, json_type_object) ||
+        !json_object_object_get_ex(envelope, "addresses", &addresses) ||
+        !json_object_is_type(addresses, json_type_array) ||
+        (json_object_object_get_ex(envelope, "optimal_position", &optimal) &&
+         !json_object_is_type(optimal, json_type_boolean)))
+        return ERR_PARAM;
+    const char *body = json_object_to_json_string_ext(envelope, JSON_C_TO_STRING_PLAIN);
+    if (!body)
+        return ERR_CURL;
+    int result = request_with_api_key_format(REQ_PUT, V4_ROUTE_BY_ID_URL, route_id, "&", body, STRICT_2XX_JSON);
+    return route_object_result(result);
+}
 
 static int join_ids(struct byte_buffer *joined, const char *const ids[], size_t count)
 {
