@@ -201,12 +201,13 @@ enum response_format { LEGACY_JSON, RAPID_STREET_JSON, STRICT_JSON, STRICT_2XX_J
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD,
-                       PHP_JSON_OR_204 };
+                       PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE };
 
 static const char *response_status_error(enum response_format format)
 {
     switch (format) {
         case STRICT_204_EMPTY: return "Request requires HTTP 204";
+        case ROUTE_RENAME_RESPONSE: return "Route rename returned an unsuccessful HTTP status";
         case PHP_JSON_OR_204:
         case STRICT_2XX_JSON: return "Request returned an unsuccessful HTTP status";
         case CUSTOMER_RESPONSE: return "Customer request returned an unsuccessful HTTP status";
@@ -229,6 +230,7 @@ static bool accepts_http_status(enum response_format format, long code)
 {
     switch (format) {
         case STRICT_204_EMPTY: return code == 204;
+        case ROUTE_RENAME_RESPONSE: return code >= 200 && code <= 303;
         case WEBINAR_JSON_RESPONSE: return code == 200;
         case PHP_JSON_OR_204:
         case GROUP_SEARCH_RESPONSE: return code == 200 || code == 201 || code == 202 || code == 204;
@@ -308,7 +310,8 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     if(res != CURLE_OK)
     {
         free(chunk.memory);
-        if (format == STRICT_2XX_JSON || format == STRICT_204_EMPTY || format == PHP_JSON_OR_204 || format == OA_ANALYSIS_JSON ||
+        if (format == STRICT_2XX_JSON || format == STRICT_204_EMPTY || format == PHP_JSON_OR_204 ||
+            format == ROUTE_RENAME_RESPONSE || format == OA_ANALYSIS_JSON ||
             format == OA_ANALYSIS_DOWNLOAD || format == ROUTE_EXPORT_DOWNLOAD ||
             format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE) {
             cleanCurrentResponse();
@@ -370,15 +373,18 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         }
     }
     const char *status_error = response_status_error(format);
-    bool require_json = format == STRICT_2XX_JSON || format == BARCODE_RESPONSE ||
+    bool require_json = format == STRICT_2XX_JSON || format == ROUTE_RENAME_RESPONSE || format == BARCODE_RESPONSE ||
                         format == GROUP_SEARCH_RESPONSE || format == PHP_JSON_OR_204 || format == WEBINAR_JSON_RESPONSE ||
                         format == OA_ANALYSIS_JSON || format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE;
     if (status_error) {
         long http_code = 0L;
         if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code) != CURLE_OK ||
             (require_http_200 && http_code != 200) || !accepts_http_status(format, http_code)) {
-            free(chunk.memory);
             cleanCurrentResponse();
+            if (format == ROUTE_RENAME_RESPONSE)
+                current_response.m_raw_resp = chunk.memory;
+            else
+                free(chunk.memory);
             setCurrentResponse(ERR_CURL_RESP, status_error, strlen(status_error));
             return ERR_CURL_RESP;
         }
@@ -1353,6 +1359,72 @@ int request_route_geometry_v4(enum RouteGeometryOperation operation, const char 
     json_object_put(current_response.m_json_resp);
     current_response.m_json_resp = NULL;
     const char message[] = "Expected a route object";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
+/* Apache's UTF-8 form encoder leaves '*' literal and escapes '~' in both
+ * UrlEncodedFormEntity and URIBuilder query parameters. */
+static bool append_java_form_value(struct byte_buffer *out, const char *value)
+{
+    static const char safe[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.*";
+    static const char hex[] = "0123456789ABCDEF";
+    while (*value) {
+        size_t run = strspn(value, safe);
+        if (run && append_bytes(out, value, 1, run) != run)
+            return false;
+        value += run;
+        if (!*value)
+            break;
+        unsigned char byte = (unsigned char)*value++;
+        if (byte == ' ') {
+            if (!append_text(out, "+"))
+                return false;
+        } else {
+            char escaped[] = {'%', hex[byte >> 4], hex[byte & 15]};
+            if (append_bytes(out, escaped, 1, sizeof(escaped)) != sizeof(escaped))
+                return false;
+        }
+    }
+    return true;
+}
+
+int rename_route_v4(const char *route_id, const char *route_name)
+{
+    if (!*m_key || str_empty(route_id) || str_empty(route_name))
+        return ERR_PARAM;
+    struct byte_buffer url = {0}, form = {0};
+    struct curl_slist *headers = NULL;
+    int result = ERR_CURL;
+    if (!append_text(&url, "https://api.route4me.com/actions/route/rename_route.php?format=json&api_key=") ||
+        !append_java_form_value(&url, m_key) || !append_text(&form, "route_name=") ||
+        !append_java_form_value(&form, route_name) || !append_text(&form, "&route_id=") ||
+        !append_java_form_value(&form, route_id))
+        goto done;
+    headers = curl_slist_append(NULL, "Content-Type: application/x-www-form-urlencoded; charset=UTF-8");
+    if (headers) {
+        result = transfer_request(REQ_POST, url.memory, form.memory, NULL, headers, ROUTE_RENAME_RESPONSE);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
+    }
+done:
+    curl_slist_free_all(headers);
+    free(form.memory);
+    free(url.memory);
+    if (result)
+        return result;
+    json_object *reply = getJSONResponse(), *success = NULL, *error = NULL;
+    if (!reply)
+        return 0;
+    if (json_object_is_type(reply, json_type_object)) {
+        json_object_object_get_ex(reply, "success", &success);
+        json_object_object_get_ex(reply, "error", &error);
+        if ((!success || json_object_is_type(success, json_type_boolean)) &&
+            (!error || json_object_is_type(error, json_type_string)))
+            return 0;
+    }
+    const char message[] = "Expected a route rename status object or null";
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
     setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
     return ERR_JSON;
 }

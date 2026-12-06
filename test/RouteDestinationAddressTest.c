@@ -27,7 +27,7 @@ static struct curl_slist *headers;
 static curl_write_callback writer;
 static void *writer_data;
 static int mismatch, transfers, expect_accept, expect_urlencoded, expect_bearer;
-static int expect_go_json;
+static int expect_go_json, expect_utf8_form;
 static long reply_status;
 
 static void expect(const char *endpoint, const char *verb, const char *payload, const char *response)
@@ -41,7 +41,7 @@ static void expect(const char *endpoint, const char *verb, const char *payload, 
     writer = NULL;
     writer_data = NULL;
     mismatch = transfers = expect_accept = expect_urlencoded = expect_bearer = 0;
-    expect_go_json = 0;
+    expect_go_json = expect_utf8_form = 0;
     reply_status = 200;
 }
 
@@ -129,7 +129,11 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
             mismatch = 1;
         fields = fields ? fields->next : NULL;
     }
-    if (expect_urlencoded) {
+    if (expect_utf8_form) {
+        if (!fields || strcmp(fields->data, "Content-Type: application/x-www-form-urlencoded; charset=UTF-8") ||
+            fields->next || strcmp(method, "POST") || !body)
+            mismatch = 1;
+    } else if (expect_urlencoded) {
         if (headers || strcmp(method, "POST") || !body)
             mismatch = 1;
     } else if (expected_body) {
@@ -166,6 +170,45 @@ static int matched(void)
     fprintf(stderr, "Destination check failed at line %d: %s\n", __LINE__, #condition); \
     result = 1; goto done; \
 } } while (0)
+
+static void expect_rename(long status, const char *response)
+{
+    expect("https://api.route4me.com/actions/route/rename_route.php?format=json&api_key=off%26line", "POST",
+           "route_name=Caf%C3%A9+*%7E%26%3D%2B&route_id=r%2F2+%2B", response);
+    reply_status = status;
+    expect_utf8_form = 1;
+}
+
+static int check_rename(void)
+{
+    int result = 0;
+    const char *id = "r/2 +", *name = "Caf\xc3\xa9 *~&=+";
+    json_object *field = NULL;
+    expect_rename(200, "{\"success\":true,\"extra\":42}");
+    CHECK(rename_route_v4(id, name) == 0 && matched() &&
+          json_object_object_get_ex(getJSONResponse(), "extra", &field) && json_object_get_int(field) == 42);
+    expect_rename(303, "{\"success\":false,\"error\":\"Rejected\"}");
+    CHECK(rename_route_v4(id, name) == 0 && matched() &&
+          json_object_object_get_ex(getJSONResponse(), "success", &field) && !json_object_get_boolean(field));
+    expect_rename(200, "{\"success\":null,\"error\":null}");
+    CHECK(rename_route_v4(id, name) == 0 && matched());
+    expect_rename(201, "null");
+    CHECK(rename_route_v4(id, name) == 0 && matched() && !getJSONResponse());
+    const char *invalid[] = {"[]", "{\"success\":1}", "{\"error\":{}}", "{} trailing"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        expect_rename(200, invalid[i]);
+        CHECK(rename_route_v4(id, name) == ERR_JSON && matched() && !getJSONResponse());
+    }
+    expect_rename(304, "{}");
+    CHECK(rename_route_v4(id, name) == ERR_CURL_RESP && !mismatch && transfers == 1 && !headers && !getJSONResponse());
+    expect_rename(200, "{}");
+    CHECK(rename_route_v4(id, name) == 0 && matched() && !getErrorCode());
+    expect(NULL, NULL, NULL, NULL);
+    CHECK(rename_route_v4(NULL, name) == ERR_PARAM && rename_route_v4("", name) == ERR_PARAM &&
+          rename_route_v4(id, NULL) == ERR_PARAM && rename_route_v4(id, "") == ERR_PARAM && !transfers);
+done:
+    return result;
+}
 
 static int check_route_geometry(void)
 {
@@ -600,6 +643,7 @@ int main(void)
     const char *const no_key_ids[] = {"0123456789abcdef0123456789abcdef"};
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL);
+    CHECK(rename_route_v4("r", "new") == ERR_PARAM && !transfers);
     CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_POINTS, "route", "{}") == ERR_PARAM && !transfers);
     options = json_object_new_object();
     CHECK(options && update_route_address_v4(options) == ERR_PARAM && !transfers);
@@ -630,6 +674,7 @@ int main(void)
     cleanUp();
     init(key, 0);
     CHECK(check_route_geometry() == 0);
+    CHECK(check_rename() == 0);
     CHECK(check_remove_address() == 0);
     CHECK(check_address_update() == 0);
     CHECK(check_route_lookup() == 0);
