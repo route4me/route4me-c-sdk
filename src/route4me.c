@@ -5437,6 +5437,148 @@ int get_oa_route_data_proxy(enum OaRouteDataView view, const char *id)
 #define DEPOT_APP_URL "https://apps.route4me.com/depots"
 #define DEPOT_API_URL DEPOT_APP_URL "/api/v0.1"
 
+void free_depot_http_response(struct DepotHttpResponse *response)
+{
+    if (response) {
+        free(response->headers);
+        free(response->body);
+        *response = (struct DepotHttpResponse){0};
+    }
+}
+
+static int receive_depot_response(const char *url, curl_mime *form, struct DepotHttpResponse *response)
+{
+    struct byte_buffer headers = {0}, body = {0};
+    int result = ERR_CURL;
+    curl_easy_reset(curl);
+    if (curl_easy_setopt(curl, CURLOPT_URL, url) == CURLE_OK &&
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, read_http_resp) == CURLE_OK &&
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body) == CURLE_OK &&
+        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, read_http_resp) == CURLE_OK &&
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &headers) == CURLE_OK &&
+        (!form || (curl_easy_setopt(curl, CURLOPT_MIMEPOST, form) == CURLE_OK &&
+                   curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT") == CURLE_OK))) {
+        CURLcode transfer = curl_easy_perform(curl);
+        CURLcode info = curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response->status);
+        result = transfer == CURLE_OK && info == CURLE_OK &&
+                 response->status >= 200 && response->status < 300 ? 0 : ERR_CURL_RESP;
+    }
+    curl_easy_reset(curl);
+    response->headers = headers.memory;
+    response->headers_size = headers.size;
+    response->body = body.memory;
+    response->body_size = body.size;
+    return result;
+}
+
+static int read_depot_job_bytes(const char *prefix, const char *id, struct DepotHttpResponse *response)
+{
+    if (!response || !valid_path_id(id)) {
+        free_depot_http_response(response);
+        return ERR_PARAM;
+    }
+    char *escaped = curl_easy_escape(curl, id, 0);
+    char *url = escaped ? curl_maprintf("%s%s", prefix, escaped) : NULL;
+    free_depot_http_response(response);
+    int result = url ? receive_depot_response(url, NULL, response) : ERR_CURL;
+    curl_free(url);
+    curl_free(escaped);
+    return result;
+}
+
+int view_depot_job(const char *id, struct DepotHttpResponse *response)
+{
+    return read_depot_job_bytes(DEPOT_API_URL "/job/view/", id, response);
+}
+
+int download_depot_job(const char *id, struct DepotHttpResponse *response)
+{
+    return read_depot_job_bytes(DEPOT_API_URL "/job/download/", id, response);
+}
+
+int get_depot_channel(struct DepotHttpResponse *response)
+{
+    free_depot_http_response(response);
+    if (!response)
+        return ERR_PARAM;
+    return receive_depot_response(DEPOT_API_URL "/channel/", NULL, response);
+}
+
+int list_depot_territories(uint64_t page, struct DepotHttpResponse *response)
+{
+    free_depot_http_response(response);
+    if (!response || !*m_key)
+        return ERR_PARAM;
+    char number[32];
+    snprintf(number, sizeof(number), "%" PRIu64, page);
+    char *url = url_with_api_key(DEPOT_APP_URL "/territory/api/v1.0/territory/", NULL, "?");
+    int result = ERR_CURL;
+    if (url && append_query_filter(&url, "page", number))
+        result = receive_depot_response(url, NULL, response);
+    curl_free(url);
+    return result;
+}
+
+static int write_depot_fields(const char *prefix, const char *id, const struct form_field *fields,
+                              size_t count, struct DepotHttpResponse *response)
+{
+    if (!response || !valid_path_id(id) || !*m_key) {
+        free_depot_http_response(response);
+        return ERR_PARAM;
+    }
+    char *escaped = curl_easy_escape(curl, id, 0);
+    char *url = escaped ? curl_maprintf("%s%s", prefix, escaped) : NULL;
+    curl_mime *form = curl_mime_init(curl);
+    int result = ERR_CURL;
+    if (url && form) {
+        for (size_t i = 0; i < count; ++i) {
+            if (!fields[i].value)
+                continue;
+            curl_mimepart *part = curl_mime_addpart(form);
+            if (!part || curl_mime_name(part, fields[i].name) != CURLE_OK ||
+                curl_mime_data(part, fields[i].value, CURL_ZERO_TERMINATED) != CURLE_OK)
+                goto done;
+        }
+        result = 0;
+    }
+done:
+    free_depot_http_response(response);
+    if (!result)
+        result = receive_depot_response(url, form, response);
+    curl_mime_free(form);
+    curl_free(url);
+    curl_free(escaped);
+    return result;
+}
+
+int update_depot_job(const char *id, const struct DepotJobUpdate *update, struct DepotHttpResponse *response)
+{
+    const struct form_field fields[] = {
+        {"api_key", m_key, false},
+        {"fuel_cost_per_gallon", update ? update->fuel_cost_per_gallon : NULL, false},
+        {"annual_inflation", update ? update->annual_inflation : NULL, false},
+        {"miles_per_gallon", update ? update->miles_per_gallon : NULL, false}
+    };
+    return write_depot_fields(DEPOT_API_URL "/job/", id, fields, sizeof(fields) / sizeof(fields[0]), response);
+}
+
+int update_depot(const char *id, const struct DepotUpdate *update, struct DepotHttpResponse *response)
+{
+    if (!update || str_empty(update->name)) {
+        free_depot_http_response(response);
+        return ERR_PARAM;
+    }
+    const struct form_field fields[] = {
+        {"api_key", m_key, false},
+        {"name", update->name, false},
+        {"cost_per_driver_per_hour", update->cost_per_driver_per_hour, false},
+        {"cost_per_vehicle_per_hour", update->cost_per_vehicle_per_hour, false},
+        {"onetime_fee", update->onetime_fee, false},
+        {"recurring_fee", update->recurring_fee, false}
+    };
+    return write_depot_fields(DEPOT_API_URL "/depot/", id, fields, sizeof(fields) / sizeof(fields[0]), response);
+}
+
 enum depot_reply { DEPOT_JOBS, DEPOT_ROUTES, DEPOT_DOCS };
 
 static int read_depot_json(const char *url, enum depot_reply expected)

@@ -88,6 +88,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "LINKER:--wrap=main,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo")
         add_test(NAME OrderWritesV4ExampleTest COMMAND OrderWritesV4ExampleTest)
         set_tests_properties(OrderWritesV4ExampleTest PROPERTIES LABELS offline)
+        add_executable(DepotFilesTest ../examples/DepotFiles.c DepotFilesTest.c)
+        target_link_libraries(DepotFilesTest PRIVATE route4me CURL::libcurl)
+        target_link_options(DepotFilesTest PRIVATE
+            "LINKER:--wrap=main,--wrap=curl_easy_setopt,--wrap=curl_easy_perform,--wrap=curl_easy_getinfo,--wrap=curl_mime_name,--wrap=curl_mime_data")
+        add_test(NAME DepotFilesTest COMMAND DepotFilesTest)
+        set_tests_properties(DepotFilesTest PROPERTIES LABELS offline)
         add_executable(AddOrdersExampleTest ../examples/OrderBatch.c AddOrdersExampleTest.c)
         target_link_libraries(AddOrdersExampleTest PRIVATE route4me CURL::libcurl)
         target_link_options(AddOrdersExampleTest PRIVATE
