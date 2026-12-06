@@ -201,15 +201,18 @@ enum response_format { LEGACY_JSON, RAPID_STREET_JSON, STRICT_JSON, STRICT_2XX_J
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD,
-                       PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, STOP_STATUS_RESPONSE, GO_MARK_VISIT_RESPONSE };
+                       PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, STOP_STATUS_RESPONSE, GO_MARK_VISIT_RESPONSE,
+                       BULK_ROUTE_MOVE_RESPONSE };
 
 static void set_mark_visit_http_error(const char *body, size_t size);
+static int set_bulk_move_http_error(const char *body, size_t size);
 
 static const char *response_status_error(enum response_format format)
 {
     switch (format) {
         case STRICT_204_EMPTY: return "Request requires HTTP 204";
         case ROUTE_RENAME_RESPONSE: return "Route rename returned an unsuccessful HTTP status";
+        case BULK_ROUTE_MOVE_RESPONSE: return "Address move returned an unsuccessful HTTP status";
         case PHP_JSON_OR_204:
         case STRICT_2XX_JSON: return "Request returned an unsuccessful HTTP status";
         case CUSTOMER_RESPONSE: return "Customer request returned an unsuccessful HTTP status";
@@ -276,7 +279,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, read_http_resp);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&chunk);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "libcurl-agent/1.0");
-    if (verbose)
+    if (verbose && format != BULK_ROUTE_MOVE_RESPONSE)
         curl_easy_setopt(curl, CURLOPT_VERBOSE, 1L);
 
     switch(method)
@@ -315,7 +318,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
     {
         free(chunk.memory);
         if (format == STRICT_2XX_JSON || format == STRICT_204_EMPTY || format == PHP_JSON_OR_204 ||
-            format == ROUTE_RENAME_RESPONSE || format == OA_ANALYSIS_JSON ||
+            format == ROUTE_RENAME_RESPONSE || format == BULK_ROUTE_MOVE_RESPONSE || format == OA_ANALYSIS_JSON ||
             format == OA_ANALYSIS_DOWNLOAD || format == ROUTE_EXPORT_DOWNLOAD ||
             format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE) {
             cleanCurrentResponse();
@@ -327,7 +330,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         strcpy(current_response.m_err_msg, curl_easy_strerror(res));
         return ERR_CURL_RESP;
     }
-    if (method == REQ_PUT && format != ADDRESS_JOB_SUBMISSION &&
+    if (method == REQ_PUT && format != ADDRESS_JOB_SUBMISSION && format != BULK_ROUTE_MOVE_RESPONSE &&
         format != STRICT_2XX_JSON && format != CUSTOMER_RESPONSE && format != PHP_JSON_OR_204)
     {
         // if server responds with HTTP 303, we should use GET and CURLOPT_FOLLOWLOCATION does not help
@@ -377,14 +380,21 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         }
     }
     const char *status_error = response_status_error(format);
-    bool require_json = format == STRICT_2XX_JSON || format == ROUTE_RENAME_RESPONSE || format == BARCODE_RESPONSE ||
+    bool require_json = format == STRICT_2XX_JSON || format == ROUTE_RENAME_RESPONSE || format == BULK_ROUTE_MOVE_RESPONSE ||
+                        format == BARCODE_RESPONSE ||
                         format == GROUP_SEARCH_RESPONSE || format == PHP_JSON_OR_204 || format == WEBINAR_JSON_RESPONSE ||
                         format == OA_ANALYSIS_JSON || format == OA_AUDIT_JSON || format == CUSTOMER_RESPONSE;
     if (status_error) {
         long http_code = 0L;
-        if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code) != CURLE_OK ||
+        CURLcode info = curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
+        if (info != CURLE_OK ||
             (require_http_200 && http_code != 200) || !accepts_http_status(format, http_code)) {
             cleanCurrentResponse();
+            if (format == BULK_ROUTE_MOVE_RESPONSE && info == CURLE_OK) {
+                int result = set_bulk_move_http_error(chunk.memory, chunk.size);
+                free(chunk.memory);
+                return result;
+            }
             if (keep_error_body)
                 current_response.m_raw_resp = chunk.memory;
             else
@@ -2237,6 +2247,151 @@ static bool append_json_item(json_object *array, json_object *value)
         return false;
     }
     return true;
+}
+
+/* Error replies may echo the key either as text or as part of the request URL. */
+static bool append_move_message(json_object *messages, const char *text, size_t length,
+                                const char *const keys[], const size_t key_lengths[])
+{
+    struct byte_buffer safe = {0};
+    size_t start = 0, at = 0;
+    while (at < length) {
+        size_t match = 0;
+        for (size_t i = 0; i < 3; ++i) {
+            size_t n = key_lengths[i];
+            if (n > match && n <= length - at && curl_strnequal(text + at, keys[i], n))
+                match = n;
+        }
+        if (!match) {
+            ++at;
+            continue;
+        }
+        if (append_bytes(&safe, text + start, 1, at - start) != at - start || !append_text(&safe, "REDACTED"))
+            goto failed;
+        at += match;
+        start = at;
+    }
+    if (append_bytes(&safe, text + start, 1, length - start) != length - start || safe.size > INT_MAX)
+        goto failed;
+    bool ok = append_json_item(messages, json_object_new_string_len(safe.memory, (int)safe.size));
+    free(safe.memory);
+    return ok;
+failed:
+    free(safe.memory);
+    return false;
+}
+
+static bool flatten_move_messages(json_object *messages, json_object *field,
+                                  const char *const keys[], const size_t key_lengths[])
+{
+    switch (json_object_get_type(field)) {
+        case json_type_array:
+            for (size_t i = 0; i < json_object_array_length(field); ++i)
+                if (!flatten_move_messages(messages, json_object_array_get_idx(field, i), keys, key_lengths))
+                    return false;
+            return true;
+        case json_type_object: {
+            json_object_object_foreach(field, name, value) {
+                (void)name;
+                if (!flatten_move_messages(messages, value, keys, key_lengths))
+                    return false;
+            }
+            return true;
+        }
+        case json_type_null:
+        case json_type_boolean:
+            return true;
+        default: {
+            const char *text = json_object_get_string(field);
+            if (!text)
+                return false;
+            size_t length = json_object_is_type(field, json_type_string) ?
+                            (size_t)json_object_get_string_len(field) : strlen(text);
+            return !length || append_move_message(messages, text, length, keys, key_lengths);
+        }
+    }
+}
+
+static int set_bulk_move_http_error(const char *body, size_t size)
+{
+    static const char *const fields[] = {"errors", "messages", "message", "error"};
+    json_object *reply = NULL, *normalized = json_object_new_object(), *messages = json_object_new_array();
+    char *form_key = escape_form_value(m_key, 0), *url_key = curl_easy_escape(curl, m_key, 0);
+    int result = ERR_CURL;
+    if (!form_key || !url_key || !normalized || !messages)
+        goto done;
+    const char *keys[] = {m_key, form_key, url_key};
+    const size_t lengths[] = {strlen(m_key), strlen(form_key), strlen(url_key)};
+    if (body && size == strlen(body) && parse_object_body(body, &reply) == 0) {
+        for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i) {
+            json_object *field = NULL;
+            if (json_object_object_get_ex(reply, fields[i], &field) &&
+                !flatten_move_messages(messages, field, keys, lengths))
+                goto done;
+            if (json_object_array_length(messages))
+                break;
+        }
+    }
+    if (!json_object_array_length(messages) &&
+        !append_json_item(messages, json_object_new_string("Unexpected server response")))
+        goto done;
+    if (!add_json_member(normalized, "errors", json_object_get(messages)))
+        goto done;
+    const char *json = json_object_to_json_string_ext(normalized, JSON_C_TO_STRING_PLAIN);
+    current_response.m_raw_resp = json ? malloc(strlen(json) + 1) : NULL;
+    if (!current_response.m_raw_resp)
+        goto done;
+    strcpy(current_response.m_raw_resp, json);
+    current_response.m_json_resp = json_object_get(normalized);
+    result = ERR_CURL_RESP;
+done:
+    setCurrentResponse(result, "Address move failed", sizeof("Address move failed") - 1);
+    json_object_put(reply);
+    json_object_put(messages);
+    json_object_put(normalized);
+    curl_free(url_key);
+    curl_free(form_key);
+    return result;
+}
+
+int move_addresses_to_route_v4(const char *route_id, const struct RouteAddressMove *addresses, size_t count)
+{
+    if (!*m_key || str_empty(route_id) || !addresses || !count)
+        return ERR_PARAM;
+    json_object *body = json_object_new_object(), *items = json_object_new_array();
+    char *route = NULL, *key = NULL, *url = NULL;
+    int result = ERR_CURL;
+    if (!body || !items || !add_json_member(body, "addresses", json_object_get(items)))
+        goto done;
+    for (size_t i = 0; i < count; ++i) {
+        const struct RouteAddressMove *address = &addresses[i];
+        if (address->route_destination_id <= 0 || (address->sequence_no && *address->sequence_no < 0) ||
+            (address->is_depot && *address->is_depot != 0 && *address->is_depot != 1) ||
+            (!address->sequence_no && (!address->is_depot || !*address->is_depot))) {
+            result = ERR_PARAM;
+            goto done;
+        }
+        json_object *item = json_object_new_object();
+        if (!append_json_item(items, item) ||
+            !add_json_member(item, "route_destination_id", json_object_new_int64(address->route_destination_id)) ||
+            (address->sequence_no && !add_json_member(item, "sequence_no", json_object_new_int64(*address->sequence_no))) ||
+            (address->is_depot && !add_json_member(item, "is_depot", json_object_new_boolean(*address->is_depot))))
+            goto done;
+    }
+    route = escape_form_value(route_id, 0);
+    key = escape_form_value(m_key, 0);
+    if (route && key)
+        url = curl_maprintf(V4_ROUTE_BY_ID_URL "%s&api_key=%s", route, key);
+    const char *json = json_object_to_json_string_ext(body, JSON_C_TO_STRING_PLAIN);
+    if (url && json)
+        result = request_json_url(REQ_PUT, url, json, BULK_ROUTE_MOVE_RESPONSE, false);
+done:
+    curl_free(url);
+    curl_free(key);
+    curl_free(route);
+    json_object_put(items);
+    json_object_put(body);
+    return result;
 }
 
 int insert_route_break_v5(enum RouteBreakAuth auth, enum RouteBreakRule rule, int duration, int amount,

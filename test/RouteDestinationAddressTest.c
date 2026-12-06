@@ -786,6 +786,71 @@ done:
     return result;
 }
 
+static int check_bulk_move(void)
+{
+    const char route[] = "zone/4 +&?";
+    const char endpoint[] = "https://api.route4me.com/api.v4/route.php?route_id=zone%2F4+%2B%26%3F" AUTH;
+    const int yes = 1, no = 0, invalid = 2;
+    const int64_t first = 0, last = INT64_MAX, negative = -1;
+    struct RouteAddressMove addresses[] = {{42, NULL, &yes}, {INT64_MAX, &last, &no}, {7, &first, NULL}};
+    const char body[] = "{\"addresses\":[{\"route_destination_id\":42,\"is_depot\":true},"
+                        "{\"route_destination_id\":9223372036854775807,\"sequence_no\":9223372036854775807,"
+                        "\"is_depot\":false},{\"route_destination_id\":7,\"sequence_no\":0}]}";
+    const char *const success[] = {"{ \"addresses\":[],\"extra\":true }\n", "null", "[1,2]", "{\"errors\":[\"kept\"]}"};
+    const long status[] = {200, 201, 303, 399};
+    const struct { long code; const char *reply; const char *messages; } errors[] = {
+        {400, "{\"errors\":[\"one OFF&LINE\",\"two off%26line\"],\"message\":\"unused\"}",
+              "[\"one REDACTED\",\"two REDACTED\"]"},
+        {422, "{\"errors\":false,\"messages\":{\"address\":[\"\",null,[1,2.5,\"bad\"]],\"route\":\"busy\"}}",
+              "[\"1\",\"2.5\",\"bad\",\"busy\"]"},
+        {500, "{\"errors\":[],\"messages\":{},\"message\":\"denied\",\"extra\":\"off&line\"}", "[\"denied\"]"},
+        {199, "{\"message\":true,\"error\":\"conflict\"}", "[\"conflict\"]"},
+        {403, "{\"errors\":[null,false,\"\"]}", "[\"Unexpected server response\"]"},
+        {404, "[\"off&line\"]", "[\"Unexpected server response\"]"},
+        {503, "service unavailable: off&line", "[\"Unexpected server response\"]"},
+        {501, "", "[\"Unexpected server response\"]"}
+    };
+    int result = 0;
+    for (size_t i = 0; i < sizeof(status) / sizeof(status[0]); ++i) {
+        expect(endpoint, "PUT", body, success[i]);
+        reply_status = status[i];
+        CHECK(move_addresses_to_route_v4(route, addresses, 3) == 0 && matched() && !getErrorCode());
+    }
+    for (size_t i = 0; i < sizeof(errors) / sizeof(errors[0]); ++i) {
+        expect(endpoint, "PUT", body, errors[i].reply);
+        reply_status = errors[i].code;
+        CHECK(move_addresses_to_route_v4(route, addresses, 3) == ERR_CURL_RESP &&
+              getErrorCode() == ERR_CURL_RESP && transfers == 1 && !mismatch && !headers);
+        json_object *messages = NULL;
+        CHECK(json_object_object_get_ex(getJSONResponse(), "errors", &messages) &&
+              json_object_object_length(getJSONResponse()) == 1 &&
+              !strcmp(json_object_to_json_string_ext(messages, JSON_C_TO_STRING_PLAIN), errors[i].messages));
+        CHECK(getRawResponse() && !strcmp(getRawResponse(), json_object_to_json_string_ext(getJSONResponse(), JSON_C_TO_STRING_PLAIN)));
+        CHECK(getErrorMessage() && !strcmp(getErrorMessage(), "Address move failed"));
+    }
+    expect(endpoint, "PUT", body, "{} trailing");
+    CHECK(move_addresses_to_route_v4(route, addresses, 3) == ERR_JSON && matched() && !getJSONResponse());
+    expect(endpoint, "PUT", body, "");
+    reply_status = 204;
+    CHECK(move_addresses_to_route_v4(route, addresses, 3) == ERR_JSON && matched() && !getJSONResponse());
+    expect(endpoint, "PUT", body, "{\"addresses\":[]}");
+    CHECK(move_addresses_to_route_v4(route, addresses, 3) == 0 && matched() && !getErrorCode() && !getErrorMessage());
+    expect(NULL, NULL, NULL, NULL);
+    CHECK(move_addresses_to_route_v4(NULL, addresses, 3) == ERR_PARAM);
+    CHECK(move_addresses_to_route_v4(route, NULL, 3) == ERR_PARAM && move_addresses_to_route_v4(route, addresses, 0) == ERR_PARAM);
+    addresses[2].route_destination_id = 0;
+    CHECK(move_addresses_to_route_v4(route, addresses, 3) == ERR_PARAM);
+    addresses[2].route_destination_id = 7;
+    addresses[2].sequence_no = &negative;
+    CHECK(move_addresses_to_route_v4(route, addresses, 3) == ERR_PARAM);
+    addresses[2].sequence_no = NULL;
+    CHECK(move_addresses_to_route_v4(route, addresses, 3) == ERR_PARAM);
+    addresses[2].is_depot = &invalid;
+    CHECK(move_addresses_to_route_v4(route, addresses, 3) == ERR_PARAM && !transfers);
+done:
+    return result;
+}
+
 int main(void)
 {
     char legacy_key[] = "offline", key[] = "off&line";
@@ -800,6 +865,9 @@ int main(void)
     init(empty_key, 0);
     expect(NULL, NULL, NULL, NULL);
     CHECK(rename_route_v4("r", "new") == ERR_PARAM && !transfers);
+    const int depot = 1;
+    const struct RouteAddressMove move = {1, NULL, &depot};
+    CHECK(move_addresses_to_route_v4("r", &move, 1) == ERR_PARAM && !transfers);
     CHECK(request_route_geometry_v4(ROUTE_GEOMETRY_POINTS, "route", "{}") == ERR_PARAM && !transfers);
     options = json_object_new_object();
     CHECK(options && update_route_address_v4(options) == ERR_PARAM && !transfers);
@@ -833,6 +901,7 @@ int main(void)
     init(key, 0);
     CHECK(check_route_geometry() == 0);
     CHECK(check_rename() == 0);
+    CHECK(check_bulk_move() == 0);
     CHECK(check_destination_update_profiles() == 0);
     CHECK(check_bearer_stop_status() == 0);
     CHECK(check_remove_address() == 0);
