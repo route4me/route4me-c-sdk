@@ -28,7 +28,7 @@ static struct curl_slist *headers;
 static curl_write_callback writer;
 static void *writer_data;
 static int mismatch, transfers, expect_accept, expect_urlencoded, expect_bearer;
-static int expect_go_json, expect_utf8_form;
+static int expect_go_json, expect_utf8_form, expect_default_put;
 static long reply_status;
 
 static void expect(const char *endpoint, const char *verb, const char *payload, const char *response)
@@ -42,7 +42,7 @@ static void expect(const char *endpoint, const char *verb, const char *payload, 
     writer = NULL;
     writer_data = NULL;
     mismatch = transfers = expect_accept = expect_urlencoded = expect_bearer = 0;
-    expect_go_json = expect_utf8_form = 0;
+    expect_go_json = expect_utf8_form = expect_default_put = 0;
     reply_status = 200;
 }
 
@@ -136,6 +136,9 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
             mismatch = 1;
     } else if (expect_urlencoded) {
         if (headers || strcmp(method, "POST") || !body)
+            mismatch = 1;
+    } else if (expect_default_put) {
+        if (headers || strcmp(method, "PUT") || !body)
             mismatch = 1;
     } else if (expected_body) {
         if (!fields || !fields->data || strcmp(fields->data, "Content-Type: application/json"))
@@ -399,6 +402,64 @@ static int check_address_update(void)
 done:
     json_object_put(address);
     json_object_put(original);
+    return result;
+}
+
+static int check_destination_update_profiles(void)
+{
+    const char *route = "zone /+*~";
+    const int64_t id = INT64_MAX, zero = 0;
+    const int off = 0, on = 1, invalid = -1;
+    const char base[] = "https://api.route4me.com/api.v4/address.php?api_key=off%26line";
+    const char both[] = "https://api.route4me.com/api.v4/address.php?route_id=zone+%2F%2B%2A%7E"
+                        "&route_destination_id=9223372036854775807" AUTH;
+    const char nulls[] = "{\"parameters\":null,\"addresses\":null}";
+    json_object *params = json_tokener_parse("{\"route_name\":\"North\"}");
+    json_object *items = json_tokener_parse("[{\"sequence_no\":2},{\"sequence_no\":1}]");
+    json_object *empty = json_object_new_object();
+    int result = 0;
+    CHECK(params && items && empty);
+    expect(both, "PUT", "{\"is_visited\":false,\"is_departed\":true}", "{\"route_destination_id\":17}");
+    expect_default_put = 1;
+    reply_status = 201;
+    CHECK(set_route_address_flags_v4(route, &id, &off, &on) == 0 && matched());
+    expect("https://api.route4me.com/api.v4/address.php?route_id=" AUTH, "PUT", "{\"is_departed\":false}", "");
+    expect_default_put = 1;
+    reply_status = 204;
+    CHECK(set_route_address_flags_v4("", NULL, NULL, &off) == 0 && matched() && !getJSONResponse());
+    expect("https://api.route4me.com/api.v4/address.php?route_destination_id=0" AUTH, "PUT", "{\"is_visited\":true}", "{\"errors\":[]}");
+    expect_default_put = 1;
+    CHECK(set_route_address_flags_v4(NULL, &zero, &on, NULL) == ERR_API && matched() && getJSONResponse());
+    expect(base, "PUT", "[]", "{\"errors\":null}");
+    expect_default_put = 1;
+    CHECK(set_route_address_flags_v4(NULL, NULL, NULL, NULL) == 0 && matched());
+    expect(both, "PUT", "{\"parameters\":{\"route_name\":\"North\"},\"addresses\":[{\"sequence_no\":2},{\"sequence_no\":1}]}",
+           "{\"addresses\":[{\"sequence_no\":2},{\"sequence_no\":1}]}");
+    reply_status = 202;
+    CHECK(update_route_address_collection_v4(route, &id, params, items, "Content-Type: application/json") == 0 && matched());
+    CHECK(json_object_equal(json_object_object_get(getJSONResponse(), "addresses"), items));
+    expect(base, "PUT", "{\"parameters\":[],\"addresses\":null}", "{}");
+    expect_default_put = 1;
+    CHECK(update_route_address_collection_v4(NULL, NULL, empty, NULL, NULL) == 0 && matched());
+    expect(base, "PUT", nulls, "{\"errors\":[\"bad address\"]}");
+    expect_default_put = 1;
+    CHECK(update_route_address_collection_v4(NULL, NULL, NULL, NULL, NULL) == ERR_API && matched() && getJSONResponse());
+    expect(base, "PUT", nulls, "broken");
+    expect_default_put = 1;
+    CHECK(update_route_address_collection_v4(NULL, NULL, NULL, NULL, NULL) == ERR_JSON && matched() && !getJSONResponse());
+    expect(base, "PUT", nulls, "{\"status\":true}");
+    expect_default_put = 1;
+    reply_status = 403;
+    CHECK(update_route_address_collection_v4(NULL, NULL, NULL, NULL, NULL) == ERR_CURL_RESP && transfers == 1 && !mismatch);
+    expect(NULL, NULL, NULL, NULL);
+    CHECK(set_route_address_flags_v4(NULL, NULL, &invalid, &on) == ERR_PARAM && !transfers);
+    CHECK(update_route_address_collection_v4(NULL, NULL, items, NULL, NULL) == ERR_PARAM && !transfers);
+    CHECK(update_route_address_collection_v4(NULL, NULL, NULL, params, NULL) == ERR_PARAM && !transfers);
+    CHECK(update_route_address_collection_v4(NULL, NULL, NULL, NULL, "X-Header: test\r\nX-Other: value") == ERR_PARAM && !transfers);
+done:
+    json_object_put(params);
+    json_object_put(items);
+    json_object_put(empty);
     return result;
 }
 
@@ -721,6 +782,7 @@ int main(void)
     init(key, 0);
     CHECK(check_route_geometry() == 0);
     CHECK(check_rename() == 0);
+    CHECK(check_destination_update_profiles() == 0);
     CHECK(check_bearer_stop_status() == 0);
     CHECK(check_remove_address() == 0);
     CHECK(check_address_update() == 0);
