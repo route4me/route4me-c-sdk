@@ -1,13 +1,16 @@
+#define _POSIX_C_SOURCE 200809L
 #include <curl/curl.h>
 #include <route4me.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define ENDPOINT "https://api.route4me.com/api/track/view_user_locations.php"
 #define ASSET "https://api.route4me.com/api/asset/find_route.php"
 #define LEGACY "https://www.route4me.com/api.v4/status.php"
 #define KEY "api_key=off%26line"
+#define MEMBER_EXPORT "https://wh.route4me.com/modules/api/v5.0/tracking-history/export?" KEY "&format=json&member_id="
 #define QUERY "query=A%26B%20%23%2F"
 #define DEVICE_ARGS "?route_id=r%2F7%20%26%23&" KEY
 #define ROUTE_DEVICE "https://api.route4me.com/get_device_location.php" DEVICE_ARGS
@@ -21,6 +24,7 @@ static const char *url, *expected_url, *alternate_url, *reply;
 static curl_write_callback writer;
 static void *writer_data;
 static int mismatch, transfers;
+static long status_code;
 
 static void expect(const char *first, const char *alternate, const char *response)
 {
@@ -31,6 +35,7 @@ static void expect(const char *first, const char *alternate, const char *respons
     writer = NULL;
     writer_data = NULL;
     mismatch = transfers = 0;
+    status_code = 200;
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -72,6 +77,18 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     return CURLE_OK;
 }
 
+CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
+{
+    (void)handle;
+    if (info != CURLINFO_RESPONSE_CODE)
+        return CURLE_UNKNOWN_OPTION;
+    va_list args;
+    va_start(args, info);
+    *va_arg(args, long *) = status_code;
+    va_end(args);
+    return CURLE_OK;
+}
+
 static int matched(void)
 {
     return transfers == 1 && !mismatch && getRawResponse() && !strcmp(getRawResponse(), reply);
@@ -82,7 +99,38 @@ static int matched(void)
     result = 1; goto done; \
 } } while (0)
 
-int main(void)
+int __real_main(int argc, char **argv);
+
+static int check_member_export(void)
+{
+    const char endpoint[] = MEMBER_EXPORT "9223372036854775807";
+    const char page[] = "{\"data\":[{\"s\":1,\"su\":\"unit\",\"lt\":\"1.25\",\"m\":4294967317,"
+                        "\"lg\":\"-2.5\",\"d\":0,\"ts\":4294967400,\"ts_friendly\":\"later\",\"src\":\"gps\"},"
+                        "{\"extra\":null,\"ts\":1}],\"metadata\":{\"more\":false}}";
+    int result = 0;
+    json_object *expected_page = json_tokener_parse(page);
+    expect(endpoint, NULL, page);
+    CHECK(expected_page && export_member_tracking_history_v5(INT64_MAX) == 0 && matched() &&
+          json_object_equal(getJSONResponse(), expected_page));
+    const char *invalid[] = {"", "not JSON", "null", "[]", "{}", "{\"data\":null}", "{\"data\":[null]}"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        expect(endpoint, NULL, invalid[i]);
+        CHECK(export_member_tracking_history_v5(INT64_MAX) == ERR_JSON && matched() && !getJSONResponse());
+    }
+    expect(endpoint, NULL, "{\"data\":[]}");
+    status_code = 403;
+    CHECK(export_member_tracking_history_v5(INT64_MAX) == ERR_CURL_RESP && transfers == 1 &&
+          !mismatch && !getJSONResponse());
+    expect(endpoint, NULL, "{\"data\":[]}");
+    CHECK(export_member_tracking_history_v5(INT64_MAX) == 0 && matched() && !getErrorCode());
+    expect(NULL, NULL, NULL);
+    CHECK(export_member_tracking_history_v5(0) == ERR_PARAM && export_member_tracking_history_v5(-1) == ERR_PARAM && !transfers);
+done:
+    json_object_put(expected_page);
+    return result;
+}
+
+int __wrap_main(void)
 {
     char key[] = "off&line";
     const char locations[] = "[{\"member_id\":17}]";
@@ -91,12 +139,22 @@ int main(void)
     json_object *ids = NULL, *expected = NULL;
     int result = 0;
     char legacy_key[] = "offline";
+    char *args[] = {"RouteDeviceHistory", "export-member", "4294967301", NULL};
+    CHECK(setenv("ROUTE4ME_API_KEY", key, 1) == 0);
+    expect(MEMBER_EXPORT "4294967301", NULL, "{\"data\":[]}");
+    CHECK(__real_main(3, args) == EXIT_SUCCESS && transfers == 1 && !mismatch);
+    char empty_key[] = "";
+    init(empty_key, 0);
+    expect(NULL, NULL, NULL);
+    CHECK(export_member_tracking_history_v5(1) == ERR_PARAM && !transfers);
+    cleanUp();
     init(legacy_key, 0);
     expect(LEGACY "?api_key=offline&tracking=sample-id", NULL, "{\"status\":true}");
     CHECK(asset_tracking("sample-id") == 0 && matched());
     cleanUp();
 
     init(key, 0);
+    CHECK(check_member_export() == 0);
 
     expect(ENDPOINT "?" KEY "&" QUERY, ENDPOINT "?" QUERY "&" KEY, locations);
     CHECK(search_user_locations("A&B #/") == 0 && matched());

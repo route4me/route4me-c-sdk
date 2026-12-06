@@ -4117,6 +4117,32 @@ int asset_tracking(const char *id)
 
 #define USER_LOCATIONS_URL "https://api.route4me.com/api/track/view_user_locations.php"
 
+int export_member_tracking_history_v5(int64_t member_id)
+{
+    if (!*m_key || member_id <= 0)
+        return ERR_PARAM;
+    char *key = curl_easy_escape(curl, m_key, 0);
+    if (!key)
+        return ERR_CURL;
+    char *url = curl_maprintf("https://wh.route4me.com/modules/api/v5.0/tracking-history/export"
+                              "?api_key=%s&format=json&member_id=%" PRId64, key, member_id);
+    curl_free(key);
+    int result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, false);
+    curl_free(url);
+    if (result)
+        return result;
+
+    json_object *rows = NULL;
+    if (json_object_object_get_ex(getJSONResponse(), "data", &rows) &&
+        json_array_contains_only(rows, json_type_object))
+        return 0;
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    const char message[] = "Expected a tracking history object with a data array of records";
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
 int purchase_user_license(json_object *purchase)
 {
     static const char *const required[] = {
