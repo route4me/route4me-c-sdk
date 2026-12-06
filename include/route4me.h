@@ -1195,6 +1195,12 @@ int reverse_geocoding(const char *addresses, const char *format);
  */
 int geocode_address(const char *address, const int *detailed);
 
+/** Calculate distance between two nonempty addresses. On an HTTP response,
+ * read exactly *response_size bytes from getRawResponse(). The service can
+ * return a number or explanatory text. Any HTTP 2xx succeeds; an HTTP error
+ * returns ERR_CURL_RESP and retains its body. response_size is required. */
+int calculate_address_distance(const char *start, const char *end, size_t *response_size);
+
 /** Return autocomplete suggestions for a nonempty address query. Use 0 or 1
  * for each flag to include address-book contacts and orders respectively.
  */
