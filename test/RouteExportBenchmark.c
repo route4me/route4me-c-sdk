@@ -6,7 +6,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <time.h>
+#include <unistd.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr, "Route export benchmark failed at line %d: %s\n", __LINE__, #expr); exit(1); \
@@ -277,6 +279,23 @@ static void check_recovery(void)
 #endif
 }
 
+/* Start each timing workload with the same allocator and libcurl state.
+ * The large-then-small case still runs both requests in the same session. */
+static void time_workload(const struct workload *w)
+{
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        init(key, 0);
+        workload(w, 1);
+        cleanUp();
+        CHECK(fflush(stdout) == 0);
+        _exit(0);
+    }
+    int status;
+    CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 2 && (!strcmp(argv[1], "--check") || !strcmp(argv[1], "--time")));
@@ -288,12 +307,17 @@ int main(int argc, char **argv)
         binary[i] = i % 4 ? (unsigned char)(1 + i % 255) : 0;
     for (size_t i = 0; i < ARRAY_COUNT(columns); ++i)
         columns[i] = names[i % ARRAY_COUNT(names)];
+    if (measure) {
+        for (size_t i = 0; i < ARRAY_COUNT(workloads); ++i)
+            time_workload(&workloads[i]);
+        time_workload(&after_large);
+        return 0;
+    }
     init(key, 0);
     for (size_t i = 0; i < ARRAY_COUNT(workloads); ++i)
-        workload(&workloads[i], measure);
-    workload(&after_large, measure);
-    if (!measure)
-        check_recovery();
+        workload(&workloads[i], 0);
+    workload(&after_large, 0);
+    check_recovery();
     cleanUp();
 #ifdef SDK_BENCHMARK_ALLOCATIONS
     for (size_t i = 0; i < ARRAY_COUNT(workloads); ++i) {

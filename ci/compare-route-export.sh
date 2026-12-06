@@ -6,9 +6,13 @@ build=${2:?usage: compare-route-export.sh DEPENDENCY_PREFIX RELEASE_BUILD [expor
 workload=${3:-export}
 tracked=(-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free)
 case "$workload" in
-    export) caller=RouteExportBenchmark ;;
+    export)
+        caller=RouteExportBenchmark
+        baseline=189f5f041c55a72912859b88f2722a99f51b7c68
+        ;;
     data)
         caller=RouteDataBenchmark
+        baseline=cae017c43c729b3fc2b50410dad587d583278998
         printf 'Route-data timings use process CPU nanoseconds per call.\n'
         tracked+=(-Wl,--wrap=json_object_new_string,--wrap=json_object_array_add,--wrap=json_object_array_get_idx
                   -Wl,--wrap=json_object_to_json_string_ext,--wrap=json_tokener_parse_ex,--wrap=json_object_is_type)
@@ -17,7 +21,6 @@ case "$workload" in
 esac
 export PATH="$prefix/bin:$PATH" PKG_CONFIG_PATH="$prefix/lib/pkgconfig" LD_LIBRARY_PATH="$prefix/lib" LC_ALL=C
 
-baseline=cae017c43c729b3fc2b50410dad587d583278998
 git_here=(git -c safe.directory="$(pwd -P)")
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
