@@ -600,8 +600,9 @@ static char *url_with_api_key(const char *prefix, const char *id, const char *qu
     return url;
 }
 
-static int request_json_url_with_headers(enum ReqType method, const char *url, const char *body,
-                                         enum response_format format, bool content_type_json, bool accept_json)
+static int request_json_url_with_extra_header(enum ReqType method, const char *url, const char *body,
+                                              enum response_format format, bool content_type_json,
+                                              bool accept_json, const char *extra_header)
 {
     struct curl_slist *headers = NULL;
     int result = ERR_CURL;
@@ -618,6 +619,12 @@ static int request_json_url_with_headers(enum ReqType method, const char *url, c
             goto done;
         headers = with_accept;
     }
+    if (extra_header) {
+        struct curl_slist *extended = curl_slist_append(headers, extra_header);
+        if (!extended)
+            goto done;
+        headers = extended;
+    }
     result = transfer_request(method, url, body, NULL, headers, format);
     CURL *easy = format == OA_SESSION_JSON ? oa_session_http : curl;
     if (headers)
@@ -627,6 +634,12 @@ static int request_json_url_with_headers(enum ReqType method, const char *url, c
 done:
     curl_slist_free_all(headers);
     return result;
+}
+
+static int request_json_url_with_headers(enum ReqType method, const char *url, const char *body,
+                                         enum response_format format, bool content_type_json, bool accept_json)
+{
+    return request_json_url_with_extra_header(method, url, body, format, content_type_json, accept_json, NULL);
 }
 
 static int request_json_url(enum ReqType method, const char *url, const char *body,
@@ -5531,6 +5544,63 @@ int logout_oa_user(void)
     if (!result || !had_session)
         clear_oa_session();
     return result;
+}
+
+#define OA_API_KEYS_URL "https://oa.route4me.com/api/v1/api_keys"
+
+static int oa_api_key_request(enum OaApiKeyAuth auth, const char *token, const int64_t *offset,
+                              const int64_t *limit, const char *body)
+{
+    if ((auth == OA_API_KEY_QUERY && (!*m_key || token)) ||
+        (auth == OA_API_KEY_SESSION_TOKEN && (str_empty(token) || strpbrk(token, "\r\n"))) ||
+        (auth != OA_API_KEY_QUERY && auth != OA_API_KEY_SESSION_TOKEN))
+        return oa_account_error(ERR_PARAM);
+    char *url = auth == OA_API_KEY_QUERY ? url_with_api_key(OA_API_KEYS_URL, NULL, "?") : curl_maprintf("%s", OA_API_KEYS_URL);
+    char *header = token ? curl_maprintf("x-auth-token: %s", token) : NULL;
+    int result = ERR_CURL;
+    if (!url || (token && !header))
+        goto done;
+    char offset_text[sizeof("-9223372036854775808")], limit_text[sizeof("-9223372036854775808")];
+    if (offset)
+        snprintf(offset_text, sizeof(offset_text), "%" PRId64, *offset);
+    if (limit)
+        snprintf(limit_text, sizeof(limit_text), "%" PRId64, *limit);
+    if (!append_query_filter(&url, "offset", offset ? offset_text : NULL) ||
+        !append_query_filter(&url, "limit", limit ? limit_text : NULL))
+        goto done;
+    result = request_json_url_with_extra_header(body ? REQ_POST : REQ_GET, url, body, OA_PRIVATE_JSON,
+                                                body != NULL, true, header);
+done:
+    curl_free(header);
+    curl_free(url);
+    if (result)
+        return oa_account_error(result);
+    json_object *reply = getJSONResponse(), *data = NULL;
+    if (json_object_is_type(reply, json_type_object) && json_object_object_get_ex(reply, "data", &data) &&
+        (body ? json_object_is_type(data, json_type_object) : json_array_contains_only(data, json_type_object)))
+        return 0;
+    if (json_object_is_type(reply, json_type_object) && json_object_object_get_ex(reply, "error", &data) &&
+        is_nonblank_json_string(data))
+        return oa_account_error(ERR_CURL_RESP);
+    return oa_account_error(ERR_JSON);
+}
+
+int list_oa_api_keys(enum OaApiKeyAuth auth, const char *session_token, const int64_t *offset, const int64_t *limit)
+{
+    return oa_api_key_request(auth, session_token, offset, limit, NULL);
+}
+
+int create_oa_api_key(enum OaApiKeyAuth auth, const char *session_token, const char *json_body)
+{
+    json_object *fields = NULL, *user_id = NULL;
+    int result = parse_object_body(json_body, &fields);
+    if (result)
+        return oa_account_error(result);
+    bool valid = !json_object_object_get_ex(fields, "user_id", &user_id) || json_object_is_type(user_id, json_type_string);
+    json_object_put(fields);
+    if (!valid)
+        return oa_account_error(ERR_PARAM);
+    return oa_api_key_request(auth, session_token, NULL, NULL, json_body);
 }
 
 static int oa_directory_request(enum ReqType method, enum OaDirectoryGroup group, const char *suffix,

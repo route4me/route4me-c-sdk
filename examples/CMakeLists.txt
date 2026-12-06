@@ -243,6 +243,9 @@ TARGET_LINK_LIBRARIES(OaMemberDevices route4me)
 ADD_EXECUTABLE(OaAccountSession OaAccountSession.c)
 TARGET_LINK_LIBRARIES(OaAccountSession route4me)
 
+ADD_EXECUTABLE(OaApiKeys OaApiKeys.c)
+TARGET_LINK_LIBRARIES(OaApiKeys route4me)
+
 ADD_EXECUTABLE(DetectStops DetectStops.c)
 TARGET_LINK_LIBRARIES(DetectStops route4me)
 
