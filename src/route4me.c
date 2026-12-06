@@ -196,7 +196,7 @@ static const char *json_payload(json_object *body)
 }
 
 enum response_format { LEGACY_JSON, LEGACY_CONTAINER_JSON, STRICT_JSON, STRICT_2XX_JSON, STRICT_2XX_JSON_OR_EMPTY,
-                       DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON,
+                       ADDRESS_VISIT_BYTES, DEVICE_LICENSE_RESPONSE, ACTIVATION_JSON,
                        ACCOUNT_REGISTRATION_RESPONSE, WEBINAR_FORM_RESPONSE, WEBINAR_JSON_RESPONSE, USER_LICENSE_RESPONSE,
                        BULK_VEHICLE_ACTION_JSON, BARCODE_RESPONSE, VEHICLE_ORDER_RESPONSE,
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
@@ -266,6 +266,9 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
                                       size_t *download_size)
 {
     struct byte_buffer chunk = {0};
+    bool raw_visit = format == ADDRESS_VISIT_BYTES;
+    if (raw_visit)
+        format = STRICT_2XX_JSON;
     bool empty_ack = (format == BARCODE_RESPONSE && method == REQ_POST) || format == STRICT_2XX_JSON_OR_EMPTY;
     bool go_mark_visit = format == GO_MARK_VISIT_RESPONSE;
     bool require_http_200 = format == STRICT_200_JSON || go_mark_visit;
@@ -395,7 +398,9 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
                 free(chunk.memory);
                 return result;
             }
-            if (keep_error_body)
+            if (raw_visit)
+                *download_size = chunk.size;
+            if (keep_error_body || raw_visit)
                 current_response.m_raw_resp = chunk.memory;
             else
                 free(chunk.memory);
@@ -410,7 +415,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
             empty_ack = true;
         if (http_code == 204 && format == PHP_JSON_OR_204)
             format = STRICT_204_EMPTY;
-        if (format == OA_ANALYSIS_DOWNLOAD || format == ROUTE_EXPORT_DOWNLOAD) {
+        if (raw_visit || format == OA_ANALYSIS_DOWNLOAD || format == ROUTE_EXPORT_DOWNLOAD) {
             cleanCurrentResponse();
             if (format == OA_ANALYSIS_DOWNLOAD && !chunk.size) {
                 free(chunk.memory);
@@ -1951,6 +1956,37 @@ int update_route_address_visit(const char *route_id, int64_t address_id, int vis
         return ERR_PARAM;
     char *url = route_address_flag_url(VISITED_ACTION_URL, "is_visited", route_id, address_id, visited, &member_id);
     return put_destination_visit(url, NULL);
+}
+
+int update_route_address_visited_raw(const char *route_id, const char *address_id, int visited,
+                                     int64_t member_id, size_t *response_size, long *http_status)
+{
+    if (http_status)
+        *http_status = 0;
+    if (!response_size)
+        return ERR_PARAM;
+    *response_size = 0;
+    if (!*m_key || str_empty(route_id) || str_empty(address_id) || (visited != 0 && visited != 1))
+        return ERR_PARAM;
+
+    char *key = curl_easy_escape(curl, m_key, 0);
+    char *route = curl_easy_escape(curl, route_id, 0);
+    char *address = curl_easy_escape(curl, address_id, 0);
+    char *url = NULL;
+    if (key && route && address)
+        url = curl_maprintf("https://api.route4me.com/api/address/update_address_visited.php"
+                            "?api_key=%s&route_id=%s&address_id=%s&is_visited=%d&member_id=%" PRId64,
+                            key, route, address, visited, member_id);
+    curl_free(key);
+    curl_free(route);
+    curl_free(address);
+    if (!url)
+        return ERR_CURL;
+    int result = transfer_request_with_size(REQ_PUT, url, NULL, NULL, NULL, ADDRESS_VISIT_BYTES, response_size);
+    if (http_status)
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, http_status);
+    curl_free(url);
+    return result;
 }
 
 static int put_detected_flag(const char *route_id, int64_t destination_id, int value, const char *flag)
