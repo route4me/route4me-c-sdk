@@ -19,6 +19,36 @@ static int number(const char *text, intmax_t max, intmax_t *out)
     return 1;
 }
 
+static int hidden_flag(const char *text)
+{
+    if (!strcmp(text, "true"))
+        return 1;
+    if (!strcmp(text, "false"))
+        return 0;
+    return -1;
+}
+
+static int visibility_list(int argc, char **argv)
+{
+    int64_t times[2];
+    const int64_t *bounds[2] = {NULL, NULL};
+    for (int i = 3; i < argc; ++i) {
+        if (!strcmp(argv[i], "-"))
+            continue;
+        const char *digits = argv[i] + (argv[i][0] == '-');
+        if (!*digits || digits[strspn(digits, "0123456789")])
+            return ERR_PARAM;
+        errno = 0;
+        char *end;
+        intmax_t value = strtoimax(argv[i], &end, 10);
+        if (errno == ERANGE || *end || value < INT64_MIN || value > INT64_MAX)
+            return ERR_PARAM;
+        times[i - 3] = (int64_t)value;
+        bounds[i - 3] = &times[i - 3];
+    }
+    return get_oa_activity_feed_by_visibility(hidden_flag(argv[2]), bounds[0], bounds[1]);
+}
+
 int main(int argc, char **argv)
 {
     char *api_key = getenv("ROUTE4ME_API_KEY");
@@ -31,6 +61,8 @@ int main(int argc, char **argv)
     intmax_t first, second;
     init(api_key, 0);
     int account = argc >= 2 && strcmp(argv[1], "account-v5") == 0;
+    int set_hidden = argc >= 2 && !strcmp(argv[1], "oa-set-event-hidden");
+    int list_by_visibility = argc >= 2 && !strcmp(argv[1], "oa-list-by-visibility");
     if (account && argc == 2)
         result = get_account_activities_v5(0, 40);
     else if (account && argc == 4 && number(argv[2], INT64_MAX, &first) && number(argv[3], INT64_MAX, &second))
@@ -49,6 +81,10 @@ int main(int argc, char **argv)
         result = get_oa_activity_feed((int64_t)first, (int64_t)second);
     else if (argc == 3 && strcmp(argv[1], "oa-event") == 0)
         result = get_oa_activity_feed_event(argv[2]);
+    else if (set_hidden && argc == 4)
+        result = set_oa_activity_feed_event_hidden(argv[2], hidden_flag(argv[3]));
+    else if (list_by_visibility && argc >= 3 && argc <= 5)
+        result = visibility_list(argc, argv);
 
     if (result == ERR_PARAM)
         fputs("Usage: ActivityFeedReads list LIMIT OFFSET\n"
@@ -56,10 +92,23 @@ int main(int argc, char **argv)
               "       ActivityFeedReads type ACTIVITY_TYPE LIMIT OFFSET\n"
               "       ActivityFeedReads route ROUTE_ID ACTIVITY_TYPE LIMIT OFFSET\n"
               "       ActivityFeedReads oa-range FROM_UNIX_SECONDS THROUGH_UNIX_SECONDS\n"
-              "       ActivityFeedReads oa-event EVENT_ID\n", stderr);
+              "       ActivityFeedReads oa-event EVENT_ID\n"
+              "       ActivityFeedReads oa-set-event-hidden EVENT_ID true|false\n"
+              "       ActivityFeedReads oa-list-by-visibility true|false [FROM_UNIX_SECONDS|- [THROUGH_UNIX_SECONDS|-]]\n", stderr);
     else if (result != 0)
         fprintf(stderr, "Activity feed request failed (SDK error %d).\n", result);
-    else if (account) {
+    else if (set_hidden)
+        puts("Event visibility request accepted.");
+    else if (list_by_visibility) {
+        json_object *rows = NULL;
+        if (json_object_is_type(getJSONResponse(), json_type_object))
+            json_object_object_get_ex(getJSONResponse(), "data", &rows);
+        if (json_object_is_type(rows, json_type_array)) {
+            size_t count = json_object_array_length(rows);
+            printf("%zu event%s returned.\n", count, count == 1 ? "" : "s");
+        } else
+            puts("Activity feed received.");
+    } else if (account) {
         json_object *rows = NULL;
         json_object_object_get_ex(getJSONResponse(), "results", &rows);
         size_t count = rows ? json_object_array_length(rows) : 0;

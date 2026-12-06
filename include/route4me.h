@@ -947,6 +947,16 @@ int get_oa_activity_feed(int64_t from_ts, int64_t trim_ts);
  */
 int get_oa_activity_feed_event(const char *event_id);
 
+/** Set one OA event's visibility with a single request. Pass 1 to hide the
+ * event or 0 to unhide it. The raw response can be empty or opaque text.
+ * A JSON acknowledgment is also available through getJSONResponse(). */
+int set_oa_activity_feed_event_hidden(const char *event_id, int hidden);
+
+/** Read one OA feed response with hidden=false (0) or hidden=true (1).
+ * Pass NULL to omit either Unix timestamp in seconds. A JSON object exposes
+ * the feed and its metadata. An empty or JSON null reply has no result. */
+int get_oa_activity_feed_by_visibility(int hidden, const int64_t *from_ts, const int64_t *trim_ts);
+
 /** \brief Get all users
 * \return \c 0 if the response was successfully received, \c error code if an error occurred.
 */

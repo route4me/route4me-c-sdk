@@ -94,6 +94,7 @@ static const char ADDRESS_HOST[] = "api.v4/address.php";
 static const char GPS_HOST[] = "track/set.php";
 static const char ACTIVITIES_HOST[] = "api/get_activities.php";
 static const char ACTIVITY_FEED_URL[] = "https://api.route4me.com/api.v4/activity_feed.php";
+#define OA_FEED_URL "https://oa.route4me.com/api/v1/feed"
 static const char USERS_HOST[] = "api/member/view_users.php";
 static const char AUTHENTICATION_HOST[] = "actions/authenticate.php";
 static const char TRACKING_HOST[] = "api.v4/status.php";
@@ -215,11 +216,18 @@ enum response_format { LEGACY_JSON, LEGACY_CONTAINER_JSON, STRICT_JSON, STRICT_2
                        ADDRESS_JOB_SUBMISSION, GROUP_SEARCH_RESPONSE, OA_ANALYSIS_JSON, OA_ANALYSIS_DOWNLOAD,
                        OA_AUDIT_JSON, CUSTOMER_RESPONSE, STRICT_204_EMPTY, STRICT_200_JSON, ROUTE_EXPORT_DOWNLOAD,
                        PHP_JSON_OR_204, ROUTE_RENAME_RESPONSE, V5_STATUS_RESPONSE, GO_MARK_VISIT_RESPONSE,
-                       OA_SESSION_JSON, PRIVATE_JSON,
+                       OA_SESSION_JSON, PRIVATE_JSON, PRIVATE_JSON_OR_EMPTY, PRIVATE_OPTIONAL_JSON,
                        BULK_ROUTE_MOVE_RESPONSE, ROUTE_DESTINATION_REMOVAL_RESPONSE, ORDER_ROUTE_RESPONSE, PYTHON_GROUPED_ORDERS };
 
 static void set_mark_visit_http_error(const char *body, size_t size);
 static int set_python_http_error(const char *body, size_t size, const char *message);
+static bool append_query_integer(struct byte_buffer *query, const char *name, int64_t value);
+
+static bool private_response_format(enum response_format format)
+{
+    return format == OA_SESSION_JSON || format == PRIVATE_JSON ||
+           format == PRIVATE_JSON_OR_EMPTY || format == PRIVATE_OPTIONAL_JSON;
+}
 
 static const char *response_status_error(enum response_format format)
 {
@@ -286,13 +294,15 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
 {
     struct byte_buffer chunk = {0};
     bool session_request = format == OA_SESSION_JSON;
-    bool private_request = session_request || format == PRIVATE_JSON;
+    bool private_request = private_response_format(format);
+    bool optional_json = format == PRIVATE_OPTIONAL_JSON;
+    bool empty_ack = format == PRIVATE_JSON_OR_EMPTY || format == STRICT_2XX_JSON_OR_EMPTY ||
+                     (format == BARCODE_RESPONSE && method == REQ_POST);
     CURL *easy = session_request ? oa_session_http : curl;
     bool python_response = format == BULK_ROUTE_MOVE_RESPONSE || format == PYTHON_GROUPED_ORDERS;
     bool raw_bytes = format == RAW_HTTP_BYTES;
     if (raw_bytes || private_request)
         format = STRICT_2XX_JSON;
-    bool empty_ack = (format == BARCODE_RESPONSE && method == REQ_POST) || format == STRICT_2XX_JSON_OR_EMPTY;
     bool go_mark_visit = format == GO_MARK_VISIT_RESPONSE;
     bool require_http_200 = format == STRICT_200_JSON || go_mark_visit;
     bool keep_error_body = format == V5_STATUS_RESPONSE || format == ROUTE_RENAME_RESPONSE ||
@@ -512,7 +522,7 @@ static int transfer_request_with_size(enum ReqType method, const char *url, cons
         json_tokener_free(tokener);
         if (empty_ack && chunk.size == 0)
             return CURLE_OK;
-        if (status_error && !require_json)
+        if (status_error && (!require_json || optional_json))
             return CURLE_OK;
         setCurrentResponse(ERR_JSON, szParseError, sizeof(szParseError) - 1);
         return ERR_JSON;
@@ -629,7 +639,7 @@ static int request_json_url_with_extra_header(enum ReqType method, const char *u
     CURL *easy = format == OA_SESSION_JSON ? oa_session_http : curl;
     if (headers)
         curl_easy_setopt(easy, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL);
-    if (format == OA_SESSION_JSON || format == PRIVATE_JSON)
+    if (private_response_format(format))
         curl_easy_reset(easy); /* Detach credentials and body pointers; libcurl retains in-memory cookies. */
 done:
     curl_slist_free_all(headers);
@@ -3538,7 +3548,7 @@ int get_oa_activity_feed(int64_t from_ts, int64_t trim_ts)
 {
     if (from_ts < 0 || trim_ts < from_ts)
         return ERR_PARAM;
-    char *prefix = curl_maprintf("https://oa.route4me.com/api/v1/feed/all?from_ts=%lld&trim_ts=%lld",
+    char *prefix = curl_maprintf(OA_FEED_URL "/all?from_ts=%lld&trim_ts=%lld",
                                 (long long)from_ts, (long long)trim_ts);
     if (!prefix)
         return ERR_CURL;
@@ -3551,8 +3561,44 @@ int get_oa_activity_feed_event(const char *event_id)
 {
     if (!valid_path_id(event_id))
         return ERR_PARAM;
-    return request_with_api_key(REQ_GET, "https://oa.route4me.com/api/v1/feed/event/",
+    return request_with_api_key(REQ_GET, OA_FEED_URL "/event/",
                                 event_id, "?", NULL);
+}
+
+int set_oa_activity_feed_event_hidden(const char *event_id, int hidden)
+{
+    if (!valid_path_id(event_id) || !event_id[strspn(event_id, " \t\r\n\v\f")] ||
+        !m_key[strspn(m_key, " \t\r\n\v\f")] || (hidden != 0 && hidden != 1))
+        return ERR_PARAM;
+    char *url = url_with_api_key(OA_FEED_URL "/event/", event_id, hidden ? "?hide=true&" : "?hide=false&");
+    int result = request_json_url(REQ_GET, url, NULL, PRIVATE_OPTIONAL_JSON, true);
+    curl_free(url);
+    return result;
+}
+
+int get_oa_activity_feed_by_visibility(int hidden, const int64_t *from_ts, const int64_t *trim_ts)
+{
+    if (!m_key[strspn(m_key, " \t\r\n\v\f")] || (hidden != 0 && hidden != 1))
+        return ERR_PARAM;
+
+    struct byte_buffer query = {0};
+    int result = ERR_CURL;
+    if (append_text(&query, OA_FEED_URL "/all?hidden=") && append_text(&query, hidden ? "true" : "false") &&
+        (!from_ts || append_query_integer(&query, "from_ts", *from_ts)) &&
+        (!trim_ts || append_query_integer(&query, "trim_ts", *trim_ts))) {
+        char *url = url_with_api_key(query.memory, NULL, "&");
+        result = request_json_url(REQ_GET, url, NULL, PRIVATE_JSON_OR_EMPTY, true);
+        curl_free(url);
+    }
+    free(query.memory);
+    if (!result && getJSONResponse() && !json_object_is_type(getJSONResponse(), json_type_object)) {
+        json_object_put(current_response.m_json_resp);
+        current_response.m_json_resp = NULL;
+        const char message[] = "Expected an OA activity feed object";
+        setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+        return ERR_JSON;
+    }
+    return result;
 }
 
 /* USERS */
