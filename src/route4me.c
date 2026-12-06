@@ -510,6 +510,25 @@ static int valid_path_id(const char *id)
     return !str_empty(id) && strcmp(id, ".") != 0 && strcmp(id, "..") != 0;
 }
 
+static char *escape_form_value(const char *value, int length)
+{
+    char *escaped = curl_easy_escape(curl, value, length);
+    if (!escaped)
+        return NULL;
+    /* Form encoders represent spaces with '+' and literal plus signs with "%2B". */
+    char *dst = escaped;
+    for (const char *src = escaped; *src; ++src) {
+        if (strncmp(src, "%20", 3) == 0) {
+            *dst++ = '+';
+            src += 2;
+        } else {
+            *dst++ = *src;
+        }
+    }
+    *dst = '\0';
+    return escaped;
+}
+
 /* The SDK supplies the prefix and separator; escape caller-provided values. */
 static char *url_with_api_key(const char *prefix, const char *id, const char *query_separator)
 {
@@ -2063,6 +2082,44 @@ int get_route_notes(const char *route_id, const char *destination_id)
     return request(REQ_GET, ADDRESS_HOST, props, NULL, NULL);
 }
 
+int get_route_address_notes_v4(const char *route_id, const char *destination_id, enum RouteAddressNotesFlag flag)
+{
+    if (!*m_key || str_empty(route_id) || str_empty(destination_id) ||
+        (flag != ROUTE_ADDRESS_NOTES_ONE && flag != ROUTE_ADDRESS_NOTES_TRUE))
+        return ERR_PARAM;
+
+    char *route = escape_form_value(route_id, 0);
+    char *destination = escape_form_value(destination_id, 0);
+    char *key = escape_form_value(m_key, 0);
+    char *url = NULL;
+    if (route && destination && key)
+        url = curl_maprintf(DESTINATION_ADDRESS_URL "?route_id=%s&route_destination_id=%s&notes=%s&api_key=%s",
+                            route, destination, flag == ROUTE_ADDRESS_NOTES_ONE ? "1" : "True", key);
+    curl_free(route);
+    curl_free(destination);
+    curl_free(key);
+    int result = request_json_url(REQ_GET, url, NULL, STRICT_2XX_JSON, false);
+    curl_free(url);
+    if (result)
+        return result;
+
+    json_object *reply = getJSONResponse(), *field = NULL;
+    if (json_object_is_type(reply, json_type_object)) {
+        if (json_object_object_get_ex(reply, "errors", &field) && field) {
+            const char message[] = "Address note lookup returned errors";
+            setCurrentResponse(ERR_API, message, sizeof(message) - 1);
+            return ERR_API;
+        }
+        if (!json_object_object_get_ex(reply, "notes", &field) || !field || json_object_is_type(field, json_type_array))
+            return 0;
+    }
+    const char message[] = "Expected an address object with optional notes";
+    json_object_put(current_response.m_json_resp);
+    current_response.m_json_resp = NULL;
+    setCurrentResponse(ERR_JSON, message, sizeof(message) - 1);
+    return ERR_JSON;
+}
+
 int set_gps(json_object* props)
 {
     json_object_object_add(props, "api_key", json_object_new_string(m_key)); 
@@ -3405,25 +3462,6 @@ int authenticate_user(const struct Member *pMember)
     int result = post_form(AUTHENTICATION_HOST, props, fields, sizeof(fields) / sizeof(fields[0]), NULL);
     json_object_put(props);
     return result;
-}
-
-static char *escape_form_value(const char *value, int length)
-{
-    char *escaped = curl_easy_escape(curl, value, length);
-    if (!escaped)
-        return NULL;
-    /* Form encoders represent spaces with '+' and literal plus signs with "%2B". */
-    char *dst = escaped;
-    for (const char *src = escaped; *src; ++src) {
-        if (strncmp(src, "%20", 3) == 0) {
-            *dst++ = '+';
-            src += 2;
-        } else {
-            *dst++ = *src;
-        }
-    }
-    *dst = '\0';
-    return escaped;
 }
 
 static bool append_urlencoded_field_length(struct byte_buffer *body, const char *name, const char *value, int length)
