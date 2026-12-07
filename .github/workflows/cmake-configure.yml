@@ -22,12 +22,15 @@ jobs:
     runs-on: ubuntu-24.04
     container: fedora:45
     steps:
-      - name: Install build tools
+      - &install-tools
+        name: Install build tools
         run: dnf -y install gcc git tar gzip xz ninja-build pkgconf-pkg-config openssl-devel libpsl-devel perl-core
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install pinned release dependencies
+      - &install-dependencies
+        name: Install pinned release dependencies
         shell: bash
         run: bash ci/install-build-deps.sh "$RUNNER_TEMP/native"
       - name: Build library, test targets and examples
@@ -41,3 +44,42 @@ jobs:
         if: inputs.benchmark_route_data || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'perf/route-data-'))
         shell: bash
         run: bash ci/compare-route-export.sh "$RUNNER_TEMP/native" "$RUNNER_TEMP/build" data
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    steps:
+      - *install-tools
+      - *checkout
+      - name: Install GCC sanitizer runtimes
+        run: dnf -y install libasan libubsan
+      - *install-dependencies
+      - name: Run offline tests under ASan and UBSan
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="$RUNNER_TEMP/native"
+          build="$RUNNER_TEMP/build-sanitized"
+          export PATH="$prefix/bin:$PATH"
+          export PKG_CONFIG_PATH="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          cmake -S . -B "$build" -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_PREFIX_PATH="$prefix" -DBUILD_TESTING=ON -DROUTE4ME_BUILD_LIVE_TESTS=OFF \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+          # The wrapped transport tests require linker support beyond the basic string tests.
+          cmake --build "$build" --target all ResponseLifetimeTest
+          export ASAN_OPTIONS="detect_leaks=1:halt_on_error=1:log_path=$RUNNER_TEMP/sanitizer"
+          export UBSAN_OPTIONS="halt_on_error=1:log_path=$RUNNER_TEMP/sanitizer"
+          if ! ctest --test-dir "$build" -L '^offline$' --no-tests=error --output-on-failure; then
+            # Keep raw reports on the runner. Publish only the class of failure.
+            shopt -s nullglob
+            reports=("$RUNNER_TEMP"/sanitizer.*)
+            if (( ${#reports[@]} )); then
+              if grep -qF 'LeakSanitizer: detected memory leaks' "${reports[@]}"; then
+                echo 'LeakSanitizer detected unreleased allocations.'
+              fi
+              if grep -qF 'LeakSanitizer has encountered a fatal error' "${reports[@]}"; then
+                echo 'LeakSanitizer could not complete its check.'
+              fi
+            fi
+            exit 1
+          fi

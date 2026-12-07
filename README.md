@@ -89,6 +89,8 @@ The time required to integrate the SDK can be as little as 1 hour or may take se
 
 The SDK builds a static `route4me` library with a C23 compiler, CMake 4.5.1 or newer, libcurl 8.23.0 or newer, and json-c 0.19 or newer. Its public header includes json-c types. SDK builds use installed dependencies and do not download packages. Supply `CMAKE_PREFIX_PATH` if their CMake packages are outside the standard search path.
 
+When using json-c 0.19 built with `NDEBUG`, choose a package that includes the upstream fix for freeing nonempty objects and arrays. The pinned CI build applies that fix. [json-c cleanup fix](https://github.com/json-c/json-c/commit/f291fa81c6f21d925ea771a8cca597f5886309cc)
+
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build build
