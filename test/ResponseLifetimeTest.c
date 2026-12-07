@@ -15,7 +15,8 @@ static int write_failed;
 static int redirect_leg, refuse_resize, resize_requests;
 static CURLcode redirect_result;
 static const char final_body[] = "{\"sequence\":41}";
-static const char *legacy_body;
+static const char *fixture_body;
+static int fixture_transfers, reject_next_headers;
 
 void __real_free(void *pointer);
 void *__real_malloc(size_t);
@@ -44,20 +45,26 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
     (void)handle;
     va_list args;
     va_start(args, option);
+    CURLcode result = CURLE_OK;
     if (option == CURLOPT_WRITEFUNCTION)
         write_response = va_arg(args, curl_write_callback);
     else if (option == CURLOPT_WRITEDATA)
         response_data = va_arg(args, void *);
+    else if (option == CURLOPT_HTTPHEADER && reject_next_headers && va_arg(args, struct curl_slist *)) {
+        reject_next_headers = 0;
+        result = CURLE_OUT_OF_MEMORY;
+    }
     va_end(args);
-    return CURLE_OK;
+    return result;
 }
 
 CURLcode __wrap_curl_easy_perform(CURL *handle)
 {
     (void)handle;
-    if (legacy_body) {
-        size_t length = strlen(legacy_body);
-        if (!write_response || write_response((char *)legacy_body, 1, length, response_data) != length)
+    if (fixture_body) {
+        ++fixture_transfers;
+        size_t length = strlen(fixture_body);
+        if (length && (!write_response || write_response((char *)fixture_body, 1, length, response_data) != length))
             write_failed = 1;
         return CURLE_OK;
     }
@@ -128,6 +135,69 @@ static int has_sequence(json_object *object, int sequence)
         goto done; \
     } \
 } while (0)
+
+static int check_borrowed_request_and_retained_response(void)
+{
+    int result = 0, initialized = 1;
+    int request_releases = 0, retained_releases = 0, final_releases = 0;
+    int previous_raw_releases = raw_releases;
+    json_object *request = json_tokener_parse("{\"addresses\":[],\"sequence\":11}");
+    json_object *retained = NULL;
+    char key[] = "offline";
+    init(key, 0);
+    CHECK(has_sequence(request, 11));
+    json_object_set_userdata(json_object_object_get(request, "sequence"), &request_releases, record_release);
+
+    /* Fail after creating request headers, before handing any data to the transport. */
+    reject_next_headers = 1;
+    fixture_transfers = 0;
+    fixture_body = "{\"sequence\":21}";
+    CHECK(add_route_destinations("offline", request) == ERR_CURL);
+    CHECK(!reject_next_headers && fixture_transfers == 0 && !getRawResponse() && !getJSONResponse());
+    CHECK(request_releases == 0 && has_sequence(request, 11));
+
+    CHECK(add_route_destinations("offline", request) == 0 && fixture_transfers == 1);
+    CHECK(has_sequence(getJSONResponse(), 21) && getRawResponse() && !strcmp(getRawResponse(), fixture_body));
+    watch_response(&retained_releases);
+    retained = json_object_get(getJSONResponse());
+    watched_raw = getRawResponse();
+
+    const char *bad_replies[] = {"", "{\"sequence\":"};
+    for (size_t i = 0; i < sizeof(bad_replies) / sizeof(bad_replies[0]); ++i) {
+        fixture_body = bad_replies[i];
+        CHECK(add_route_destinations("offline", request) == ERR_JSON && !getJSONResponse());
+        CHECK(!watched_raw && raw_releases == previous_raw_releases + 1);
+        CHECK(retained_releases == 0 && has_sequence(retained, 21));
+        CHECK(request_releases == 0 && has_sequence(request, 11));
+    }
+
+    fixture_body = "{\"sequence\":22}";
+    CHECK(add_route_destinations("offline", request) == 0 && fixture_transfers == 4 && !write_failed);
+    CHECK(has_sequence(getJSONResponse(), 22) && getRawResponse() && !strcmp(getRawResponse(), fixture_body));
+    watch_response(&final_releases);
+    watched_raw = getRawResponse();
+    CHECK(request_releases == 0 && has_sequence(request, 11));
+    json_object_put(request);
+    request = NULL;
+    CHECK(request_releases == 1 && has_sequence(getJSONResponse(), 22));
+
+    cleanUp();
+    initialized = 0;
+    CHECK(!getJSONResponse() && !getRawResponse() && !watched_raw && raw_releases == previous_raw_releases + 2);
+    CHECK(final_releases == 1 && retained_releases == 0 && has_sequence(retained, 21));
+    json_object_put(retained);
+    retained = NULL;
+    CHECK(retained_releases == 1);
+done:
+    if (initialized)
+        cleanUp();
+    if (!retained_releases)
+        json_object_put(retained);
+    if (!request_releases)
+        json_object_put(request);
+    fixture_body = NULL;
+    return result;
+}
 
 int main(void)
 {
@@ -215,23 +285,24 @@ int main(void)
 
     init(key, 0);
     initialized = 1;
-    legacy_body = "\t{\"sequence\":7}";
-    CHECK(get_route_path_points("offline", "Points") == 0 && !strcmp(getRawResponse(), legacy_body));
+    fixture_body = "\t{\"sequence\":7}";
+    CHECK(get_route_path_points("offline", "Points") == 0 && !strcmp(getRawResponse(), fixture_body));
     CHECK(has_sequence(getJSONResponse(), 7));
     retained = json_object_get(getJSONResponse());
-    legacy_body = json_object_to_json_string(retained);
+    fixture_body = json_object_to_json_string(retained);
     CHECK(get_route_path_points("offline", "Points") == ERR_JSON && has_sequence(getJSONResponse(), 7));
-    CHECK(!strcmp(getRawResponse(), legacy_body));
-    legacy_body = "\n[1] trailing";
-    CHECK(get_route_path_points("offline", "Points") == 0 && !strcmp(getRawResponse(), legacy_body));
+    CHECK(!strcmp(getRawResponse(), fixture_body));
+    fixture_body = "\n[1] trailing";
+    CHECK(get_route_path_points("offline", "Points") == 0 && !strcmp(getRawResponse(), fixture_body));
     CHECK(json_object_is_type(getJSONResponse(), json_type_array));
-    legacy_body = "true";
+    fixture_body = "true";
     CHECK(get_route_path_points("offline", "Points") == ERR_JSON && json_object_get_boolean(getJSONResponse()));
-    legacy_body = " broken";
+    fixture_body = " broken";
     CHECK(get_route_path_points("offline", "Points") == ERR_JSON && !getJSONResponse() && !write_failed);
     cleanUp();
     initialized = 0;
     CHECK(!getRawResponse() && !getJSONResponse() && has_sequence(retained, 7));
+    CHECK(check_borrowed_request_and_retained_response() == 0);
 
 done:
     if (initialized)
