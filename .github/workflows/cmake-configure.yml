@@ -74,7 +74,12 @@ jobs:
             shopt -s nullglob
             reports=("$RUNNER_TEMP"/sanitizer.*)
             if (( ${#reports[@]} )); then
-              grep -hoE 'LeakSanitizer: detected memory leaks|LeakSanitizer has encountered a fatal error|AddressSanitizer: [a-z-]+|runtime error:' "${reports[@]}" | sort -u || true
+              if grep -qF 'LeakSanitizer: detected memory leaks' "${reports[@]}"; then
+                echo 'LeakSanitizer detected unreleased allocations.'
+              fi
+              if grep -qF 'LeakSanitizer has encountered a fatal error' "${reports[@]}"; then
+                echo 'LeakSanitizer could not complete its check.'
+              fi
             fi
             exit 1
           fi
