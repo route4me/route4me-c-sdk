@@ -71,7 +71,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(DeserializeBufferingBenchmark EXCLUDE_FROM_ALL DeserializeBufferingBenchmark.c)
         target_link_libraries(DeserializeBufferingBenchmark PRIVATE route4me)
         target_link_options(DeserializeBufferingBenchmark PRIVATE "LINKER:--wrap=setvbuf")
-        target_link_options(QueryArgumentTest PRIVATE "LINKER:--wrap=strdup,--wrap=free")
+        target_link_options(QueryArgumentTest PRIVATE "LINKER:--wrap=strdup,--wrap=free,--wrap=json_object_object_add")
         target_link_options(RouteDataTableTest PRIVATE
             "LINKER:--wrap=curl_maprintf,--wrap=curl_easy_escape,--wrap=realloc,--wrap=curl_easy_getinfo")
         add_executable(DeviceLicenseRequestTest DeviceLicenseRequestTest.c)

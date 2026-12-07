@@ -573,6 +573,15 @@ static int request(enum ReqType method, const char *service_path, json_object *p
     return perform_request(method, service_path, props, payload, altUrl, NULL, NULL);
 }
 
+/* Takes ownership of the query object. The payload is borrowed until the request returns. */
+static int request_with_owned_query(enum ReqType method, const char *service_path,
+                                    json_object *query, const char *payload)
+{
+    int result = request(method, service_path, query, payload, NULL);
+    json_object_put(query);
+    return result;
+}
+
 static int valid_path_id(const char *id)
 {
     return !str_empty(id) && strcmp(id, ".") != 0 && strcmp(id, "..") != 0;
@@ -1277,7 +1286,7 @@ int get_route_q(int offset, int limit)
     json_object_object_add(props, "offset", json_object_new_int(offset));
     json_object_object_add(props, "limit", json_object_new_int(limit));
 
-    return request(REQ_GET, R4_API_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, R4_API_HOST, props, NULL);
 }
 
 int get_multiple_routes(void)
@@ -1288,7 +1297,7 @@ int get_multiple_routes(void)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "limit", json_object_new_int(limit));
     json_object_object_add(props, "offset", json_object_new_int(offset));
-    return request(REQ_GET, R4_API_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, R4_API_HOST, props, NULL);
 }
 
 int get_route_by_id(const char *route_id)
@@ -1296,7 +1305,7 @@ int get_route_by_id(const char *route_id)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
-    return request(REQ_GET, ROUTE_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ROUTE_HOST, props, NULL);
 }
 
 #define ROUTE_STATUS_URL "https://wh.route4me.com/modules/api/v5.0/route-status/"
@@ -1525,7 +1534,7 @@ int get_route_directions(const char *route_id, int directions)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
     json_object_object_add(props, "directions", json_object_new_int(directions));
-    return request(REQ_GET, ROUTE_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ROUTE_HOST, props, NULL);
 }
 
 #define V4_ROUTE_URL "https://api.route4me.com/api.v4/route.php"
@@ -1644,7 +1653,7 @@ int get_route_query(const char *route_id, const char *query)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
     json_object_object_add(props, "query", json_object_new_string(query));
-    return request(REQ_GET, ROUTE_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ROUTE_HOST, props, NULL);
 }
 
 int update_route(const char *route_id, const char *dest_id, char *data)
@@ -1653,7 +1662,7 @@ int update_route(const char *route_id, const char *dest_id, char *data)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
     json_object_object_add(props, "route_destination_id", json_object_new_string(dest_id));
-    return request(REQ_PUT, ROUTE_HOST, props, data, NULL);
+    return request_with_owned_query(REQ_PUT, ROUTE_HOST, props, data);
 }
 
 int duplicate_route(const char *route_id, const char *to)
@@ -1662,7 +1671,7 @@ int duplicate_route(const char *route_id, const char *to)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
     json_object_object_add(props, "to", json_object_new_string(to));
-    return request(REQ_GET, DUPLICATE_ROUTE, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, DUPLICATE_ROUTE, props, NULL);
 }
 
 int delete_route(const char *route_id)
@@ -1670,7 +1679,7 @@ int delete_route(const char *route_id)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
-    return request(REQ_DELETE, ROUTE_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_DELETE, ROUTE_HOST, props, NULL);
 }
 
 #define MERGE_ROUTES_URL "https://api.route4me.com/actions/merge_routes.php"
@@ -2185,7 +2194,7 @@ int get_address(const char *route_id, const char *destination_id)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
     json_object_object_add(props, "route_destination_id", json_object_new_string(destination_id));
-    return request(REQ_GET, ROUTE_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ROUTE_HOST, props, NULL);
 }
 
 int add_route_notes(const char *route_id, const char *destination_id, const char *notes, const char* device_type,
@@ -2302,7 +2311,7 @@ int get_route_notes(const char *route_id, const char *destination_id)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
     json_object_object_add(props, "route_destination_id", json_object_new_string(destination_id));
-    return request(REQ_GET, ADDRESS_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ADDRESS_HOST, props, NULL);
 }
 
 int get_route_address_notes_v4(const char *route_id, const char *destination_id, enum RouteAddressNotesFlag flag)
@@ -3244,7 +3253,7 @@ int add_optimization(const char* body)
 {
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(REQ_POST, R4_API_HOST, props, body, NULL);
+    return request_with_owned_query(REQ_POST, R4_API_HOST, props, body);
 }
 
 int run_optimization(const json_object* addresses, const json_object* parameters)
@@ -3256,7 +3265,7 @@ int run_optimization(const json_object* addresses, const json_object* parameters
     json_object_object_add(body, "addresses", json_object_get((json_object *)addresses));
     json_object_object_add(body, "parameters", json_object_get((json_object *)parameters));
 
-    int result = request(REQ_POST, R4_API_HOST, props, json_payload(body), NULL);
+    int result = request_with_owned_query(REQ_POST, R4_API_HOST, props, json_payload(body));
     json_object_put(body);
     return result;
 }
@@ -3267,7 +3276,7 @@ int reoptimize(const char *opt_id)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "optimization_problem_id", json_object_new_string(opt_id));
     json_object_object_add(props, "reoptimize", json_object_new_int(1));
-    return request(REQ_PUT, R4_API_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_PUT, R4_API_HOST, props, NULL);
 }
 
 int get_optimization(const char *optimization_problem_id)
@@ -3275,7 +3284,7 @@ int get_optimization(const char *optimization_problem_id)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "optimization_problem_id", json_object_new_string(optimization_problem_id));
-    return request(REQ_GET, R4_API_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, R4_API_HOST, props, NULL);
 }
 
 int get_optimization_final_state(const char *id)
@@ -3385,7 +3394,7 @@ int get_optimizations(const char *states, int offset, int limit)
     json_object_object_add(props, "states", json_object_new_string(states));
     json_object_object_add(props, "offset", json_object_new_int(offset));
     json_object_object_add(props, "limit", json_object_new_int(limit));
-    return request(REQ_GET, R4_API_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, R4_API_HOST, props, NULL);
 }
 
 int remove_optimization(const char *fields)
@@ -3410,7 +3419,7 @@ int add_address_to_optimization(const char *opt_id, const char *body, int reopti
     json_object_object_add(props, "optimization_problem_id", json_object_new_string(opt_id));
     json_object_object_add(props, "reoptimize", json_object_new_int(reoptimize));
 
-    return request(REQ_PUT, R4_API_HOST, props, body, NULL);
+    return request_with_owned_query(REQ_PUT, R4_API_HOST, props, body);
 }
 
 int remove_address_from_optimization(const char *address, const char *opt_id)
@@ -3419,7 +3428,7 @@ int remove_address_from_optimization(const char *address, const char *opt_id)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "optimization_problem_id", json_object_new_string(opt_id));
     json_object_object_add(props, "route_destination_id", json_object_new_string(address));
-    return request(REQ_DELETE, ADDRESS_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_DELETE, ADDRESS_HOST, props, NULL);
 }
 
 /* ACTIVITIES */
@@ -3429,7 +3438,7 @@ int get_all_activities(const struct Limit* pLimit)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "offset", json_object_new_int(pLimit->offset));
     json_object_object_add(props, "limit", json_object_new_int(pLimit->limit));
-    return request(REQ_GET, ACTIVITIES_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ACTIVITIES_HOST, props, NULL);
 }
 
 int get_team_activities(const char *route_id, const char *team)
@@ -3438,7 +3447,7 @@ int get_team_activities(const char *route_id, const char *team)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
     json_object_object_add(props, "team", json_object_new_string(team));
-    return request(REQ_GET, ACTIVITIES_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ACTIVITIES_HOST, props, NULL);
 }
 
 int log_custom_activity(const char *route_id, const char *activity_type, const char *activity_message)
@@ -3471,7 +3480,7 @@ int get_activity_by_type(const char *type)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "type", json_object_new_string(type));
 
-    return request(REQ_GET, ACTIVITIES_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ACTIVITIES_HOST, props, NULL);
 }
 
 static int activity_feed_page(const char *route_id, const char *type, int limit, int offset)
@@ -3950,7 +3959,7 @@ int get_all_users(void)
 {
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(REQ_GET, USERS_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, USERS_HOST, props, NULL);
 }
 
 int authenticate_user(const struct Member *pMember)
@@ -4299,7 +4308,7 @@ int validate_session(const char *session_id, const char *member_id, const char *
     json_object_object_add(props, "session_guid", json_object_new_string(session_id));
     json_object_object_add(props, "member_id", json_object_new_string(member_id));
     json_object_object_add(props, "format", json_object_new_string(format));
-    return request(REQ_GET, VALIDATE_SESSION, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, VALIDATE_SESSION, props, NULL);
 }
 
 int expire_member_session(const char *session_guid, int64_t user_id, size_t *response_size)
@@ -4387,7 +4396,7 @@ int get_subusers(void)
 {
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(REQ_GET, USERS_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, USERS_HOST, props, NULL);
 }
 
 /* TRACKING */
@@ -4396,7 +4405,7 @@ int asset_tracking(const char *id)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "tracking", json_object_new_string(id));
-    return request(REQ_GET, TRACKING_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, TRACKING_HOST, props, NULL);
 }
 
 #define USER_LOCATIONS_URL "https://api.route4me.com/api/track/view_user_locations.php"
@@ -4707,7 +4716,7 @@ int batch_geocoding(const char *addresses, const char *format)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "addresses", json_object_new_string(addresses));
     json_object_object_add(props, "format", json_object_new_string(format));
-    return request(REQ_POST, GEOCODER, props, "{}", NULL);
+    return request_with_owned_query(REQ_POST, GEOCODER, props, "{}");
 }
 
 int reverse_geocoding(const char *addresses, const char *format)
@@ -4716,7 +4725,7 @@ int reverse_geocoding(const char *addresses, const char *format)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "addresses", json_object_new_string(addresses));
     json_object_object_add(props, "format", json_object_new_string(format));
-    return request(REQ_POST, GEOCODER, props, "{}", NULL);
+    return request_with_owned_query(REQ_POST, GEOCODER, props, "{}");
 }
 
 /* STREETS */
@@ -4793,7 +4802,7 @@ int get_avoidance_zone(const char *id)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "territory_id", json_object_new_string(id));
-    return request(REQ_GET, AVOIDANCE_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, AVOIDANCE_HOST, props, NULL);
 }
 
 int get_avoidance_zones(void)
@@ -5501,7 +5510,7 @@ int get_vehicles(const struct Limit* pLimit)
        json_object_object_add(props, "offset", json_object_new_int(pLimit->offset));
        json_object_object_add(props, "limit", json_object_new_int(pLimit->limit));
     }
-    return request(REQ_GET, VEHICLES_SERVICE, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, VEHICLES_SERVICE, props, NULL);
 }
 
 static int get_with_filters(const char *endpoint, const struct query_filter *filters,
@@ -7420,14 +7429,14 @@ int get_order(const char *id)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "id", json_object_new_string(id));
-    return request(REQ_GET, ORDER_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ORDER_HOST, props, NULL);
 }
 
 int get_all_orders(void)
 {
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(REQ_GET, ORDER_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ORDER_HOST, props, NULL);
 }
 
 int get_orders_by_date(const char *date, int redirect)
@@ -7436,7 +7445,7 @@ int get_orders_by_date(const char *date, int redirect)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "redirect", json_object_new_int(redirect));
     json_object_object_add(props, "day_added_YYMMDD", json_object_new_string(date));
-    return request(REQ_GET, ORDER_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ORDER_HOST, props, NULL);
 }
 
 int get_orders_by_scheduled(const char *date, int redirect)
@@ -7445,7 +7454,7 @@ int get_orders_by_scheduled(const char *date, int redirect)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "redirect", json_object_new_int(redirect));
     json_object_object_add(props, "scheduled_for_YYMMDD", json_object_new_string(date));
-    return request(REQ_GET, ORDER_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ORDER_HOST, props, NULL);
 }
 
 int get_orders_query(const char *query, const struct Limit *pLimit)
@@ -7455,7 +7464,7 @@ int get_orders_query(const char *query, const struct Limit *pLimit)
     json_object_object_add(props, "query", json_object_new_string(query));
     json_object_object_add(props, "offset", json_object_new_int(pLimit->offset));
     json_object_object_add(props, "limit", json_object_new_int(pLimit->limit));
-    return request(REQ_GET, ORDER_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ORDER_HOST, props, NULL);
 }
 
 int get_custom_orders(const char *fields, const struct Limit *pLimit)
@@ -7465,7 +7474,7 @@ int get_custom_orders(const char *fields, const struct Limit *pLimit)
     json_object_object_add(props, "fields", json_object_new_string(fields));
     json_object_object_add(props, "offset", json_object_new_int(pLimit->offset));
     json_object_object_add(props, "limit", json_object_new_int(pLimit->limit));
-    return request(REQ_GET, ORDER_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, ORDER_HOST, props, NULL);
 }
 
 int update_order(json_object *data, int redirect)
@@ -7487,14 +7496,14 @@ int get_config(const char *key)
     {
         json_object_object_add(props, "config_key", json_object_new_string(key));
     }
-    return request(REQ_GET, CONFIG_SERVICE, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, CONFIG_SERVICE, props, NULL);
 }
 
 int modify_config(const char* value, enum ReqType method)
 {
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(method, CONFIG_SERVICE, props, value, NULL);
+    return request_with_owned_query(method, CONFIG_SERVICE, props, value);
 }
 
 int remove_config(const char *key)
@@ -7558,7 +7567,7 @@ int preview_file(const char *id, const char *format)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "strUploadID", json_object_new_string(id));
     json_object_object_add(props, "format", json_object_new_string(format));
-    return request(REQ_GET, PREVIEW_SERVICE, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, PREVIEW_SERVICE, props, NULL);
 }
 
 int upload_file(const char *file_name, const char *format)
@@ -7621,7 +7630,7 @@ int add_territory(const char *json_body)
 {
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
-    return request(REQ_POST, TERRITORY_HOST, props, json_body, NULL);
+    return request_with_owned_query(REQ_POST, TERRITORY_HOST, props, json_body);
 }
 
 int get_territory(const char *id)
@@ -7629,7 +7638,7 @@ int get_territory(const char *id)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "territory_id", json_object_new_string(id));
-    return request(REQ_GET, TERRITORY_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_GET, TERRITORY_HOST, props, NULL);
 }
 
 int get_all_territories(void)
@@ -7643,7 +7652,7 @@ int remove_territory(const char *id)
     json_object* props = json_object_new_object();
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "territory_id", json_object_new_string(id));
-    return request(REQ_DELETE, TERRITORY_HOST, props, NULL, NULL);
+    return request_with_owned_query(REQ_DELETE, TERRITORY_HOST, props, NULL);
 }
 
 static int request_v5_json(enum ReqType method, const char *endpoint, const char *id, const char *body)
