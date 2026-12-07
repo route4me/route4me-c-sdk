@@ -69,4 +69,12 @@ jobs:
           cmake --build "$build" --target all ResponseLifetimeTest
           export ASAN_OPTIONS="detect_leaks=1:halt_on_error=1:log_path=$RUNNER_TEMP/sanitizer"
           export UBSAN_OPTIONS="halt_on_error=1:log_path=$RUNNER_TEMP/sanitizer"
-          ctest --test-dir "$build" -L '^offline$' --no-tests=error --output-on-failure
+          if ! ctest --test-dir "$build" -L '^offline$' --no-tests=error --output-on-failure; then
+            # Keep raw reports on the runner. Publish only the class of failure.
+            shopt -s nullglob
+            reports=("$RUNNER_TEMP"/sanitizer.*)
+            if (( ${#reports[@]} )); then
+              grep -hoE 'LeakSanitizer: detected memory leaks|LeakSanitizer has encountered a fatal error|AddressSanitizer: [a-z-]+|runtime error:' "${reports[@]}" | sort -u || true
+            fi
+            exit 1
+          fi
