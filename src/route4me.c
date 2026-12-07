@@ -1523,9 +1523,7 @@ int get_route_path_points(const char *route_id, const char *route_path_output)
     json_object_object_add(props, "api_key", json_object_new_string(m_key));
     json_object_object_add(props, "route_id", json_object_new_string(route_id));
     json_object_object_add(props, "route_path_output", json_object_new_string(route_path_output));
-    int result = request(REQ_GET, ROUTE_HOST, props, NULL, NULL);
-    json_object_put(props);
-    return result;
+    return request_with_owned_query(REQ_GET, ROUTE_HOST, props, NULL);
 }
 
 int get_route_directions(const char *route_id, int directions)
