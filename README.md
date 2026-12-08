@@ -288,6 +288,14 @@ Build the examples with `ROUTE4ME_BUILD_EXAMPLES=ON` and set `ROUTE4ME_API_KEY` 
 
 A create file can contain `{"address_1":"10 Example Street","address_alias":"Receiving"}`. An update file can contain `{"order_id":123,"address_alias":"Receiving"}`. A deletion file for that order contains `{"order_ids":[123]}`. Use the ID from your own order.
 
+### Legacy depot territory creation
+
+Build the examples and set `ROUTE4ME_API_KEY`. To create a territory with the
+legacy depot service, run `./build/examples/DepotFiles create-territory "$VENDORS" "$STORES" receipt.bin`.
+The command sends the supplied values as multipart text and saves the original
+response body. Omit the stores argument to send vendors alone. Passing `""`
+sends a present, empty stores field. The service validates the field contents.
+
 ### V4 avoidance zones
 
 With `ROUTE4ME_BUILD_EXAMPLES=ON` and `ROUTE4ME_API_KEY` set in your environment, run an operation from the repository root. Creation prints the zone object, including its assigned `territory_id`. Use that value for `ZONE_ID` when updating or deleting the zone. Edit the payload file to change the name, color or geometry.

@@ -6385,6 +6385,26 @@ int list_depot_territories(uint64_t page, struct DepotHttpResponse *response)
     return result;
 }
 
+int create_legacy_depot_territory(const char *vendors, const char *stores, struct DepotHttpResponse *response)
+{
+    if (!response || !*m_key || !vendors || !vendors[strspn(vendors, " \t\r\n\v\f")]) {
+        free_depot_http_response(response);
+        return ERR_PARAM;
+    }
+    char *url = url_with_api_key("https://route4me.com/depot.php/territory/api/v1.0/territory/", NULL, "?");
+    curl_mime *form = curl_mime_init(curl);
+    int result = ERR_CURL;
+    if (url && form && add_mime_text_field(form, "vendors", vendors) &&
+        (!stores || add_mime_text_field(form, "stores", stores)))
+        result = 0;
+    free_depot_http_response(response);
+    if (!result)
+        result = receive_depot_response(REQ_POST, url, form, response);
+    curl_mime_free(form);
+    curl_free(url);
+    return result;
+}
+
 static int write_depot_fields(const char *prefix, const char *id, const struct form_field *fields,
                               size_t count, struct DepotHttpResponse *response)
 {

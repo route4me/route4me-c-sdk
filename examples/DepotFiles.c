@@ -16,13 +16,15 @@ int main(int argc, char **argv)
     int download = argc == 4 && !strcmp(argv[1], "download");
     int channel = argc == 3 && !strcmp(argv[1], "channel");
     int territories = argc == 4 && !strcmp(argv[1], "territories");
+    int create_territory = (argc == 4 || argc == 5) && !strcmp(argv[1], "create-territory");
     int job_update = argc == 7 && !strcmp(argv[1], "update-job");
     int depot_update = argc == 9 && !strcmp(argv[1], "update-depot");
     int simulate = argc == 6 && !strcmp(argv[1], "simulate");
-    if (!view && !download && !channel && !territories && !job_update && !depot_update && !simulate) {
+    if (!view && !download && !channel && !territories && !create_territory && !job_update && !depot_update && !simulate) {
         fputs("Usage: DepotFiles view|download JOB_ID OUTPUT_FILE\n"
               "       DepotFiles channel OUTPUT_FILE\n"
               "       DepotFiles territories PAGE OUTPUT_FILE\n"
+              "       DepotFiles create-territory VENDORS [STORES] OUTPUT_FILE\n"
               "       DepotFiles update-job JOB_ID FUEL|- INFLATION|- MPG|- OUTPUT_FILE\n"
               "       DepotFiles update-depot DEPOT_ID NAME DRIVER|- VEHICLE|- ONETIME|- RECURRING|- OUTPUT_FILE\n"
               "       DepotFiles simulate DEPOTS_CSV LOCATIONS_CSV SETTINGS_JSON OUTPUT_FILE\n", stderr);
@@ -41,7 +43,7 @@ int main(int argc, char **argv)
         }
         page = (uint64_t)value;
     }
-    if (territories || job_update || depot_update || simulate) {
+    if (territories || create_territory || job_update || depot_update || simulate) {
         key = getenv("ROUTE4ME_API_KEY");
         if (!key || !*key || strlen(key) >= 100) {
             fputs("Set ROUTE4ME_API_KEY to a nonempty key shorter than 100 bytes.\n", stderr);
@@ -68,6 +70,8 @@ int main(int argc, char **argv)
         result = get_depot_channel(&response);
     else if (territories)
         result = list_depot_territories(page, &response);
+    else if (create_territory)
+        result = create_legacy_depot_territory(argv[2], argc == 5 ? argv[3] : NULL, &response);
     else if (job_update) {
         const struct DepotJobUpdate update = {optional_field(argv[3]), optional_field(argv[4]), optional_field(argv[5])};
         result = update_depot_job(argv[2], &update, &response);
