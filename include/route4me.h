@@ -1883,6 +1883,12 @@ int get_depot_channel(struct DepotHttpResponse *response);
  * Pass the service page number, including zero for an explicit page=0. */
 int list_depot_territories(uint64_t page, struct DepotHttpResponse *response);
 
+/** Create a territory through the legacy depot service. Supply nonblank vendors
+ * text and optional stores text. NULL omits stores and "" sends an empty field.
+ * The service validates their contents. The receipt holds the HTTP status,
+ * original headers and body, including an empty success or HTTP error body. */
+int create_legacy_depot_territory(const char *vendors, const char *stores, struct DepotHttpResponse *response);
+
 /** Multipart update fields are borrowed strings. NULL omits an optional
  * field and an empty string sends an explicit empty value. */
 struct DepotJobUpdate {

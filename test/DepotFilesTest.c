@@ -26,6 +26,8 @@ static size_t body_size;
 static const char *const *field_names, *const *field_values;
 static size_t field_count, fields_seen;
 static int put, mime;
+static int expect_multipart_post;
+static const char territory_url[] = "https://route4me.com/depot.php/territory/api/v1.0/territory/?api_key=off%26line";
 
 CURLcode __real_curl_mime_name(curl_mimepart *, const char *);
 CURLcode __real_curl_mime_data(curl_mimepart *, const char *, size_t);
@@ -49,11 +51,24 @@ static void expect(const char *target, long status, size_t size, CURLcode code)
     http_status = status;
     body_size = size;
     completion = code;
-    transfers = put = mime = 0;
+    transfers = put = mime = expect_multipart_post = 0;
     fields_seen = field_count = 0;
     url = NULL;
     write_body = write_header = NULL;
     body_data = header_data = NULL;
+}
+
+static void expect_territory(const char *vendors, const char *stores, long status, size_t size, CURLcode code)
+{
+    static const char *const names[] = {"vendors", "stores"};
+    static const char *values[2];
+    expect(territory_url, status, size, code);
+    expect_multipart_post = 1;
+    values[0] = vendors;
+    values[1] = stores;
+    field_names = names;
+    field_values = values;
+    field_count = stores ? 2 : 1;
 }
 
 CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
@@ -68,7 +83,7 @@ CURLcode __wrap_curl_easy_setopt(CURL *handle, CURLoption option, ...)
         case CURLOPT_HEADERFUNCTION: write_header = va_arg(args, curl_write_callback); break;
         case CURLOPT_HEADERDATA: header_data = va_arg(args, void *); break;
         case CURLOPT_HTTPHEADER: CHECK(!va_arg(args, struct curl_slist *)); break;
-        case CURLOPT_FOLLOWLOCATION: CHECK(!va_arg(args, long)); break;
+        case CURLOPT_FOLLOWLOCATION: case CURLOPT_VERBOSE: CHECK(!va_arg(args, long)); break;
         case CURLOPT_CUSTOMREQUEST: CHECK(!strcmp(va_arg(args, const char *), "PUT")); put = 1; break;
         case CURLOPT_MIMEPOST: mime = va_arg(args, curl_mime *) != NULL; break;
         case CURLOPT_POST: case CURLOPT_POSTFIELDS: CHECK(0); break;
@@ -83,7 +98,8 @@ CURLcode __wrap_curl_easy_perform(CURL *handle)
     (void)handle;
     CHECK(++transfers == 1 && expected_url && url && !strcmp(url, expected_url));
     CHECK(write_header && write_body && header_data && body_data);
-    CHECK(put == (field_count != 0) && mime == put && fields_seen == field_count);
+    CHECK(put == (field_count != 0 && !expect_multipart_post));
+    CHECK(mime == (field_count != 0) && fields_seen == field_count);
     CHECK(write_header((char *)first_header, 1, sizeof(first_header) - 1, header_data) == sizeof(first_header) - 1);
     CHECK(write_header((char *)second_header, 1, sizeof(second_header) - 1, header_data) == sizeof(second_header) - 1);
     if (body_size) {
@@ -105,6 +121,36 @@ CURLcode __wrap_curl_easy_getinfo(CURL *handle, CURLINFO info, ...)
 }
 
 int __real_main(int argc, char **argv);
+
+static void test_territory(struct DepotHttpResponse *response)
+{
+    const char *vendors = "  007,\xe9\x9b\xaa & +%  ";
+    const char *stores = "@literal\r\n  second,\xe9\x9b\xaa  ";
+    expect_territory(vendors, stores, 201, sizeof(bytes), CURLE_OK);
+    CHECK(create_legacy_depot_territory(vendors, stores, response) == 0 && transfers == 1);
+    CHECK(response->status == 201 && response->body_size == sizeof(bytes));
+    CHECK(!memcmp(response->body, bytes, sizeof(bytes)) && response->headers_size == sizeof(first_header) + sizeof(second_header) - 2);
+    CHECK(!memcmp(response->headers, first_header, sizeof(first_header) - 1));
+    /* The previous response supplies the next input and starts with "a\0". */
+    expect_territory("a", NULL, 204, 0, CURLE_OK);
+    CHECK(create_legacy_depot_territory(response->body, NULL, response) == 0 && transfers == 1);
+    CHECK(response->status == 204 && !response->body_size);
+    expect_territory(vendors, "", 202, 0, CURLE_OK);
+    CHECK(create_legacy_depot_territory(vendors, "", response) == 0 && transfers == 1);
+    const long failures[] = {307, 422, 503};
+    for (size_t i = 0; i < sizeof(failures) / sizeof(failures[0]); ++i) {
+        expect_territory(vendors, stores, failures[i], sizeof(bytes), CURLE_OK);
+        CHECK(create_legacy_depot_territory(vendors, stores, response) == ERR_CURL_RESP && transfers == 1);
+        CHECK(response->status == failures[i] && response->body_size == sizeof(bytes) && !memcmp(response->body, bytes, sizeof(bytes)));
+    }
+    expect_territory(vendors, NULL, 200, 2, CURLE_PARTIAL_FILE);
+    CHECK(create_legacy_depot_territory(vendors, NULL, response) == ERR_CURL_RESP && transfers == 1 && response->body_size == 2);
+    expect(NULL, 0, 0, CURLE_OK);
+    CHECK(create_legacy_depot_territory(NULL, stores, response) == ERR_PARAM);
+    CHECK(create_legacy_depot_territory(" \t\r\n", NULL, response) == ERR_PARAM);
+    CHECK(create_legacy_depot_territory(vendors, stores, NULL) == ERR_PARAM && !transfers);
+    CHECK(!response->body && !response->headers && !response->status);
+}
 
 int __wrap_main(void)
 {
@@ -149,6 +195,7 @@ int __wrap_main(void)
     CHECK(update_depot("d", NULL, &response) == ERR_PARAM && !transfers);
     CHECK(view_depot_job("..", &response) == ERR_PARAM && !response.body && !response.headers && !response.status);
     CHECK(download_depot_job("", &response) == ERR_PARAM && get_depot_channel(NULL) == ERR_PARAM && !transfers);
+    test_territory(&response);
     free_depot_http_response(&response);
     free_depot_http_response(&response);
     cleanUp();
@@ -168,5 +215,13 @@ int __wrap_main(void)
     args[2] = "0";
     expect(NULL, 0, 0, CURLE_OK);
     CHECK(__real_main(4, args) == EXIT_FAILURE && !transfers);
+    char *create[] = {"DepotFiles", "create-territory", "vendor text", "stores text", output, NULL};
+    CHECK(__real_main(5, create) == EXIT_FAILURE && !transfers);
+    CHECK(setenv("ROUTE4ME_API_KEY", "off&line", 1) == 0);
+    expect_territory(create[2], create[3], 201, sizeof(bytes), CURLE_OK);
+    CHECK(__real_main(5, create) == EXIT_SUCCESS && transfers == 1);
+    file = fopen(output, "rb");
+    CHECK(file && fread(copy, 1, sizeof(copy), file) == sizeof(bytes) && !memcmp(copy, bytes, sizeof(bytes)));
+    CHECK(fclose(file) == 0 && unlink(output) == 0);
     return EXIT_SUCCESS;
 }
