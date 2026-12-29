@@ -6,6 +6,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if defined(__GNUC__)
+#define ROUTE4ME_DEPRECATED(message) __attribute__((deprecated(message)))
+#elif defined(_MSC_VER)
+#define ROUTE4ME_DEPRECATED(message) __declspec(deprecated(message))
+#else
+#define ROUTE4ME_DEPRECATED(message)
+#endif
+
 void init(char*, int);
 void cleanUp(void);
 
@@ -150,10 +158,16 @@ int get_scheduled_route_copies_bearer_v5(const char *json_query);
 /** Update the schedule assigned to a route using the caller's nonempty JSON body. */
 int update_route_schedule(const char *route_id, const char *json_body);
 
-/** Delete the schedule assignment for one route. */
+/** Delete the schedule assignment for one route and keep the route. The reply
+ * available through the response getters is {"status": true}. */
 int delete_route_schedule(const char *route_id);
 
-/** Delete the scheduled items belonging to one route. */
+/** \deprecated Use delete_route_schedule(). Both functions now send the same
+ * request, which deletes the schedule assignment and keeps the route. Earlier
+ * versions of this function called an address that deleted the route itself.
+ * To delete a route, use delete_route(). The return codes are unchanged. The
+ * response getters now expose the delete_route_schedule() reply. */
+ROUTE4ME_DEPRECATED("use delete_route_schedule()")
 int delete_route_schedule_items(const char *route_id);
 
 /** Create a recurring schedule from its JSON definition. */

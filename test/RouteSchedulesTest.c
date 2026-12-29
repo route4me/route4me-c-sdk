@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 
+/* delete_route_schedule_items() stays covered while it is deprecated. */
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+
 #define BASE "https://wh.route4me.com/modules/api/v5.0/recurring-routes"
 #define CALENDAR "https://api.route4me.com/api/schedule_calendar_data.php"
 #define ROUTE_BREAKS "https://wh.route4me.com/modules/api/v5.0/route-breaks"
@@ -406,7 +409,8 @@ int main(void)
     CHECK(update_route_schedule(route, route_schedule) == 0 && matched());
     expect(BASE "/route-schedules/north%2F3%20%26", "DELETE", key_only, 1, NULL, status);
     CHECK(delete_route_schedule(route) == 0 && matched());
-    expect(BASE "/route-schedules/north%2F3%20%26/items", "DELETE", key_only, 1, NULL, status);
+    /* The deprecated name must send the delete_route_schedule() request. */
+    expect(BASE "/route-schedules/north%2F3%20%26", "DELETE", key_only, 1, NULL, status);
     CHECK(delete_route_schedule_items(route) == 0 && matched());
 
     const uint32_t page = 2, per_page = 5, zero = 0;

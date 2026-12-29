@@ -1150,8 +1150,7 @@ int delete_route_schedule(const char *route_id)
 
 int delete_route_schedule_items(const char *route_id)
 {
-    return recurring_route_item(REQ_DELETE, RECURRING_ROUTES_URL "/route-schedules/",
-                                route_id, "/items?", NULL);
+    return delete_route_schedule(route_id);
 }
 
 static int recurring_schedule_write(enum ReqType method, const char *endpoint, const char *id,
