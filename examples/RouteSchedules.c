@@ -67,8 +67,6 @@ int main(int argc, char **argv)
         result = update_route_schedule(argv[2], argv[3]);
     else if (argc == 3 && !strcmp(argv[1], "delete-route"))
         result = delete_route_schedule(argv[2]);
-    else if (argc == 3 && !strcmp(argv[1], "delete-items"))
-        result = delete_route_schedule_items(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "create-schedule"))
         result = create_schedule(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "create-route-schedule"))
@@ -94,11 +92,11 @@ int main(int argc, char **argv)
               "       RouteSchedules update-schedule SCHEDULE_UID SCHEDULE_JSON\n"
               "       RouteSchedules update-route ROUTE_ID ROUTE_SCHEDULE_JSON\n"
               "       RouteSchedules delete-route ROUTE_ID\n"
-              "       RouteSchedules delete-items ROUTE_ID\n"
               "       RouteSchedules create-schedule JSON | create-route-schedule JSON | create-master-route JSON\n"
               "       RouteSchedules replace-route-schedule ROUTE_ID JSON | delete-schedule SCHEDULE_UID WITH_ROUTES\n"
               "       RouteSchedules replace-route-schedule-bearer ROUTE_ID JSON\n"
               "For copies, the PHP request uses schedule_uid and the .NET bearer request uses schedule_id.\n"
+              "delete-route deletes the route's schedule assignment and keeps the route.\n"
               "WITH_ROUTES takes 0 to keep associated routes or 1 to delete them.\n"
               "Dates use YYYY-MM-DD. ORDERS, CONTACTS and ROUTES_COUNT each take 0 or 1.\n", stderr);
     else if (result)
