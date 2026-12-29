@@ -29,9 +29,9 @@ build_dep() {
     cmake --install "$source-build"
 }
 
-fetch https://curl.se/download/curl-8.23.0.tar.gz \
-    e3de77cfa6367083c776a26647fc9f633b538c06c3baa73d931a252ac8f72b49
-build_dep curl-8.23.0 -DBUILD_TESTING=OFF -DBUILD_CURL_EXE=OFF -DCURL_USE_OPENSSL=ON
+fetch https://curl.se/download/curl-8.24.0.tar.gz \
+    879678355aba249bff88332d297dae28c606dbd435720faa52d166c2abf15ef4
+build_dep curl-8.24.0 -DBUILD_TESTING=OFF -DBUILD_CURL_EXE=OFF -DCURL_USE_OPENSSL=ON
 fetch https://s3.amazonaws.com/json-c_releases/releases/json-c-0.19.tar.gz \
     37ad0249902e301bd9052bf712e511fcc6acff4ecaad4b5900aad9ce564e26de
 # Backport json-c/json-c@f291fa81c6f21d925ea771a8cca597f5886309cc for Release builds.
