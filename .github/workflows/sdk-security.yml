@@ -1,0 +1,54 @@
+name: SDK security
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  merge_group:
+  workflow_dispatch:
+  workflow_call:
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces its older run. Other runs never cancel each other.
+concurrency:
+  group: sdk-security-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    name: SDK security gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The log is public, so print only the number of findings. Maintainers can
+      # run the same command locally to see the details.
+      - name: Scan the repository with Trivy
+        run: |
+          set -euo pipefail
+          # By default, Trivy skips secrets in tests, examples and Markdown files.
+          echo 'disable-allow-rules: [tests, examples, markdown]' > "$RUNNER_TEMP/trivy-secret.yaml"
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" \
+            -v "$RUNNER_TEMP/trivy-secret.yaml:/trivy-secret.yaml:ro" "$TRIVY" fs --quiet \
+            --secret-config /trivy-secret.yaml --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
+            --format json /src > "$RUNNER_TEMP/trivy.json" 2> "$RUNNER_TEMP/trivy.log" ||
+            { echo "::error::Trivy did not finish. Rerun this job. If it fails again, run Trivy locally."; exit 1; }
+          jq -e .SchemaVersion "$RUNNER_TEMP/trivy.json" > /dev/null ||
+            { echo "::error::Trivy wrote no report. Rerun this job."; exit 1; }
+          count=$(jq '[.Results[]? | (.Vulnerabilities, .Secrets, .Misconfigurations)[]?] | length' "$RUNNER_TEMP/trivy.json")
+          if [[ "$count" != 0 ]]; then
+            echo "::error::Trivy found $count problem(s). Run Trivy locally for the details."
+            exit 1
+          fi
+          echo "Trivy found no high or critical problems."
+      - name: Check the pinned native releases against OSV
+        if: ${{ !cancelled() }}
+        run: python3 ci/check-native-advisories.py
